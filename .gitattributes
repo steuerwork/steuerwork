@@ -1,0 +1,3 @@
+# Vendored third-party files keep their exact upstream bytes, so the
+# checksums in docs/upstream.md hold for every clone.
+static/fonts/** -text

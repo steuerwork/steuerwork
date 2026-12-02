@@ -14,6 +14,8 @@ struct Asset {
 }
 
 const CSS: &str = "text/css; charset=utf-8";
+const TEXT: &str = "text/plain; charset=utf-8";
+const WOFF2: &str = "font/woff2";
 
 const ASSETS: &[Asset] = &[
     Asset {
@@ -25,6 +27,28 @@ const ASSETS: &[Asset] = &[
         path: "css/base.css",
         content_type: CSS,
         body: include_bytes!("../../static/css/base.css"),
+    },
+    // Cabin, converted from google/fonts; see docs/upstream.md. The OFL
+    // requires the licence to travel with the font.
+    Asset {
+        path: "fonts/cabin/Cabin-Variable.woff2",
+        content_type: WOFF2,
+        body: include_bytes!("../../static/fonts/cabin/Cabin-Variable.woff2"),
+    },
+    Asset {
+        path: "fonts/cabin/Cabin-Italic-Variable.woff2",
+        content_type: WOFF2,
+        body: include_bytes!("../../static/fonts/cabin/Cabin-Italic-Variable.woff2"),
+    },
+    Asset {
+        path: "fonts/cabin/OFL.txt",
+        content_type: TEXT,
+        body: include_bytes!("../../static/fonts/cabin/OFL.txt"),
+    },
+    Asset {
+        path: "fonts/cabin/FONTLOG.txt",
+        content_type: TEXT,
+        body: include_bytes!("../../static/fonts/cabin/FONTLOG.txt"),
     },
 ];
 

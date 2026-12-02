@@ -16,7 +16,11 @@ async fn send(request: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Str
     let status = response.status();
     let headers = response.headers().clone();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (status, headers, String::from_utf8(bytes.to_vec()).unwrap())
+    (
+        status,
+        headers,
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )
 }
 
 async fn get(uri: &str) -> (StatusCode, axum::http::HeaderMap, String) {
@@ -91,6 +95,35 @@ async fn stylesheets_never_uppercase_text() {
     for path in ["/static/css/tokens.css", "/static/css/base.css"] {
         let (_, _, body) = get(path).await;
         assert!(!without_comments(&body).contains("uppercase"), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn cabin_is_served_locally_with_its_licence() {
+    for path in [
+        "/static/fonts/cabin/Cabin-Variable.woff2",
+        "/static/fonts/cabin/Cabin-Italic-Variable.woff2",
+    ] {
+        let (status, headers, body) = get(path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(headers[header::CONTENT_TYPE], "font/woff2");
+        assert!(body.starts_with("wOF2"), "{path}");
+    }
+
+    let (status, headers, licence) = get("/static/fonts/cabin/OFL.txt").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "text/plain; charset=utf-8");
+    assert!(licence.contains("SIL Open Font License, Version 1.1"));
+    assert!(licence.contains("The Cabin Project Authors"));
+}
+
+#[tokio::test]
+async fn stylesheet_font_paths_point_to_served_files() {
+    let (_, _, tokens) = get("/static/css/tokens.css").await;
+    for name in ["Cabin-Variable.woff2", "Cabin-Italic-Variable.woff2"] {
+        assert!(tokens.contains(&format!("url(\"../fonts/cabin/{name}\")")));
+        let (status, _, _) = get(&format!("/static/fonts/cabin/{name}")).await;
+        assert_eq!(status, StatusCode::OK, "{name}");
     }
 }
 
