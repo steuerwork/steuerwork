@@ -21,7 +21,8 @@ These rules apply to every contributor, human or AI. They are here because tax s
 ## Architecture
 
 - One Rust application (a modular monolith) with PostgreSQL and server-rendered HTML. No SPA, message broker, separate vector service or Python runtime. A separate worker process will isolate the native ERiC library once it is available.
-- Single user, listening on localhost by default. Exposing it to a network requires authentication and TLS.
+- One instance can host several tenants (for example households or businesses); a single tenant is the default. Every tenant-owned table carries a `tenant_id`, data access goes through tenant-scoped functions, and PostgreSQL row-level security backs this up. Another tenant's data answers "not found", never "forbidden".
+- It listens on localhost by default. Exposing it to a network requires authentication and TLS. Loopback is not a security boundary for browsers, so `Host` and `Origin` checks apply from the first page.
 - **Tax functions are pure.** They take typed facts plus a rule snapshot for the tax period, and return typed results, structured issues and a trace: the facts, steps, rule IDs and sources used. They don't touch SQL, the network, an LLM or the system clock.
 - Keep *unknown*, *zero* and *not applicable* distinct. Never fill a missing fact silently.
 - Use one canonical, typed fact model, independent of forms and language. Locale must never change facts or results.
