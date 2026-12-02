@@ -17,6 +17,7 @@ The database holds tax cases and their interview answers. Each belongs to a tena
 | Request input changes queries. | Every query uses bound parameters; no SQL is built from text. | review |
 | Data of one tenant shows up for another. | Every tenant-owned table has a non-null `tenant_id` that starts its primary key, and every query filters on it. | `tests/persistence.rs` |
 | A request names a case of another tenant by its ID in the URL. | Case IDs are random UUIDs, but they are not secrets: every lookup filters on the tenant as well, and a case of another tenant answers 404, exactly like one that doesn't exist. Answers reference their case through a foreign key that includes `tenant_id`, so they cannot be attached to another tenant's case. | `tests/web_interview.rs`, `tests/persistence.rs` |
+| A request names an entry of another case or tenant, or a form supplies a chosen entry ID. | Entries are looked up by tenant, case and ID together, so another case's or tenant's entry answers 404. The ID of a new entry comes from a hidden form field, as the server handed it out, so a resent form stores nothing twice; an ID that already exists, in any case of the tenant, is never overwritten or moved, and the primary key and foreign keys include `tenant_id`, so a chosen ID cannot reach into another tenant. Entry versions are never updated or deleted (a trigger refuses it). | `tests/web_entries.rs`, `tests/entries.rs` |
 
 ## Web server on loopback
 
