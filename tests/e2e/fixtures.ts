@@ -26,8 +26,18 @@ export const test = base.extend<{ foreignRequests: string[] }>({
   ],
 });
 
-/** Runs axe with the WCAG 2.2 A and AA rules and expects no violations. */
+/**
+ * Runs axe with the WCAG 2.2 A and AA rules and expects no violations.
+ *
+ * axe measures colours as they are at that instant. After a click the
+ * pointer still rests on the clicked control, so a hover transition may be
+ * half-way; WebKit once reported a submit button in such an in-between
+ * colour. With reduced motion the tokens make transitions instant, so
+ * moving the pointer away settles every colour at once.
+ */
 export async function expectNoAxeViolations(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(0, 0);
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
