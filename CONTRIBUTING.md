@@ -54,6 +54,8 @@ Before porting or depending on upstream code, record it in [`docs/upstream.md`](
 
 Each commit should be small, self-contained and reviewable on its own, with a message that explains *why*.
 
+Write each paragraph as one line, in commit messages as in Markdown files such as this one or the changelog. Don't wrap lines by hand; editors and viewers wrap them.
+
 ## Changelog
 
 Every change that people running or using SteuerWork would notice gets an entry in [`CHANGELOG.md`](CHANGELOG.md) under `[Unreleased]`, in the same commit. Write it for them, not for developers: what changed for them, without internal names. Purely internal changes, such as refactoring, tests or CI, need no entry. Keep every line of the changelog to at most 200 characters; split a longer entry into several. A release renames `[Unreleased]` to its version and date (`## [1.2.0] - 2027-05-31`) and starts a new, empty `[Unreleased]` section.
