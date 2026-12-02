@@ -1,0 +1,48 @@
+# Contributing to SteuerWork
+
+These rules apply to every contributor, human or AI. They are here because tax software that is confidently wrong does real harm.
+
+## Scope of a change
+
+- Work on one task at a time. Before starting, write down its acceptance criteria, the test command, its scope and any blocker.
+- Make the smallest end-to-end change that meets the acceptance criteria, including tests and documentation. Then stop. Don't start the next task unprompted.
+- If a task grows beyond one focused pull request, split it by rule, form field, screen or test.
+- `main` must build and pass `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` after every commit.
+- Prefer deleting speculative code to maintaining unused abstractions. Add an abstraction only once there is a second concrete use for it. Plain traits at external gateways are enough.
+
+## Never
+
+- Invent official ELSTER/ERiC field IDs, data types, SDK constants, legal thresholds, citations, test results or coverage claims. If official material is missing, mark the task blocked and use an offline mock.
+- Use real taxpayer data in code, fixtures, CI, issues or AI prompts. Only synthetic data belongs here.
+- Transmit anything to the tax administration without explicit operator authorization, or through anything other than the official interfaces.
+- Run unreviewed upstream scripts, or download proprietary material such as the ERiC SDK from unofficial sources. ERiC binaries must never be committed.
+- Compute money with floating point. Clippy enforces `float_arithmetic = "deny"`.
+
+## Architecture
+
+- One Rust application (a modular monolith) with PostgreSQL and server-rendered HTML. No SPA, message broker, separate vector service or Python runtime. A separate worker process will isolate the native ERiC library once it is available.
+- Single user, listening on localhost by default. Exposing it to a network requires authentication and TLS.
+- **Tax functions are pure.** They take typed facts plus a rule snapshot for the tax period, and return typed results, structured issues and a trace: the facts, steps, rule IDs and sources used. They don't touch SQL, the network, an LLM or the system clock.
+- Keep *unknown*, *zero* and *not applicable* distinct. Never fill a missing fact silently.
+- Use one canonical, typed fact model, independent of forms and language. Locale must never change facts or results.
+- Corrections create new revisions. Frozen revisions are immutable, and editing invalidates any earlier validation or authorization.
+
+## Every tax rule needs
+
+1. a stable rule ID, the applicable period and the jurisdiction
+2. a source URL and a hash of the source snapshot
+3. an original German explanation in [`knowledge/de-DE/`](knowledge/de-DE/)
+4. explicit inputs and rounding
+5. expected results that were derived **independently** and never produced by the code under test
+6. tests at thresholds and for exceptions
+7. a documented scope and an entry in [`coverage.toml`](coverage.toml)
+
+The current consolidated text of a law is not necessarily the version that applies to a given tax year. Check transitional provisions.
+
+## Reusing other projects
+
+Before porting or depending on upstream code, record it in [`docs/upstream.md`](docs/upstream.md): URL, pinned commit, licence (SPDX, and per file where it differs), the exact module, retained notices, the decision and its known limitations. Upstream output is never legal ground truth. Project code is AGPL-3.0-only, and third-party notices must be preserved.
+
+## Commits
+
+Each commit should be small, self-contained and reviewable on its own, with a message that explains *why*.
