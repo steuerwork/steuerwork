@@ -12,3 +12,8 @@
 /backups/
 *.pfx
 *.p12
+
+# Browser tests: installed packages and run output.
+/tests/e2e/node_modules/
+/tests/e2e/test-results/
+/tests/e2e/playwright-report/

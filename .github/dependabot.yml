@@ -23,3 +23,15 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # Browser tests only; npm is never part of the application.
+  - package-ecosystem: npm
+    directory: /tests/e2e
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      e2e:
+        patterns: ["*"]
