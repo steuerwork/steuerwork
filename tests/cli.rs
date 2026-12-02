@@ -122,3 +122,22 @@ fn healthcheck_fails_without_a_running_server() {
     let out = run_with_env(&["healthcheck"], &[("STEUERWORK_LISTEN", "127.0.0.1:9")]);
     assert_eq!(out.status.code(), Some(1));
 }
+
+#[test]
+fn a_malformed_database_url_fails_at_once() {
+    let started = std::time::Instant::now();
+    let out = run_with_env(
+        &["serve", "--listen", "127.0.0.1:0"],
+        &[(
+            "STEUERWORK_DATABASE_URL",
+            "postgres://steuerwork@/steuerwork",
+        )],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("STEUERWORK_DATABASE_URL ist ungültig")
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}

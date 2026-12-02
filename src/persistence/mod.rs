@@ -19,7 +19,8 @@ pub static MIGRATOR: Migrator = sqlx::migrate!();
 /// Opens a connection pool and checks that the database answers.
 ///
 /// `url` is a PostgreSQL connection URL. A Unix socket is given as the
-/// `host` parameter, for example `postgres://steuerwork@/steuerwork?host=/run/postgresql`.
+/// `host` parameter, which overrides the host name that the URL still
+/// needs: `postgres://steuerwork@localhost/steuerwork?host=/run/postgresql`.
 pub async fn connect(url: &str) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
         .max_connections(8)

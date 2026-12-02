@@ -14,7 +14,7 @@ const USAGE: &str = "Aufruf: steuerwork [--version | --help]\n       \
                      \n\
                      Umgebungsvariablen:\n  \
                      STEUERWORK_DATABASE_URL    PostgreSQL-Verbindung, zum Beispiel\n                             \
-                     postgres://steuerwork@/steuerwork?host=/run/postgresql\n  \
+                     postgres://steuerwork@localhost/steuerwork?host=/run/postgresql\n  \
                      STEUERWORK_LISTEN          Adresse wie bei --listen (Standard 127.0.0.1:8080)\n  \
                      STEUERWORK_IN_CONTAINER    true: im Container auf allen Schnittstellen\n                             \
                      lauschen (0.0.0.0); der Port darf auf dem Host nur an\n                             \
@@ -192,6 +192,11 @@ async fn connect(url: &str) -> Option<PgPool> {
     loop {
         match persistence::connect(url).await {
             Ok(pool) => return Some(pool),
+            // A malformed URL won't improve by waiting.
+            Err(err @ sqlx::Error::Configuration(_)) => {
+                eprintln!("{DATABASE_URL} ist ungültig: {err}");
+                return None;
+            }
             Err(err) if waited < Duration::from_secs(120) => {
                 eprintln!(
                     "Datenbank nicht erreichbar ({err}). Neuer Versuch in {} ms.",
