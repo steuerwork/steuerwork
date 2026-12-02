@@ -36,6 +36,21 @@ cargo clippy --all-targets -- -D warnings
 
 Neither the official ELSTER SDK nor any network access is needed to build or test.
 
+### Test database
+
+Most tests need a PostgreSQL server (version 18 or newer). Each test creates its own database there, migrates it and drops it again. Point `DATABASE_URL` at a role that may create databases. A disposable server in a container is enough:
+
+```sh
+podman run -d --rm --name steuerwork-testdb -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_HOST_AUTH_METHOD=trust \
+  -e POSTGRES_INITDB_ARGS='--locale-provider=builtin --builtin-locale=C.UTF-8' \
+  docker.io/library/postgres:18-trixie
+export DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres
+cargo test
+```
+
+`docker` works the same way. This server accepts every local connection without a password, so keep only synthetic test data in it and stop it afterwards (`podman stop steuerwork-testdb`). CI runs the tests against PostgreSQL 18 and 19.
+
 ### Browser tests
 
 Playwright checks the pages in Chromium, Firefox and WebKit: both themes, the theme switcher without JavaScript, keyboard use, automated accessibility checks with axe, reflow at 320 px, the locally served font, and that no request leaves the server's origin. These tests need Node.js, at the version in [`tests/e2e/.nvmrc`](tests/e2e/.nvmrc). Node.js is never needed to build or run SteuerWork.
@@ -59,6 +74,7 @@ Automated checks find some accessibility problems, but passing them is no proof 
 |---|---|
 | `src/` | The application: one binary for web and CLI |
 | `templates/` | Askama page templates, compiled into the binary |
+| `migrations/` | PostgreSQL schema migrations, forward-only and compiled into the binary |
 | `static/` | CSS and other browser assets, compiled into the binary and served from the application origin |
 | `tests/` | Integration tests; `tests/e2e/` holds the Playwright browser tests |
 | `rules/` | Reviewed tax parameters with their legal sources, by year |

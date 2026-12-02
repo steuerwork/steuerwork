@@ -2,6 +2,8 @@
 //!
 //! Nothing here calculates or transmits tax yet.
 
+pub mod domain;
+pub mod persistence;
 pub mod web;
 
 /// Released version of this program.

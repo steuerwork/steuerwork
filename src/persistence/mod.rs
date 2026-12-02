@@ -1,0 +1,80 @@
+//! PostgreSQL storage.
+//!
+//! Data that belongs to a tenant is reached only through functions that
+//! take a [`TenantId`], and only this module can make one, so no caller can
+//! query tenant data without first resolving whose data it is.
+
+pub mod cases;
+
+use std::time::Duration;
+
+use sqlx::PgPool;
+use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::postgres::PgPoolOptions;
+use uuid::Uuid;
+
+/// The schema migrations, compiled into the binary.
+pub static MIGRATOR: Migrator = sqlx::migrate!();
+
+/// Opens a connection pool and checks that the database answers.
+///
+/// `url` is a PostgreSQL connection URL. A Unix socket is given as the
+/// `host` parameter, for example `postgres://steuerwork@/steuerwork?host=/run/postgresql`.
+pub async fn connect(url: &str) -> Result<PgPool, sqlx::Error> {
+    PgPoolOptions::new()
+        .max_connections(8)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(url)
+        .await
+}
+
+/// Brings the schema up to date.
+///
+/// Concurrent runs wait for each other on an advisory lock. A database
+/// that has migrations this binary doesn't know, because a newer version
+/// already ran against it, is refused rather than used.
+pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
+    MIGRATOR.run(pool).await
+}
+
+/// Identifies a tenant: the boundary that no data crosses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TenantId(Uuid);
+
+/// Why the tenant of a single-tenant instance can't be determined.
+#[derive(Debug)]
+pub enum SingleTenantError {
+    Database(sqlx::Error),
+    /// Single-tenant mode needs exactly one tenant; this many exist.
+    NotSingle(usize),
+}
+
+impl From<sqlx::Error> for SingleTenantError {
+    fn from(err: sqlx::Error) -> Self {
+        Self::Database(err)
+    }
+}
+
+/// The only tenant of an instance in single-tenant mode.
+///
+/// Until accounts exist, every request acts for this tenant. With any
+/// other number of tenants it fails, so it can never pick one at random.
+pub async fn single_tenant(pool: &PgPool) -> Result<TenantId, SingleTenantError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tenant")
+        .fetch_all(pool)
+        .await?;
+    match ids.as_slice() {
+        [id] => Ok(TenantId(*id)),
+        _ => Err(SingleTenantError::NotSingle(ids.len())),
+    }
+}
+
+/// Creates another tenant. Nothing but tests use this yet; tenant
+/// administration arrives with accounts.
+pub async fn create_tenant(pool: &PgPool, name: &str) -> Result<TenantId, sqlx::Error> {
+    let id = sqlx::query_scalar("INSERT INTO tenant (name) VALUES ($1) RETURNING id")
+        .bind(name)
+        .fetch_one(pool)
+        .await?;
+    Ok(TenantId(id))
+}
