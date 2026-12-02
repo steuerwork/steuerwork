@@ -6,6 +6,7 @@
 
 pub mod cases;
 pub mod eligibility;
+pub mod entries;
 
 use std::time::Duration;
 

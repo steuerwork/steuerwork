@@ -1,0 +1,321 @@
+//! Storage of receipts and expenses with their versions. Each test gets a
+//! fresh, migrated database from the server at `DATABASE_URL`.
+
+use jiff::civil::Date;
+use sqlx::PgPool;
+use steuerwork::domain::case::CaseLabel;
+use steuerwork::domain::entry::{Description, Entry, EntryKind, PaymentAmount, Totals};
+use steuerwork::domain::money::Eur;
+use steuerwork::domain::period::TaxYear;
+use steuerwork::persistence::cases::{self, CaseId};
+use steuerwork::persistence::entries::{self, Created, Current, Saved};
+use steuerwork::persistence::{self, TenantId};
+
+fn entry(kind: EntryKind, paid_on: Date, cents: i64, description: &str) -> Entry {
+    Entry {
+        kind,
+        paid_on,
+        amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
+        description: Description::parse(description).unwrap(),
+    }
+}
+
+fn receipt() -> Entry {
+    entry(
+        EntryKind::Receipt,
+        Date::constant(2026, 3, 15),
+        3_000_000,
+        "Honorar Projekt A",
+    )
+}
+
+fn expense() -> Entry {
+    entry(
+        EntryKind::Expense,
+        Date::constant(2026, 2, 1),
+        600_000,
+        "Software-Abonnement",
+    )
+}
+
+async fn new_case(pool: &PgPool, tenant: TenantId) -> CaseId {
+    let label = CaseLabel::parse("Beispiel 2026").unwrap();
+    cases::create(pool, tenant, &label, TaxYear::new(2026).unwrap())
+        .await
+        .unwrap()
+}
+
+fn counted(list: &[Current]) -> Totals {
+    Totals::of(
+        list.iter()
+            .filter(|current| !current.version.cancelled)
+            .map(|current| &current.version.entry),
+    )
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn two_entries_are_listed_by_payment_date(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let first = entries::new_id(&pool).await.unwrap();
+    let second = entries::new_id(&pool).await.unwrap();
+    assert_ne!(first, second);
+
+    let created = entries::create(&pool, tenant, case, first, &receipt()).await;
+    assert_eq!(created.unwrap(), Created::Yes);
+    let created = entries::create(&pool, tenant, case, second, &expense()).await;
+    assert_eq!(created.unwrap(), Created::Yes);
+
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    let ids: Vec<_> = list.iter().map(|current| current.id).collect();
+    assert_eq!(ids, [second, first]);
+    assert_eq!(list[0].version.entry, expense());
+    assert_eq!(list[0].version.number, 1);
+    assert!(!list[0].version.cancelled);
+    assert_eq!(list[1].version.entry, receipt());
+    assert_eq!(
+        counted(&list),
+        Totals {
+            receipts: Eur::from_cents(3_000_000),
+            expenses: Eur::from_cents(600_000),
+        }
+    );
+}
+
+#[sqlx::test]
+async fn the_same_form_sent_twice_stores_one_entry(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+
+    let first = entries::create(&pool, tenant, case, id, &receipt()).await;
+    let again = entries::create(&pool, tenant, case, id, &receipt()).await;
+    assert_eq!(first.unwrap(), Created::Yes);
+    assert_eq!(again.unwrap(), Created::AlreadyExists);
+
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(counted(&list).receipts, Eur::from_cents(3_000_000));
+}
+
+#[sqlx::test]
+async fn a_correction_replaces_the_counted_values_and_keeps_the_old(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, tenant, case, id, &receipt())
+        .await
+        .unwrap();
+
+    let corrected = entry(
+        EntryKind::Receipt,
+        Date::constant(2026, 3, 16),
+        2_900_000,
+        "Honorar Projekt A, Teilbetrag",
+    );
+    let saved = entries::correct(&pool, tenant, case, id, 1, &corrected).await;
+    assert_eq!(saved.unwrap(), Saved::Yes);
+
+    // Counted once, with the corrected amount.
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].version.number, 2);
+    assert_eq!(list[0].version.entry, corrected);
+    assert_eq!(counted(&list).receipts, Eur::from_cents(2_900_000));
+
+    let history = entries::history(&pool, tenant, case, id)
+        .await
+        .unwrap()
+        .unwrap();
+    let numbers: Vec<_> = history.iter().map(|version| version.number).collect();
+    assert_eq!(numbers, [1, 2]);
+    assert_eq!(history[0].entry, receipt());
+    assert_eq!(history[1].entry, corrected);
+}
+
+#[sqlx::test]
+async fn a_change_based_on_an_old_version_is_refused(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, tenant, case, id, &receipt())
+        .await
+        .unwrap();
+    let first_tab = entry(
+        EntryKind::Receipt,
+        Date::constant(2026, 3, 15),
+        100,
+        "Tab 1",
+    );
+    let second_tab = entry(
+        EntryKind::Receipt,
+        Date::constant(2026, 3, 15),
+        200,
+        "Tab 2",
+    );
+
+    let saved = entries::correct(&pool, tenant, case, id, 1, &first_tab).await;
+    assert_eq!(saved.unwrap(), Saved::Yes);
+    let stale = entries::correct(&pool, tenant, case, id, 1, &second_tab).await;
+    assert_eq!(stale.unwrap(), Saved::Conflict);
+    let stale = entries::cancel(&pool, tenant, case, id, 1, &receipt()).await;
+    assert_eq!(stale.unwrap(), Saved::Conflict);
+    let ahead = entries::correct(&pool, tenant, case, id, 3, &second_tab).await;
+    assert_eq!(ahead.unwrap(), Saved::Conflict);
+
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list[0].version.entry, first_tab);
+}
+
+#[sqlx::test]
+async fn a_cancelled_entry_stays_listed_but_stops_counting(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let kept = entries::new_id(&pool).await.unwrap();
+    let cancelled = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, tenant, case, kept, &expense())
+        .await
+        .unwrap();
+    entries::create(&pool, tenant, case, cancelled, &receipt())
+        .await
+        .unwrap();
+
+    let saved = entries::cancel(&pool, tenant, case, cancelled, 1, &receipt()).await;
+    assert_eq!(saved.unwrap(), Saved::Yes);
+
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list.len(), 2);
+    let entry = list.iter().find(|current| current.id == cancelled).unwrap();
+    assert!(entry.version.cancelled);
+    assert_eq!(entry.version.number, 2);
+    assert_eq!(entry.version.entry, receipt());
+    assert_eq!(
+        counted(&list),
+        Totals {
+            receipts: Eur::ZERO,
+            expenses: Eur::from_cents(600_000),
+        }
+    );
+}
+
+#[sqlx::test]
+async fn entries_belong_to_their_case(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let other_case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, tenant, case, id, &receipt())
+        .await
+        .unwrap();
+
+    assert_eq!(entries::list(&pool, tenant, other_case).await.unwrap(), []);
+    let history = entries::history(&pool, tenant, other_case, id).await;
+    assert_eq!(history.unwrap(), None);
+    let saved = entries::correct(&pool, tenant, other_case, id, 1, &expense()).await;
+    assert_eq!(saved.unwrap(), Saved::Conflict);
+    // Reusing the id for the other case doesn't move or copy the entry.
+    let created = entries::create(&pool, tenant, other_case, id, &expense()).await;
+    assert_eq!(created.unwrap(), Created::AlreadyExists);
+    assert_eq!(entries::list(&pool, tenant, other_case).await.unwrap(), []);
+}
+
+#[sqlx::test]
+async fn entries_never_cross_tenants(pool: PgPool) {
+    let own = persistence::single_tenant(&pool).await.unwrap();
+    let other = persistence::create_tenant(&pool, "Anderer Haushalt")
+        .await
+        .unwrap();
+    let case = new_case(&pool, own).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, own, case, id, &receipt())
+        .await
+        .unwrap();
+
+    assert_eq!(entries::list(&pool, other, case).await.unwrap(), []);
+    assert_eq!(
+        entries::history(&pool, other, case, id).await.unwrap(),
+        None
+    );
+    let saved = entries::correct(&pool, other, case, id, 1, &expense()).await;
+    assert_eq!(saved.unwrap(), Saved::Conflict);
+    let saved = entries::cancel(&pool, other, case, id, 1, &receipt()).await;
+    assert_eq!(saved.unwrap(), Saved::Conflict);
+    // The other tenant cannot add entries to the case either.
+    let fresh = entries::new_id(&pool).await.unwrap();
+    assert!(
+        entries::create(&pool, other, case, fresh, &expense())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        entries::history(&pool, own, case, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[sqlx::test]
+async fn versions_cannot_be_changed_or_deleted(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, tenant, case, id, &receipt())
+        .await
+        .unwrap();
+
+    for statement in [
+        "UPDATE entry_version SET amount_cents = 1",
+        "UPDATE entry_version SET cancelled = true",
+        "DELETE FROM entry_version",
+    ] {
+        let result = sqlx::query(statement).execute(&pool).await;
+        assert!(result.is_err(), "{statement}");
+    }
+    let history = entries::history(&pool, tenant, case, id).await.unwrap();
+    assert_eq!(history.unwrap()[0].entry, receipt());
+}
+
+#[sqlx::test]
+async fn the_database_refuses_invalid_versions(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, tenant, case, id, &receipt())
+        .await
+        .unwrap();
+    let too_long = "x".repeat(Description::MAX_CHARS + 1);
+    // Distinct versions, so each row can fail only by its own fault. The
+    // first row is valid and shows that the statement itself works.
+    for (version, kind, cents, description) in [
+        (2, "expense", 100_i64, "Gültig"),
+        (0, "receipt", 100, "Null"),
+        (3, "refund", 100, "Art"),
+        (4, "receipt", 0, "Null Euro"),
+        (5, "receipt", -100, "Negativ"),
+        (6, "receipt", 100_000_000_000, "Zu groß"),
+        (7, "receipt", 100, ""),
+        (8, "receipt", 100, " Leerzeichen "),
+        (9, "receipt", 100, too_long.as_str()),
+    ] {
+        let result = sqlx::query(
+            "INSERT INTO entry_version \
+                 (tenant_id, entry_id, version, kind, paid_on, amount_cents, description) \
+             SELECT tenant_id, entry_id, $1, $2, paid_on, $3, $4 FROM entry_version",
+        )
+        .bind(version)
+        .bind(kind)
+        .bind(cents)
+        .bind(description)
+        .execute(&pool)
+        .await;
+        assert_eq!(
+            result.is_ok(),
+            version == 2,
+            "{version} {kind} {cents} {description:?}"
+        );
+    }
+}
