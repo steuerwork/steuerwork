@@ -1,0 +1,22 @@
+# Threat model
+
+Update this file whenever a trust boundary changes: a new network listener, identity provider, worker process or import format.
+
+## Current state
+
+SteuerWork has one trust boundary so far: the HTTP server started by `steuerwork serve`. It has no accounts, stores no data and makes no outbound connections. Pages and assets are compiled into the binary.
+
+## Web server on loopback
+
+**Assets.** The pages themselves for now. Later, all tax data of every tenant.
+
+**Who can reach it.** The server refuses to start on any address other than loopback (`127.0.0.1`, `[::1]`), so other machines can't connect. Loopback still doesn't make it private:
+
+| Threat | Mitigation | Test |
+|---|---|---|
+| Another website in the user's browser sends requests to `127.0.0.1` (cross-site request forgery). | State-changing methods need `Sec-Fetch-Site: same-origin` or, from browsers that don't send it, an `Origin` of this instance. Anything else gets 403. CSRF tokens follow once sessions exist. | `tests/web_security.rs` |
+| DNS rebinding: a foreign host name resolves to `127.0.0.1`, which makes the attacker's page same-origin with the server from the browser's point of view. | Only `Host` values naming this instance (`localhost`, `127.0.0.1`, `[::1]` with the listening port) get an answer; everything else gets 400. | `tests/web_security.rs` |
+| Framing (clickjacking), content sniffing, injected scripts or styles, and resources loaded from elsewhere. | `Content-Security-Policy` with `default-src 'self'`, no inline code, `frame-ancestors 'none'`, `form-action 'self'`, `base-uri 'none'` and `object-src 'none'`. Also `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` set to `same-origin`, and a `Permissions-Policy` that denies unused features. Templates escape all output. | `tests/web_security.rs` |
+| Other local users on a shared machine reach the port. | Not mitigated yet. Authentication arrives with accounts. Until then, run SteuerWork only on a machine without untrusted local users. | none |
+
+**Not covered yet:** TLS, authentication, sessions, rate limits, uploads and any network deployment. A container must listen on all of its interfaces, so deployment will need its own decision before an image exists.

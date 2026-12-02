@@ -1,14 +1,17 @@
 //! The web interface: server-rendered German pages and their assets.
 
 mod assets;
+mod security;
+
+pub use security::Origins;
 
 use std::net::SocketAddr;
 
 use askama::Template;
-use axum::Router;
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
+use axum::{Router, middleware};
 use tokio::net::TcpListener;
 
 /// Why the server refuses a listen address.
@@ -36,7 +39,8 @@ pub fn listen_address(text: &str) -> Result<SocketAddr, ListenError> {
 
 /// Serves the web interface on an already bound listener until Ctrl+C.
 pub async fn serve(listener: TcpListener) -> std::io::Result<()> {
-    axum::serve(listener, router())
+    let origins = Origins::loopback(listener.local_addr()?.port());
+    axum::serve(listener, router(origins))
         .with_graceful_shutdown(async {
             // If the signal handler cannot be installed, run until killed.
             if tokio::signal::ctrl_c().await.is_err() {
@@ -46,12 +50,18 @@ pub async fn serve(listener: TcpListener) -> std::io::Result<()> {
         .await
 }
 
-/// All routes of the web interface.
-pub fn router() -> Router {
+/// All routes of the web interface, answering only to `origins`.
+pub fn router(origins: Origins) -> Router {
     Router::new()
         .route("/", get(overview))
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)
+        // The last layer added runs first: rejections get headers too.
+        .layer(middleware::from_fn_with_state(
+            origins,
+            security::check_request,
+        ))
+        .layer(middleware::from_fn(security::set_headers))
 }
 
 /// Facts about the program shown in every page footer.

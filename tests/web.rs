@@ -3,17 +3,30 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
+use steuerwork::web::Origins;
 use tower::ServiceExt;
 
-async fn get(uri: &str) -> (StatusCode, axum::http::HeaderMap, String) {
-    let response = steuerwork::web::router()
-        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+const PORT: u16 = 8080;
+
+async fn send(request: Request<Body>) -> (StatusCode, axum::http::HeaderMap, String) {
+    let response = steuerwork::web::router(Origins::loopback(PORT))
+        .oneshot(request)
         .await
         .unwrap();
     let status = response.status();
     let headers = response.headers().clone();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     (status, headers, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+async fn get(uri: &str) -> (StatusCode, axum::http::HeaderMap, String) {
+    send(
+        Request::get(uri)
+            .header(header::HOST, "127.0.0.1:8080")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
 }
 
 #[tokio::test]
