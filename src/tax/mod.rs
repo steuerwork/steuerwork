@@ -8,6 +8,8 @@
 //! The rules and their legal sources are recorded, with citations and
 //! snapshot hashes, in `rules/<year>/`; the constants here name them.
 
+use jiff::civil::Date;
+
 pub mod eur;
 
 /// A legal source that rules rest on, as recorded in `rules/<year>/`.
@@ -18,8 +20,8 @@ pub struct Source {
     /// Human-readable title, such as "§ 4 EStG".
     pub title: &'static str,
     pub url: &'static str,
-    /// The day the snapshot was taken, as `YYYY-MM-DD`.
-    pub retrieved: &'static str,
+    /// The day the snapshot was taken.
+    pub retrieved: Date,
     /// SHA-256 of the paragraph's text in the snapshot, in lowercase hex.
     pub snapshot_sha256: &'static str,
 }

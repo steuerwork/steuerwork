@@ -1,6 +1,7 @@
 //! The web interface: server-rendered German pages and their assets.
 
 mod assets;
+mod calculation;
 mod cases;
 mod corrections;
 mod entries;
@@ -141,6 +142,7 @@ pub fn router(origins: Origins, state: AppState) -> Router {
             "/cases/{case}/entries/{entry}/cancel",
             get(corrections::cancel_form).post(corrections::cancel),
         )
+        .route("/cases/{case}/calculation", get(calculation::show))
         .route("/theme", post(theme::choose))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -172,6 +174,7 @@ struct CaseContext {
     tax_year: Option<TaxYear>,
     interview_url: String,
     entries_url: String,
+    calculation_url: String,
 }
 
 impl Shell {
@@ -192,6 +195,7 @@ impl Shell {
             tax_year: case.tax_year,
             interview_url: format!("/cases/{}/interview", case.id),
             entries_url: format!("/cases/{}/entries", case.id),
+            calculation_url: calculation::url(case.id),
         });
         self
     }
@@ -203,6 +207,7 @@ enum Nav {
     Overview,
     Interview,
     Entries,
+    Calculation,
 }
 
 /// The process is up and answers requests.

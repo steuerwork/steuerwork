@@ -49,6 +49,7 @@
         {% if let Some(case) = shell.case %}
         <li><a href="{{ case.interview_url }}"{% if shell.nav == Nav::Interview %} aria-current="page"{% endif %}>Steuerinterview</a></li>
         <li><a href="{{ case.entries_url }}"{% if shell.nav == Nav::Entries %} aria-current="page"{% endif %}>Einnahmen und Ausgaben</a></li>
+        <li><a href="{{ case.calculation_url }}"{% if shell.nav == Nav::Calculation %} aria-current="page"{% endif %}>Berechnung</a></li>
         {% endif %}
       </ul>
     </nav>

@@ -56,6 +56,7 @@ struct ListPage {
     status: Status,
     interview_url: String,
     new_url: String,
+    calculation_url: String,
     rows: Vec<Row>,
     receipts: String,
     expenses: String,
@@ -77,12 +78,8 @@ pub(super) async fn list(
         Ok(current) => current,
         Err(err) => return database_error(&err),
     };
-    let counted: Vec<&Entry> = current
-        .iter()
-        .filter(|current| !current.version.cancelled)
-        .map(|current| &current.version.entry)
-        .collect();
-    let Ok(totals) = Totals::of(counted.iter().copied()) else {
+    let counted = counted(&current);
+    let Ok(totals) = Totals::of(&counted) else {
         return internal_error();
     };
     let count = |kind| counted.iter().filter(|entry| entry.kind == kind).count();
@@ -114,12 +111,23 @@ pub(super) async fn list(
         status: eligibility::check(case.tax_year, |q| answers.get(q)).status(),
         interview_url: format!("/cases/{}/interview", case.id),
         new_url: format!("{}/new", list_url(case.id)),
+        calculation_url: super::calculation::url(case.id),
         rows,
         receipts: german::format_amount(totals.receipts),
         expenses: german::format_amount(totals.expenses),
         receipt_count: count(EntryKind::Receipt),
         expense_count: count(EntryKind::Expense),
     })
+}
+
+/// The entries that count: the latest version of each, without cancelled
+/// ones.
+pub(super) fn counted(current: &[entries::Current]) -> Vec<Entry> {
+    current
+        .iter()
+        .filter(|current| !current.version.cancelled)
+        .map(|current| current.version.entry.clone())
+        .collect()
 }
 
 /// The fields of an entry as entered, kept after an error.

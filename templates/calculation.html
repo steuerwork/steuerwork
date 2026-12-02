@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block title %}Berechnung{% endblock %}
+
+{% block content %}
+<h1>Berechnung</h1>
+<p class="lead">
+  Gewinn nach Einnahmenüberschussrechnung (<abbr title="Einnahmenüberschussrechnung">EÜR</abbr>){% if let Some(year) = year %}
+  für das Steuerjahr {{ year }}{% endif %}, berechnet aus den erfassten
+  <a href="{{ entries_url }}">Einnahmen und Ausgaben</a>.
+</p>
+
+<section class="card notice" aria-labelledby="scope-title">
+  <h2 id="scope-title">Vorschau: nur der Gewinn</h2>
+  <p>
+    Der Gewinn ist weder das zu versteuernde Einkommen noch eine Steuer. Diese
+    Seite ist keine Steuererklärung und kein Steuerbescheid. Regeln und
+    Erklärungen sind noch nicht fachlich geprüft.
+  </p>
+</section>
+
+{% match result %}
+{% when None %}
+{% if unsupported %}
+{% let tone = "danger" %}
+<section class="status-panel status-danger" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Keine Berechnung möglich</h2>
+  <p>Dieser Steuerfall liegt außerhalb dessen, was diese Version unterstützt:</p>
+{% else %}
+{% let tone = "warning" %}
+<section class="status-panel status-warning" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Noch keine Berechnung möglich</h2>
+  <p>Bevor sich ein Gewinn berechnen lässt, ist noch etwas zu klären:</p>
+{% endif %}
+  <ul class="reasons">
+    {% for reason in reasons %}
+    <li>
+      {{ reason.text }}
+      {% if let Some((url, label)) = reason.link %}<a href="{{ url }}">{{ label }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="card" aria-labelledby="result-title">
+  <h2 id="result-title">Ergebnis</h2>
+  <dl class="totals">
+    <div>
+      <dt>Gewinn</dt>
+      <dd><span class="amount">Nicht ermittelt</span></dd>
+    </div>
+  </dl>
+</section>
+{% when Some(result) %}
+<section class="card" aria-labelledby="result-title">
+  <h2 id="result-title">Ergebnis</h2>
+  <div class="table-scroll" role="region" aria-labelledby="result-title" tabindex="0">
+    <table class="calculation">
+      <thead>
+        <tr>
+          <th scope="col">Posten</th>
+          <th scope="col" class="numeric">Betrag</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in result.lines %}
+        <tr>
+          <th scope="row">{{ line.label }} <span class="line-detail">({{ line.detail }})</span></th>
+          <td class="numeric amount">{{ line.amount }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">{{ result.total_label }}</th>
+          <td class="numeric amount">{{ result.total }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="assumptions-title">
+  <h2 id="assumptions-title">Annahmen</h2>
+  <p>Das Ergebnis stimmt nur, wenn diese Annahmen zutreffen. SteuerWork kann sie nicht selbst prüfen:</p>
+  <ul>
+    {% for assumption in result.assumptions %}
+    <li>{{ assumption }}</li>
+    {% endfor %}
+  </ul>
+  <p>Trifft eine nicht zu, die <a href="{{ entries_url }}">Einnahmen und Ausgaben</a> ergänzen oder korrigieren.</p>
+</section>
+
+<section class="card" aria-labelledby="trace-title">
+  <h2 id="trace-title">Rechenweg</h2>
+  <details class="trace">
+    <summary>Schritte und Rechtsgrundlagen anzeigen</summary>
+    <ol>
+      {% for step in result.trace %}
+      <li>
+        <p><strong>{{ step.title }}: <span class="amount">{{ step.amount }}</span></strong></p>
+        <p>{{ step.explanation }}</p>
+        <p class="trace-source">
+          {{ step.citation }} ·
+          Regel <code>{{ step.rule_id }}</code>, Version {{ step.rule_version }} ·
+          <a href="{{ step.source_url }}" rel="noopener noreferrer">{{ step.source_title }} bei Gesetze im Internet</a> (externer Link), Fassung abgerufen am {{ step.retrieved }}
+        </p>
+      </li>
+      {% endfor %}
+    </ol>
+  </details>
+</section>
+{% endmatch %}
+{% endblock %}

@@ -8,6 +8,8 @@
 //! around the turn of the year, so this module refuses to calculate unless
 //! the interview confirms the case is within scope.
 
+use jiff::civil::Date;
+
 use super::{Rule, Source};
 use crate::domain::eligibility::{self, Eligibility};
 use crate::domain::entry::{Entry, EntryKind};
@@ -18,7 +20,7 @@ static ESTG_4: Source = Source {
     id: "de.estg.4",
     title: "§ 4 EStG",
     url: "https://www.gesetze-im-internet.de/estg/__4.html",
-    retrieved: "2026-12-03",
+    retrieved: Date::constant(2026, 12, 3),
     snapshot_sha256: "ded1ea200fc1729d1c7ab915339526e8e503c8c8fe1d3c1c8c2baf343e2e732a",
 };
 
@@ -26,7 +28,7 @@ static ESTG_11: Source = Source {
     id: "de.estg.11",
     title: "§ 11 EStG",
     url: "https://www.gesetze-im-internet.de/estg/__11.html",
-    retrieved: "2026-12-03",
+    retrieved: Date::constant(2026, 12, 3),
     snapshot_sha256: "2a8f902ba7576cebfd15f6a6c60231a3281e3482cc7bf062e4486bb0041a7f6c",
 };
 
@@ -232,8 +234,6 @@ fn sum(entries: &[Entry], kind: EntryKind) -> Option<Sum> {
 
 #[cfg(test)]
 mod tests {
-    use jiff::civil::Date;
-
     use super::*;
     use crate::domain::eligibility::{Issue, Question};
     use crate::domain::entry::{Description, PaymentAmount};
@@ -575,7 +575,7 @@ mod tests {
                 .find(|block| value(block, "id") == source.id)
                 .unwrap_or_else(|| panic!("{} not recorded", source.id));
             assert_eq!(value(block, "url"), source.url);
-            assert_eq!(value(block, "retrieved"), source.retrieved);
+            assert_eq!(value(block, "retrieved"), source.retrieved.to_string());
             assert_eq!(value(block, "textdaten_sha256"), source.snapshot_sha256);
         }
     }

@@ -854,6 +854,48 @@ tr.cancelled .amount {
   background: var(--sw-surface-muted);
 }
 
+/* Calculation. The total row stands out by weight and a stronger rule,
+   not by colour. */
+.reasons li + li {
+  margin-block-start: var(--sw-space-8);
+}
+
+.line-detail {
+  color: var(--sw-text-muted);
+  font-weight: var(--sw-font-weight-regular);
+}
+
+table.calculation tfoot th,
+table.calculation tfoot td {
+  border-block-start: 2px solid var(--sw-text);
+  border-block-end: none;
+  font-weight: var(--sw-font-weight-bold);
+}
+
+.trace summary {
+  min-block-size: var(--sw-target-min);
+  padding-block: var(--sw-space-8);
+  cursor: pointer;
+  color: var(--sw-link);
+}
+
+.trace ol {
+  padding-inline-start: var(--sw-space-24);
+}
+
+.trace li + li {
+  margin-block-start: var(--sw-space-16);
+}
+
+.trace p {
+  margin-block: var(--sw-space-4);
+}
+
+.trace-source {
+  color: var(--sw-text-muted);
+  overflow-wrap: anywhere;
+}
+
 @media (forced-colors: active) {
   .card,
   .notice,

@@ -1,0 +1,284 @@
+//! The calculation page: the EÜR profit of a case as the engine works it
+//! out, with its steps, rules, sources and assumptions, or every reason
+//! there is no profit yet.
+//!
+//! The page does no arithmetic of its own. Every amount on it comes from
+//! [`eur::calculate`], formatted for German readers.
+
+use askama::Template;
+use axum::extract::{Path, State};
+use axum::http::Uri;
+use axum::response::Response;
+
+use super::german;
+use super::interview::{interview_url, question_url};
+use super::interview_text::text;
+use super::{AppState, Nav, Shell, Theme, database_error, render};
+use crate::domain::eligibility::{self, Issue};
+use crate::domain::money::Eur;
+use crate::domain::period::TaxYear;
+use crate::persistence::cases::CaseId;
+use crate::persistence::entries;
+use crate::tax::eur::{self, Assumption, Blocker, Calculation, Outcome, Quantity, Rules};
+
+pub(super) fn url(case: CaseId) -> String {
+    format!("/cases/{case}/calculation")
+}
+
+/// One reason there is no profit, with where to resolve it.
+struct Reason {
+    text: String,
+    link: Option<(String, &'static str)>,
+}
+
+/// One line of the result table.
+struct Line {
+    label: &'static str,
+    detail: String,
+    amount: String,
+}
+
+/// One step of the trace.
+struct TraceStep {
+    title: &'static str,
+    amount: String,
+    explanation: String,
+    citation: &'static str,
+    rule_id: &'static str,
+    rule_version: u32,
+    source_title: &'static str,
+    source_url: &'static str,
+    retrieved: String,
+}
+
+struct Breakdown {
+    lines: [Line; 2],
+    total_label: &'static str,
+    total: String,
+    trace: Vec<TraceStep>,
+    assumptions: Vec<&'static str>,
+}
+
+#[derive(Template)]
+#[template(path = "calculation.html")]
+struct Page {
+    shell: Shell,
+    year: Option<TaxYear>,
+    entries_url: String,
+    /// Some reason rules the case out, not just something still to do.
+    unsupported: bool,
+    reasons: Vec<Reason>,
+    result: Option<Breakdown>,
+}
+
+pub(super) async fn show(
+    State(state): State<AppState>,
+    theme: Theme,
+    uri: Uri,
+    Path(case): Path<String>,
+) -> Response {
+    let (case, answers) = match super::interview::load(&state, &case).await {
+        Ok(loaded) => loaded,
+        Err(response) => return response,
+    };
+    let current = match entries::list(&state.pool, state.tenant, case.id).await {
+        Ok(current) => current,
+        Err(err) => return database_error(&err),
+    };
+    let counted = super::entries::counted(&current);
+    let eligibility = eligibility::check(case.tax_year, |q| answers.get(q));
+    let rules = case.tax_year.and_then(Rules::for_year);
+    let outcome = match rules {
+        Some(rules) => eur::calculate(rules, &eligibility, &counted),
+        // Without rules for the year the interview reports why: the year
+        // is missing or unsupported.
+        None => Outcome::Blocked(
+            eligibility
+                .issues
+                .iter()
+                .copied()
+                .map(Blocker::Interview)
+                .collect(),
+        ),
+    };
+    let entries_url = super::entries::list_url(case.id);
+    let (unsupported, reasons, result) = match outcome {
+        Outcome::Calculated(calculation) => (false, Vec::new(), Some(breakdown(&calculation))),
+        Outcome::Blocked(blockers) => (
+            blockers.iter().any(rules_out),
+            reasons(case.id, case.tax_year, &entries_url, &blockers),
+            None,
+        ),
+    };
+    render(&Page {
+        shell: Shell::new(Nav::Calculation, theme, &uri).with_case(&case),
+        year: case.tax_year,
+        entries_url,
+        unsupported,
+        reasons,
+        result,
+    })
+}
+
+fn rules_out(blocker: &Blocker) -> bool {
+    matches!(
+        blocker,
+        Blocker::Interview(Issue::YearMissing | Issue::YearUnsupported(_) | Issue::OutOfScope(_))
+    )
+}
+
+fn reasons(
+    case: CaseId,
+    year: Option<TaxYear>,
+    entries_url: &str,
+    blockers: &[Blocker],
+) -> Vec<Reason> {
+    let mut reasons = Vec::new();
+    let unanswered = blockers
+        .iter()
+        .filter(|b| matches!(b, Blocker::Interview(Issue::Unanswered(_))))
+        .count();
+    if unanswered > 0 {
+        reasons.push(Reason {
+            text: if unanswered == 1 {
+                "Eine Frage im Steuerinterview ist noch nicht beantwortet.".to_owned()
+            } else {
+                format!("{unanswered} Fragen im Steuerinterview sind noch nicht beantwortet.")
+            },
+            link: Some((interview_url(case), "Zum Steuerinterview")),
+        });
+    }
+    for blocker in blockers {
+        let reason = match *blocker {
+            Blocker::Interview(Issue::Unanswered(_)) => continue,
+            Blocker::Interview(Issue::YearMissing) => Reason {
+                text: "Für diesen Steuerfall ist kein Steuerjahr gespeichert.".to_owned(),
+                link: Some(("/".to_owned(), "Neuen Steuerfall in der Übersicht anlegen")),
+            },
+            Blocker::Interview(Issue::YearUnsupported(year)) => Reason {
+                text: format!("Für das Steuerjahr {year} hat SteuerWork keine Regeln."),
+                link: None,
+            },
+            Blocker::Interview(Issue::Unresolved(question)) => Reason {
+                text: format!(
+                    "„{}“ ist mit „Weiß nicht“ beantwortet und muss erst geklärt werden.",
+                    text(question).title
+                ),
+                link: Some((question_url(case, question), "Antwort ändern")),
+            },
+            Blocker::Interview(Issue::OutOfScope(question)) => Reason {
+                text: format!(
+                    "„{}“: Diese Antwort liegt außerhalb des unterstützten Umfangs.",
+                    text(question).title
+                ),
+                link: Some((question_url(case, question), "Antwort ansehen")),
+            },
+            Blocker::PaidInOtherYear { count } => Reason {
+                text: format!(
+                    "{} mit einem Zahlungsdatum außerhalb des Steuerjahres{}. Solche Zahlungen gehören in einen anderen Steuerfall.",
+                    if count == 1 {
+                        "Ein Eintrag".to_owned()
+                    } else {
+                        format!("{count} Einträge")
+                    },
+                    year.map(|year| format!(" {year}")).unwrap_or_default(),
+                ),
+                link: Some((entries_url.to_owned(), "Einträge ansehen")),
+            },
+            Blocker::TooLarge => Reason {
+                text: "Die Summen sind zu groß, um sie genau zu berechnen.".to_owned(),
+                link: None,
+            },
+        };
+        reasons.push(reason);
+    }
+    reasons
+}
+
+fn entries_detail(count: usize, kind: &str) -> String {
+    match count {
+        0 => format!("keine {kind}n"),
+        1 => format!("1 {kind}"),
+        count => format!("{count} {kind}n"),
+    }
+}
+
+fn breakdown(calculation: &Calculation) -> Breakdown {
+    let year = calculation.year;
+    let receipts = calculation.receipts;
+    let expenses = calculation.expenses;
+    let trace = calculation
+        .trace
+        .iter()
+        .map(|step| {
+            let (title, explanation) = match step.quantity {
+                Quantity::Receipts => (
+                    "Betriebseinnahmen",
+                    format!(
+                        "Summe aller Einnahmen mit einem Zahlungsdatum im Jahr {year} ({}). Einnahmen zählen in dem Jahr, in dem sie eingegangen sind.",
+                        entries_detail(receipts.count, "Einnahme")
+                    ),
+                ),
+                Quantity::Expenses => (
+                    "Betriebsausgaben",
+                    format!(
+                        "Summe aller Ausgaben mit einem Zahlungsdatum im Jahr {year} ({}). Ausgaben zählen in dem Jahr, in dem sie bezahlt wurden.",
+                        entries_detail(expenses.count, "Ausgabe")
+                    ),
+                ),
+                Quantity::Profit => (
+                    profit_label(step.value),
+                    "Betriebseinnahmen minus Betriebsausgaben.".to_owned(),
+                ),
+            };
+            TraceStep {
+                title,
+                amount: german::format_amount(step.value),
+                explanation,
+                citation: step.rule.citation,
+                rule_id: step.rule.id,
+                rule_version: step.rule.version,
+                source_title: step.rule.source.title,
+                source_url: step.rule.source.url,
+                retrieved: german::format_date(step.rule.source.retrieved),
+            }
+        })
+        .collect();
+    Breakdown {
+        lines: [
+            Line {
+                label: "Betriebseinnahmen",
+                detail: entries_detail(receipts.count, "Einnahme"),
+                amount: german::format_amount(receipts.amount),
+            },
+            Line {
+                label: "abzüglich Betriebsausgaben",
+                detail: entries_detail(expenses.count, "Ausgabe"),
+                amount: german::format_amount(expenses.amount),
+            },
+        ],
+        total_label: profit_label(calculation.profit),
+        total: german::format_amount(calculation.profit),
+        trace,
+        assumptions: calculation
+            .assumptions
+            .iter()
+            .map(|assumption| match assumption {
+                Assumption::AllPaymentsEntered => {
+                    "Alle Zahlungen des Jahres sind erfasst, keine doppelt."
+                }
+                Assumption::OnlyBusinessPayments => {
+                    "Jeder Eintrag ist eine Zahlung für die freiberufliche Tätigkeit: keine private Zahlung und kein Geld, das im Namen eines anderen eingenommen und weitergegeben wurde (durchlaufender Posten)."
+                }
+            })
+            .collect(),
+    }
+}
+
+fn profit_label(profit: Eur) -> &'static str {
+    if profit.is_negative() {
+        "Verlust"
+    } else {
+        "Gewinn"
+    }
+}

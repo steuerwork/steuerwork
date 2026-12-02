@@ -21,6 +21,9 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Saving the same form twice, for example by a double click, records the payment only once.
 - A saved payment can be corrected or cancelled (storniert). Both keep the earlier values: each entry shows every version, and only the latest one counts.
 - If an entry was corrected in another tab in the meantime, saving shows the stored values first instead of overwriting them.
+- Each tax case has a Berechnung page with the profit of the EÜR: receipts minus expenses of the tax year, in exact cents. A loss keeps its minus sign.
+- The Berechnung shows each step with the rule and the paragraph of the EStG it rests on, links to the legal text, and the assumptions the result depends on.
+- While the Steuerinterview is open, unclear or outside the supported scope, the Berechnung shows no profit and names every reason, with a link to resolve it.
 - On start, `serve` waits up to about two minutes for the database, but stops at once if the database address is malformed.
 - Light, dark and system colour themes. The switcher in the header works without JavaScript; a cookie remembers the choice.
 - The SteuerWork logo in the header and as the browser icon.

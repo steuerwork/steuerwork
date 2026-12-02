@@ -92,11 +92,11 @@ impl AnswerState {
     }
 }
 
-fn interview_url(case: CaseId) -> String {
+pub(super) fn interview_url(case: CaseId) -> String {
     format!("/cases/{case}/interview")
 }
 
-fn question_url(case: CaseId, question: Question) -> String {
+pub(super) fn question_url(case: CaseId, question: Question) -> String {
     format!("{}/{}", interview_url(case), text(question).slug)
 }
 
