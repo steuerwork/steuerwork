@@ -1,0 +1,14 @@
+/target/
+
+# Upstream checkouts for research. Never commit them: they may contain
+# third-party or proprietary material.
+/research/upstream/
+
+# Local configuration and runtime data. Real taxpayer data, certificates
+# and backups must never enter the repository.
+.env
+.env.*
+/data/
+/backups/
+*.pfx
+*.p12
