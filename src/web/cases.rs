@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::{AppState, Nav, Shell, Theme, database_error, render, render_with_status};
 use crate::domain::case::{CaseLabel, CaseLabelError};
+use crate::domain::period::TaxYear;
 use crate::persistence::cases::{self, Case};
 
 #[derive(Template)]
@@ -17,8 +18,15 @@ struct Overview {
     shell: Shell,
     cases: Vec<Case>,
     /// What was entered in the form, kept after an error.
-    label: String,
+    form: NewCase,
     label_error: Option<&'static str>,
+    year_error: Option<&'static str>,
+}
+
+impl Overview {
+    fn has_errors(&self) -> bool {
+        self.label_error.is_some() || self.year_error.is_some()
+    }
 }
 
 pub(super) async fn overview(State(state): State<AppState>, theme: Theme, uri: Uri) -> Response {
@@ -26,52 +34,65 @@ pub(super) async fn overview(State(state): State<AppState>, theme: Theme, uri: U
         Ok(cases) => render(&Overview {
             shell: Shell::new(Nav::Overview, theme, &uri),
             cases,
-            label: String::new(),
+            form: NewCase::default(),
             label_error: None,
+            year_error: None,
         }),
         Err(err) => database_error(&err),
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub(super) struct NewCase {
     label: String,
+    year: String,
 }
 
 /// Stores a new case and returns to the overview. Invalid input shows the
-/// overview again with the error and the entered text.
+/// overview again with every error and the entered text.
 pub(super) async fn create(
     State(state): State<AppState>,
     theme: Theme,
     Form(form): Form<NewCase>,
 ) -> Response {
-    let label = match CaseLabel::parse(&form.label) {
-        Ok(label) => label,
-        Err(err) => {
-            let cases = match cases::list(&state.pool, state.tenant).await {
-                Ok(cases) => cases,
-                Err(err) => return database_error(&err),
-            };
-            let page = Overview {
-                shell: Shell::new(Nav::Overview, theme, &Uri::from_static("/")),
-                cases,
-                label: form.label,
-                label_error: Some(message(err)),
-            };
-            return render_with_status(StatusCode::UNPROCESSABLE_ENTITY, &page);
-        }
+    let label = CaseLabel::parse(&form.label);
+    let year = parse_year(&form.year);
+    let (Ok(label), Ok(year)) = (&label, year) else {
+        let cases = match cases::list(&state.pool, state.tenant).await {
+            Ok(cases) => cases,
+            Err(err) => return database_error(&err),
+        };
+        let page = Overview {
+            shell: Shell::new(Nav::Overview, theme, &Uri::from_static("/")),
+            cases,
+            label_error: label.err().map(label_message),
+            year_error: year.err(),
+            form,
+        };
+        return render_with_status(StatusCode::UNPROCESSABLE_ENTITY, &page);
     };
-    match cases::create(&state.pool, state.tenant, &label).await {
+    match cases::create(&state.pool, state.tenant, label, year).await {
         // See other: reloading the overview must not post the form again.
         Ok(_) => Redirect::to("/").into_response(),
         Err(err) => database_error(&err),
     }
 }
 
-fn message(err: CaseLabelError) -> &'static str {
+fn label_message(err: CaseLabelError) -> &'static str {
     match err {
         CaseLabelError::Empty => "Bezeichnung eingeben, zum Beispiel „Freiberuflich 2026“.",
         CaseLabelError::TooLong => "Bezeichnung auf höchstens 100 Zeichen kürzen.",
+    }
+}
+
+/// Any four-digit year is accepted here. Whether SteuerWork supports it
+/// is a separate question, answered for the case afterwards.
+fn parse_year(text: &str) -> Result<TaxYear, &'static str> {
+    if text.trim().is_empty() {
+        Err("Steuerjahr eingeben, zum Beispiel 2026.")
+    } else {
+        TaxYear::parse(text)
+            .ok_or("Steuerjahr als vierstellige Jahreszahl eingeben, zum Beispiel 2026.")
     }
 }
 
@@ -81,7 +102,7 @@ mod tests {
 
     #[test]
     fn length_message_names_the_actual_limit() {
-        let text = message(CaseLabelError::TooLong);
+        let text = label_message(CaseLabelError::TooLong);
         assert!(text.contains(&format!("höchstens {} Zeichen", CaseLabel::MAX_CHARS)));
     }
 }

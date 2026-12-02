@@ -35,6 +35,17 @@ impl TaxYear {
             .ok_or(InvalidTaxYear(year))
     }
 
+    /// Reads a year written as exactly four ASCII digits, such as `2026`,
+    /// ignoring surrounding whitespace. Signs, grouping and other digits
+    /// are refused rather than guessed at.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        if text.len() != 4 || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        text.parse().ok().and_then(|year| Self::new(year).ok())
+    }
+
     pub fn get(self) -> u16 {
         self.0
     }
@@ -61,6 +72,25 @@ mod tests {
     fn refuses_invalid_years() {
         for year in [i32::MIN, -2026, -1, 0, 26, 999, 10_000, 20_260, i32::MAX] {
             assert_eq!(TaxYear::new(year), Err(InvalidTaxYear(year)), "{year}");
+        }
+    }
+
+    #[test]
+    fn parses_four_digits_only() {
+        assert_eq!(TaxYear::parse(" 2026\n"), TaxYear::new(2026).ok());
+        assert_eq!(TaxYear::parse("1000"), TaxYear::new(1000).ok());
+        for text in [
+            "",
+            "26",
+            "0999",
+            "+2026",
+            "-2026",
+            "2.026",
+            "20260",
+            "２０２６",
+            "2026a",
+        ] {
+            assert_eq!(TaxYear::parse(text), None, "{text:?}");
         }
     }
 

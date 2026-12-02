@@ -55,26 +55,26 @@ async fn without_cases_the_overview_offers_to_create_one(pool: PgPool) {
 
 #[sqlx::test]
 async fn a_created_case_appears_in_the_overview(pool: PgPool) {
-    let (status, location, _) = create(&pool, "label=+Freiberuflich+2026+").await;
+    let (status, location, _) = create(&pool, "label=+Freiberuflich+2026+&year=+2026+").await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(location.as_deref(), Some("/"));
 
     let body = overview(&pool).await;
-    assert!(body.contains("<li>Freiberuflich 2026</li>"));
+    assert!(body.contains("<li>Freiberuflich 2026 · Steuerjahr 2026</li>"));
     assert!(!body.contains("Noch kein Steuerfall angelegt."));
 }
 
 #[sqlx::test]
 async fn labels_are_escaped(pool: PgPool) {
-    create(&pool, "label=%3Cscript%3Ex%3C%2Fscript%3E").await;
+    create(&pool, "label=%3Cscript%3Ex%3C%2Fscript%3E&year=2026").await;
     let body = overview(&pool).await;
-    assert!(body.contains("<li>&#60;script&#62;x&#60;/script&#62;</li>"));
+    assert!(body.contains("&#60;script&#62;x&#60;/script&#62; ·"));
     assert!(!body.contains("<script>"));
 }
 
 #[sqlx::test]
 async fn an_empty_label_is_explained_and_nothing_is_stored(pool: PgPool) {
-    let (status, location, body) = create(&pool, "label=+++").await;
+    let (status, location, body) = create(&pool, "label=+++&year=2026").await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(location, None);
     assert!(body.contains("<title>Fehler: Übersicht – SteuerWork</title>"));
@@ -83,6 +83,9 @@ async fn an_empty_label_is_explained_and_nothing_is_stored(pool: PgPool) {
     assert!(body.contains(r#"aria-describedby="label-help label-error" aria-invalid="true""#));
     // The entered text stays in the field.
     assert!(body.contains(r#"value="   ""#));
+    assert!(body.contains(r#"value="2026""#));
+    // The valid year is not marked as an error.
+    assert!(!body.contains("year-error"));
 
     assert!(
         overview(&pool)
@@ -94,10 +97,66 @@ async fn an_empty_label_is_explained_and_nothing_is_stored(pool: PgPool) {
 #[sqlx::test]
 async fn a_long_label_is_refused_and_kept_for_correction(pool: PgPool) {
     let long = "x".repeat(101);
-    let (status, _, body) = create(&pool, &format!("label={long}")).await;
+    let (status, _, body) = create(&pool, &format!("label={long}&year=2026")).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body.contains("höchstens 100 Zeichen kürzen"));
     assert!(body.contains(&format!(r#"value="{long}""#)));
+}
+
+#[sqlx::test]
+async fn a_missing_year_is_explained(pool: PgPool) {
+    let (status, _, body) = create(&pool, "label=Fall&year=").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.contains(r##"<a href="#year">Steuerjahr eingeben, zum Beispiel 2026.</a>"##));
+    assert!(body.contains(r#"aria-describedby="year-help year-error" aria-invalid="true""#));
+    assert!(body.contains(r#"value="Fall""#));
+    assert!(!body.contains("label-error"));
+}
+
+#[sqlx::test]
+async fn an_invalid_year_is_refused_and_kept_for_correction(pool: PgPool) {
+    for year in ["26", "20261", "-2026", "zweitausend"] {
+        let (status, _, body) = create(&pool, &format!("label=Fall&year={year}")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{year}");
+        assert!(
+            body.contains("als vierstellige Jahreszahl eingeben"),
+            "{year}"
+        );
+        assert!(body.contains(&format!(r#"value="{year}""#)), "{year}");
+    }
+    assert!(
+        overview(&pool)
+            .await
+            .contains("Noch kein Steuerfall angelegt.")
+    );
+}
+
+#[sqlx::test]
+async fn both_errors_are_listed_together(pool: PgPool) {
+    let (_, _, body) = create(&pool, "label=&year=").await;
+    assert!(body.contains(r##"<a href="#label">"##));
+    assert!(body.contains(r##"<a href="#year">"##));
+}
+
+#[sqlx::test]
+async fn an_unsupported_but_valid_year_is_stored(pool: PgPool) {
+    // Whether SteuerWork has rules for a year is decided later, per case.
+    let (status, _, _) = create(&pool, "label=Altfall&year=2019").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(overview(&pool).await.contains("Steuerjahr 2019"));
+}
+
+#[sqlx::test]
+async fn a_case_from_before_years_were_asked_shows_the_gap(pool: PgPool) {
+    sqlx::query("INSERT INTO tax_case (tenant_id, label) SELECT id, 'Alt' FROM tenant")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        overview(&pool)
+            .await
+            .contains("<li>Alt · Steuerjahr fehlt</li>")
+    );
 }
 
 #[sqlx::test]

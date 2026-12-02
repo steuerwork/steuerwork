@@ -453,6 +453,11 @@ input[type="text"] {
   font: inherit;
 }
 
+/* A field for a few characters, such as a year, looks the part. */
+.field-short input {
+  max-inline-size: 8rem;
+}
+
 input[aria-invalid="true"] {
   border: 2px solid var(--sw-danger);
 }

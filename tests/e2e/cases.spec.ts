@@ -16,15 +16,17 @@ test.describe("without JavaScript", () => {
     const label = uniqueLabel("Beispielfall");
     await page.goto("/");
     await page.getByRole("textbox", { name: "Bezeichnung" }).fill(label);
+    await page.getByRole("textbox", { name: "Steuerjahr" }).fill("2026");
     await page.getByRole("button", { name: "Steuerfall anlegen" }).click();
 
     await expect(page).toHaveURL("/");
-    const list = page.locator(".case-list");
-    await expect(list.getByText(label, { exact: true })).toBeVisible();
+    const entry = page.locator(".case-list li", { hasText: label });
+    await expect(entry).toHaveText(`${label} · Steuerjahr 2026`);
     await expect(page.getByRole("textbox", { name: "Bezeichnung" })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Steuerjahr" })).toHaveValue("");
 
     await page.reload();
-    await expect(list.getByText(label, { exact: true })).toHaveCount(1);
+    await expect(entry).toHaveCount(1);
   });
 });
 
@@ -38,6 +40,7 @@ for (const scheme of ["light", "dark"] as const) {
     const summary = page.locator(".error-summary");
     await expect(summary).toBeFocused();
     await expect(summary.getByRole("heading")).toHaveText("Steuerfall nicht angelegt");
+    await expect(summary.getByRole("link")).toHaveCount(2);
 
     await expectNoAxeViolations(page);
 
@@ -46,8 +49,13 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription(/Bezeichnung eingeben/);
 
-    // The summary links to the field.
-    await expect(summary.getByRole("link")).toHaveAttribute("href", "#label");
+    const year = page.getByRole("textbox", { name: "Steuerjahr" });
+    await expect(year).toHaveAttribute("aria-invalid", "true");
+    await expect(year).toHaveAccessibleDescription(/Steuerjahr eingeben/);
+
+    // The summary links to the fields.
+    await expect(summary.getByRole("link").first()).toHaveAttribute("href", "#label");
+    await expect(summary.getByRole("link").last()).toHaveAttribute("href", "#year");
   });
 }
 

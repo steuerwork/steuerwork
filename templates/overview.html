@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}{% if label_error.is_some() %}Fehler: {% endif %}Übersicht{% endblock %}
+{% block title %}{% if has_errors() %}Fehler: {% endif %}Übersicht{% endblock %}
 
 {% block content %}
-{% if let Some(error) = label_error %}
+{% if has_errors() %}
 <div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
   <h2 id="errors-title">Steuerfall nicht angelegt</h2>
   <ul>
-    <li><a href="#label">{{ error }}</a></li>
+    {% if let Some(error) = label_error %}<li><a href="#label">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = year_error %}<li><a href="#year">{{ error }}</a></li>{% endif %}
   </ul>
 </div>
 {% endif %}
@@ -37,7 +38,7 @@
   {% else %}
   <ul class="case-list">
     {% for case in cases %}
-    <li>{{ case.label.as_str() }}</li>
+    <li>{{ case.label.as_str() }} · {% if let Some(year) = case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}
@@ -50,9 +51,20 @@
       {% if let Some(error) = label_error %}
       <p class="field-error" id="label-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
       {% endif %}
-      <input type="text" id="label" name="label" value="{{ label }}" required autocomplete="off"
+      <input type="text" id="label" name="label" value="{{ form.label }}" required autocomplete="off"
         aria-describedby="label-help{% if label_error.is_some() %} label-error{% endif %}"
         {%- if label_error.is_some() %} aria-invalid="true"{% endif %}>
+    </div>
+    <div class="field field-short">
+      <label for="year">Steuerjahr <span class="field-required">(Pflichtangabe)</span></label>
+      <p class="field-help" id="year-help">Das Kalenderjahr, um das es geht, zum Beispiel 2026. Es lässt sich später nicht ändern.</p>
+      {% if let Some(error) = year_error %}
+      <p class="field-error" id="year-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+      {% endif %}
+      <input type="text" id="year" name="year" value="{{ form.year }}" required autocomplete="off"
+        inputmode="numeric"
+        aria-describedby="year-help{% if year_error.is_some() %} year-error{% endif %}"
+        {%- if year_error.is_some() %} aria-invalid="true"{% endif %}>
     </div>
     <button type="submit">Steuerfall anlegen</button>
   </form>

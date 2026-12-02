@@ -10,7 +10,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 
 ### Added
 
-- A web interface in German, started with `steuerwork serve`. Its overview page lists tax cases and creates new ones by name.
+- A web interface in German, started with `steuerwork serve`. Its overview page lists tax cases and creates new ones with a name and a tax year.
 - Tax cases are stored in PostgreSQL (version 18 or newer) and survive a restart.
 - On start, `serve` waits up to about two minutes for the database, but stops at once if the database address is malformed.
 - Light, dark and system colour themes. The switcher in the header works without JavaScript; a cookie remembers the choice.

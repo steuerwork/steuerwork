@@ -4,10 +4,15 @@
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use steuerwork::domain::case::CaseLabel;
+use steuerwork::domain::period::TaxYear;
 use steuerwork::persistence::{self, SingleTenantError, cases};
 
 fn label(text: &str) -> CaseLabel {
     CaseLabel::parse(text).unwrap()
+}
+
+fn year(year: i32) -> TaxYear {
+    TaxYear::new(year).unwrap()
 }
 
 #[sqlx::test]
@@ -41,10 +46,10 @@ async fn a_new_tenant_has_no_cases(pool: PgPool) {
 #[sqlx::test]
 async fn cases_are_listed_oldest_first(pool: PgPool) {
     let tenant = persistence::single_tenant(&pool).await.unwrap();
-    let first = cases::create(&pool, tenant, &label("Erster Fall"))
+    let first = cases::create(&pool, tenant, &label("Erster Fall"), year(2026))
         .await
         .unwrap();
-    let second = cases::create(&pool, tenant, &label("Zweiter Fall"))
+    let second = cases::create(&pool, tenant, &label("Zweiter Fall"), year(2026))
         .await
         .unwrap();
     assert_ne!(first, second);
@@ -64,7 +69,7 @@ async fn a_case_survives_a_restart(pool_options: PgPoolOptions, connect: PgConne
         .await
         .unwrap();
     let tenant = persistence::single_tenant(&pool).await.unwrap();
-    let id = cases::create(&pool, tenant, &label("Beispiel 2026"))
+    let id = cases::create(&pool, tenant, &label("Beispiel 2026"), year(2026))
         .await
         .unwrap();
     pool.close().await;
@@ -75,6 +80,7 @@ async fn a_case_survives_a_restart(pool_options: PgPoolOptions, connect: PgConne
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, id);
     assert_eq!(listed[0].label.as_str(), "Beispiel 2026");
+    assert_eq!(listed[0].tax_year, Some(year(2026)));
 }
 
 #[sqlx::test]
@@ -83,7 +89,7 @@ async fn tenants_see_only_their_own_cases(pool: PgPool) {
     let other = persistence::create_tenant(&pool, "Anderer Haushalt")
         .await
         .unwrap();
-    cases::create(&pool, own, &label("Eigener Fall"))
+    cases::create(&pool, own, &label("Eigener Fall"), year(2026))
         .await
         .unwrap();
 
@@ -100,5 +106,18 @@ async fn the_database_refuses_invalid_labels(pool: PgPool) {
                 .execute(&pool)
                 .await;
         assert!(result.is_err(), "accepted label {bad:?}");
+    }
+}
+
+#[sqlx::test]
+async fn the_database_refuses_invalid_years(pool: PgPool) {
+    for bad in [0_i16, 999, 10_000, -2026] {
+        let result = sqlx::query(
+            "INSERT INTO tax_case (tenant_id, label, tax_year) SELECT id, 'Fall', $1 FROM tenant",
+        )
+        .bind(bad)
+        .execute(&pool)
+        .await;
+        assert!(result.is_err(), "accepted year {bad}");
     }
 }
