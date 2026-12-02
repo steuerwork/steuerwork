@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}Übersicht{% endblock %}
+
+{% block content %}
+<h1>Übersicht</h1>
+<p class="lead">
+  SteuerWork führt Schritt für Schritt durch eine deutsche Steuererklärung.
+  Jede Berechnung bleibt nachvollziehbar, und die Daten bleiben auf diesem Server.
+</p>
+
+<section class="card notice" aria-labelledby="status-title">
+  <h2 id="status-title">Frühe Entwicklungsversion</h2>
+  <p>
+    Diese Version berechnet noch keine Steuern und übermittelt nichts an die
+    Finanzverwaltung. Sie ist keine zertifizierte Steuersoftware und ersetzt
+    keine steuerliche Beratung.
+  </p>
+</section>
+
+<section class="card" aria-labelledby="plan-title">
+  <h2 id="plan-title">Als Erstes geplant</h2>
+  <p>
+    Eine deutlich als Vorschau gekennzeichnete Einnahmenüberschussrechnung
+    (<abbr title="Einnahmenüberschussrechnung">EÜR</abbr>) für das Steuerjahr
+    2026, zunächst nur für einen einfachen freiberuflichen Fall mit
+    Kleinunternehmerregelung. Steuerfälle lassen sich noch nicht anlegen.
+  </p>
+</section>
+{% endblock %}

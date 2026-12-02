@@ -1,0 +1,273 @@
+/*
+ * SteuerWork base styles: element defaults and the page shell.
+ *
+ * Colours, sizes and fonts come only from the --sw-* tokens in tokens.css.
+ * UI text keeps its natural sentence case: never add text-transform.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--sw-canvas);
+  color: var(--sw-text);
+  font-family: var(--sw-font-sans);
+  font-size: var(--sw-font-size-body);
+  font-weight: var(--sw-font-weight-regular);
+  line-height: var(--sw-line-height-body);
+}
+
+h1,
+h2,
+h3 {
+  margin-block: 0 var(--sw-space-12);
+  font-weight: var(--sw-font-weight-bold);
+}
+
+h1 {
+  font-size: var(--sw-font-size-title);
+  line-height: var(--sw-line-height-title);
+}
+
+h2 {
+  font-size: var(--sw-font-size-subsection);
+  line-height: var(--sw-line-height-subsection);
+}
+
+h3 {
+  font-size: var(--sw-font-size-heading-small);
+  line-height: var(--sw-line-height-heading-small);
+}
+
+p {
+  margin-block: 0 var(--sw-space-16);
+  max-inline-size: var(--sw-reading-width);
+}
+
+p:last-child {
+  margin-block-end: 0;
+}
+
+a {
+  color: var(--sw-link);
+  text-underline-offset: 0.15em;
+}
+
+abbr[title] {
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: var(--sw-focus-ring-width) solid var(--sw-focus);
+  outline-offset: var(--sw-focus-ring-offset);
+}
+
+/* Main receives focus from the skip link only; it needs no ring. */
+main:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: absolute;
+  inset-block-start: var(--sw-space-8);
+  inset-inline-start: var(--sw-space-8);
+  z-index: 1;
+  padding: var(--sw-space-8) var(--sw-space-16);
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-primary);
+  color: var(--sw-on-primary);
+  font-weight: var(--sw-font-weight-bold);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* Page shell. One column on small screens; from 64rem the navigation
+   becomes a side column below the brand. */
+
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "head"
+    "nav"
+    "main"
+    "foot";
+  grid-template-rows: auto auto 1fr auto;
+  min-block-size: 100vh;
+}
+
+.masthead {
+  grid-area: head;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sw-space-8) var(--sw-space-16);
+  padding: var(--sw-space-8) var(--sw-space-16);
+  border-block-end: 1px solid var(--sw-border);
+  background: var(--sw-surface);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--sw-target-min);
+  color: var(--sw-text);
+  font-size: var(--sw-font-size-heading-small);
+  font-weight: var(--sw-font-weight-bold);
+  text-decoration: none;
+}
+
+.mainnav {
+  grid-area: nav;
+  padding: var(--sw-space-8) var(--sw-space-16);
+  border-block-end: 1px solid var(--sw-border);
+  background: var(--sw-surface);
+}
+
+.mainnav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mainnav a {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--sw-target-min);
+  padding-inline: var(--sw-space-12);
+  border-radius: var(--sw-radius-control);
+  color: var(--sw-text);
+  font-weight: var(--sw-font-weight-semibold);
+  text-decoration: none;
+}
+
+.mainnav a:hover {
+  background: var(--sw-surface-muted);
+}
+
+.mainnav a[aria-current="page"] {
+  background: var(--sw-primary-soft);
+  color: var(--sw-on-primary-soft);
+}
+
+main {
+  grid-area: main;
+  inline-size: 100%;
+  max-inline-size: var(--sw-content-max);
+  padding: var(--sw-space-24) var(--sw-space-16) var(--sw-space-48);
+}
+
+.site-footer {
+  grid-area: foot;
+  padding: var(--sw-space-16);
+  border-block-start: 1px solid var(--sw-border);
+  color: var(--sw-text-muted);
+  font-size: var(--sw-font-size-compact);
+  line-height: var(--sw-line-height-compact);
+}
+
+@media (min-width: 64rem) {
+  .shell {
+    grid-template-columns: var(--sw-nav-width) minmax(0, 1fr);
+    grid-template-areas:
+      "head head"
+      "nav main"
+      "nav foot";
+    grid-template-rows: auto 1fr auto;
+  }
+
+  .masthead {
+    padding-inline: var(--sw-space-24);
+  }
+
+  .mainnav {
+    padding: var(--sw-space-16);
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--sw-border);
+  }
+
+  .mainnav ul {
+    flex-direction: column;
+  }
+
+  main {
+    padding: var(--sw-space-40) var(--sw-space-40) var(--sw-space-64);
+  }
+
+  .site-footer {
+    padding-inline: var(--sw-space-40);
+  }
+}
+
+/* Content building blocks. */
+
+.lead {
+  color: var(--sw-text-muted);
+  font-size: var(--sw-font-size-heading-small);
+  line-height: var(--sw-line-height-heading-small);
+  margin-block-end: var(--sw-space-32);
+}
+
+.card {
+  margin-block-end: var(--sw-space-24);
+  padding: var(--sw-space-16);
+  border-radius: var(--sw-radius-card);
+  background: var(--sw-surface);
+  box-shadow: var(--sw-shadow-card);
+}
+
+.card h2 {
+  font-size: var(--sw-font-size-heading-small);
+  line-height: var(--sw-line-height-heading-small);
+}
+
+@media (min-width: 40rem) {
+  .card {
+    padding: var(--sw-space-24);
+  }
+}
+
+/* A neutral notice. The heading carries the meaning; colour only groups. */
+.notice {
+  background: var(--sw-info-bg);
+  box-shadow: none;
+}
+
+.notice h2 {
+  color: var(--sw-info);
+}
+
+@media (forced-colors: active) {
+  .card,
+  .notice {
+    border: 1px solid CanvasText;
+  }
+}
+
+@media print {
+  .skip-link,
+  .mainnav {
+    display: none;
+  }
+
+  .card {
+    box-shadow: none;
+    border: 1px solid var(--sw-border);
+  }
+}

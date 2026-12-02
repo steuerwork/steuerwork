@@ -10,6 +10,14 @@ homepage = "https://steuerwork.de"
 publish = false
 
 [dependencies]
+askama = "0.16.1"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal"] }
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "macros"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -2,6 +2,8 @@
 //!
 //! Nothing here calculates or transmits tax yet.
 
+pub mod web;
+
 /// Released version of this program.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

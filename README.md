@@ -27,6 +27,7 @@ You need Rust. The exact toolchain is pinned in [`rust-toolchain.toml`](rust-too
 ```sh
 cargo build
 cargo run                     # prints version, licence and source link
+cargo run -- serve            # web interface on http://127.0.0.1:8080/
 cargo test                    # all tests
 cargo test <name>             # tests whose name contains <name>
 cargo fmt --all --check
@@ -35,11 +36,15 @@ cargo clippy --all-targets -- -D warnings
 
 Neither the official ELSTER SDK nor any network access is needed to build or test.
 
+`serve` only accepts a loopback address (`--listen 127.0.0.1:PORT` or `[::1]:PORT`). There are no accounts yet, so nothing may be reachable from the network.
+
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `src/` | The application: one binary for web and CLI |
+| `templates/` | Askama page templates, compiled into the binary |
+| `static/` | CSS and other browser assets, compiled into the binary and served from the application origin |
 | `tests/` | Integration tests |
 | `rules/` | Reviewed tax parameters with their legal sources, by year |
 | `knowledge/de-DE/` | Original German help articles |

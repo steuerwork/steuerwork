@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} – SteuerWork</title>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Zum Inhalt springen</a>
+  <div class="shell">
+    <header class="masthead">
+      <a class="brand" href="/">SteuerWork</a>
+    </header>
+    <nav class="mainnav" aria-label="Hauptnavigation">
+      <ul>
+        <li><a href="/"{% if nav == Nav::Overview %} aria-current="page"{% endif %}>Übersicht</a></li>
+      </ul>
+    </nav>
+    <main id="content" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="site-footer">
+      <p>
+        SteuerWork {{ about.version }} ·
+        Lizenz: <abbr title="GNU Affero General Public License">AGPL</abbr>-3.0-only ·
+        <a href="{{ about.source_url }}" rel="noopener noreferrer">Quelltext</a> (externer Link)
+      </p>
+    </footer>
+  </div>
+</body>
+</html>

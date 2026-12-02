@@ -40,3 +40,21 @@ fn unknown_argument_fails_with_usage() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8(out.stderr).unwrap().contains("Aufruf:"));
 }
+
+#[test]
+fn serve_refuses_addresses_reachable_from_the_network() {
+    let out = run(&["serve", "--listen", "0.0.0.0:8080"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("Loopback"));
+}
+
+#[test]
+fn serve_refuses_an_invalid_address() {
+    let out = run(&["serve", "--listen", "irgendwo"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("Ungültige Adresse")
+    );
+}
