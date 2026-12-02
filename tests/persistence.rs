@@ -121,3 +121,116 @@ async fn the_database_refuses_invalid_years(pool: PgPool) {
         assert!(result.is_err(), "accepted year {bad}");
     }
 }
+
+#[sqlx::test]
+async fn answers_are_stored_per_case(pool: PgPool) {
+    use steuerwork::domain::eligibility::Question;
+    use steuerwork::domain::fact::Fact;
+    use steuerwork::persistence::eligibility::{self, Answer, Saved};
+
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let first = cases::create(&pool, tenant, &label("Erster Fall"), year(2026))
+        .await
+        .unwrap();
+    let second = cases::create(&pool, tenant, &label("Zweiter Fall"), year(2026))
+        .await
+        .unwrap();
+    let question = Question::Loans;
+
+    let saved = eligibility::save(&pool, tenant, first, question, Fact::Missing, Answer::No).await;
+    assert_eq!(saved.unwrap(), Saved::Yes);
+    let answers = eligibility::answers(&pool, tenant, first).await.unwrap();
+    assert_eq!(answers.get(question), Fact::Known(false));
+    assert_eq!(answers.get(Question::MixedUse), Fact::Missing);
+    let other = eligibility::answers(&pool, tenant, second).await.unwrap();
+    assert_eq!(other.get(question), Fact::Missing);
+
+    // A change based on an outdated answer is refused, one based on the
+    // stored answer goes through.
+    let stale = eligibility::save(&pool, tenant, first, question, Fact::Missing, Answer::Yes).await;
+    assert_eq!(stale.unwrap(), Saved::Conflict);
+    let stale = eligibility::save(
+        &pool,
+        tenant,
+        first,
+        question,
+        Fact::Known(true),
+        Answer::Unknown,
+    )
+    .await;
+    assert_eq!(stale.unwrap(), Saved::Conflict);
+    let current = eligibility::save(
+        &pool,
+        tenant,
+        first,
+        question,
+        Fact::Known(false),
+        Answer::Unknown,
+    )
+    .await;
+    assert_eq!(current.unwrap(), Saved::Yes);
+    let answers = eligibility::answers(&pool, tenant, first).await.unwrap();
+    assert_eq!(answers.get(question), Fact::Unknown);
+}
+
+#[sqlx::test]
+async fn answers_never_cross_tenants(pool: PgPool) {
+    use steuerwork::domain::eligibility::Question;
+    use steuerwork::domain::fact::Fact;
+    use steuerwork::persistence::eligibility::{self, Answer};
+
+    let own = persistence::single_tenant(&pool).await.unwrap();
+    let other = persistence::create_tenant(&pool, "Anderer Haushalt")
+        .await
+        .unwrap();
+    let case = cases::create(&pool, own, &label("Eigener Fall"), year(2026))
+        .await
+        .unwrap();
+    eligibility::save(&pool, own, case, Question::Loans, Fact::Missing, Answer::No)
+        .await
+        .unwrap();
+
+    // The other tenant neither sees the answers nor can add to the case.
+    let seen = eligibility::answers(&pool, other, case).await.unwrap();
+    assert_eq!(seen.get(Question::Loans), Fact::Missing);
+    let written = eligibility::save(
+        &pool,
+        other,
+        case,
+        Question::MixedUse,
+        Fact::Missing,
+        Answer::No,
+    )
+    .await;
+    assert!(written.is_err());
+    assert_eq!(cases::get(&pool, other, case).await.unwrap(), None);
+}
+
+#[sqlx::test]
+async fn the_database_refuses_invalid_answers(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    cases::create(&pool, tenant, &label("Fall"), year(2026))
+        .await
+        .unwrap();
+    let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM tax_case")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for (question, answer) in [
+        ("loans", "maybe"),
+        ("loans", ""),
+        ("Loans", "yes"),
+        ("", "yes"),
+    ] {
+        let result = sqlx::query(
+            "INSERT INTO eligibility_answer (tenant_id, case_id, question, answer) \
+             SELECT id, $1, $2, $3 FROM tenant",
+        )
+        .bind(id)
+        .bind(question)
+        .bind(answer)
+        .execute(&pool)
+        .await;
+        assert!(result.is_err(), "accepted {question:?} = {answer:?}");
+    }
+}

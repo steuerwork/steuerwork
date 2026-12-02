@@ -11,6 +11,28 @@ use crate::domain::period::TaxYear;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CaseId(Uuid);
 
+impl CaseId {
+    /// Reads an identifier as it appears in a URL. Anything that is not a
+    /// UUID in its usual hyphenated form names no case.
+    pub fn parse(text: &str) -> Option<Self> {
+        // Uuid::try_parse also accepts other forms; one spelling per case
+        // keeps URLs canonical.
+        let id = Uuid::try_parse(text).ok()?;
+        (id.hyphenated().to_string() == text).then_some(Self(id))
+    }
+
+    pub(super) fn uuid(self) -> Uuid {
+        self.0
+    }
+}
+
+/// The hyphenated lowercase form used in URLs.
+impl std::fmt::Display for CaseId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.hyphenated().fmt(f)
+    }
+}
+
 /// A tax case as stored.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Case {
@@ -28,6 +50,18 @@ pub async fn list(pool: &PgPool, tenant: TenantId) -> Result<Vec<Case>, sqlx::Er
             .fetch_all(pool)
             .await?;
     rows.into_iter().map(decode).collect()
+}
+
+/// One case of a tenant. A case of another tenant is `None`, exactly like
+/// one that doesn't exist.
+pub async fn get(pool: &PgPool, tenant: TenantId, id: CaseId) -> Result<Option<Case>, sqlx::Error> {
+    let row: Option<(Uuid, String, Option<i16>)> =
+        sqlx::query_as("SELECT id, label, tax_year FROM tax_case WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant.0)
+            .bind(id.0)
+            .fetch_optional(pool)
+            .await?;
+    row.map(decode).transpose()
 }
 
 fn decode((id, label, tax_year): (Uuid, String, Option<i16>)) -> Result<Case, sqlx::Error> {

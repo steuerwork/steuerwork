@@ -5,6 +5,7 @@
 //! query tenant data without first resolving whose data it is.
 
 pub mod cases;
+pub mod eligibility;
 
 use std::time::Duration;
 
