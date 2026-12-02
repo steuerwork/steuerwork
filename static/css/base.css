@@ -93,6 +93,68 @@ main:focus {
   transform: none;
 }
 
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.icon {
+  flex: none;
+  inline-size: var(--sw-icon-size-large);
+  block-size: var(--sw-icon-size-large);
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+legend {
+  padding: 0;
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+button {
+  font: inherit;
+}
+
+.button,
+button[type="submit"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--sw-target-min);
+  padding-inline: var(--sw-space-20);
+  border: 0;
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-primary);
+  color: var(--sw-on-primary);
+  font-weight: var(--sw-font-weight-bold);
+  cursor: pointer;
+  transition: background-color var(--sw-duration-fast) var(--sw-easing);
+}
+
+.button:hover,
+button[type="submit"]:hover {
+  background: var(--sw-primary-hover);
+}
+
+input[type="radio"] {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  accent-color: var(--sw-primary);
+}
+
 /* Page shell. One column on small screens; from 64rem the navigation
    becomes a side column below the brand. */
 
@@ -215,6 +277,60 @@ main {
   }
 }
 
+/* Theme switcher: a disclosure with a native radio group, posted as a
+   normal form so it works without JavaScript. */
+
+.theme-switch {
+  position: relative;
+}
+
+.theme-switch summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sw-space-8);
+  min-block-size: var(--sw-target-min);
+  min-inline-size: var(--sw-target-min);
+  padding-inline: var(--sw-space-12);
+  border: 1px solid var(--sw-control-border);
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-surface);
+  color: var(--sw-text);
+  font-weight: var(--sw-font-weight-semibold);
+  cursor: pointer;
+  list-style: none;
+}
+
+.theme-switch summary::-webkit-details-marker {
+  display: none;
+}
+
+.theme-switch summary:hover {
+  background: var(--sw-surface-muted);
+}
+
+.theme-switch form {
+  position: absolute;
+  inset-block-start: calc(100% + var(--sw-space-8));
+  inset-inline-end: 0;
+  z-index: 2;
+  display: grid;
+  gap: var(--sw-space-12);
+  min-inline-size: 12rem;
+  padding: var(--sw-space-16);
+  border: 1px solid var(--sw-border);
+  border-radius: var(--sw-radius-card);
+  background: var(--sw-surface-raised);
+  box-shadow: var(--sw-shadow-raised);
+}
+
+.theme-switch label {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-12);
+  min-block-size: var(--sw-target-min);
+  cursor: pointer;
+}
+
 /* Content building blocks. */
 
 .lead {
@@ -255,14 +371,16 @@ main {
 
 @media (forced-colors: active) {
   .card,
-  .notice {
+  .notice,
+  .theme-switch form {
     border: 1px solid CanvasText;
   }
 }
 
 @media print {
   .skip-link,
-  .mainnav {
+  .mainnav,
+  .theme-switch {
     display: none;
   }
 

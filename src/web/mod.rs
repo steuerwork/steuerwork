@@ -2,17 +2,20 @@
 
 mod assets;
 mod security;
+mod theme;
 
 pub use security::Origins;
 
 use std::net::SocketAddr;
 
 use askama::Template;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Router, middleware};
 use tokio::net::TcpListener;
+
+use theme::Theme;
 
 /// Why the server refuses a listen address.
 #[derive(Debug, PartialEq, Eq)]
@@ -54,6 +57,7 @@ pub async fn serve(listener: TcpListener) -> std::io::Result<()> {
 pub fn router(origins: Origins) -> Router {
     Router::new()
         .route("/", get(overview))
+        .route("/theme", post(theme::choose))
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)
         // The last layer added runs first: rejections get headers too.
@@ -64,16 +68,27 @@ pub fn router(origins: Origins) -> Router {
         .layer(middleware::from_fn(security::set_headers))
 }
 
-/// Facts about the program shown in every page footer.
-struct About {
+/// What the page shell around every page needs to know.
+struct Shell {
+    nav: Nav,
+    theme: Theme,
+    /// Path of the current page, where the theme form returns to.
+    path: String,
     version: &'static str,
     source_url: &'static str,
 }
 
-const ABOUT: About = About {
-    version: crate::VERSION,
-    source_url: crate::SOURCE_URL,
-};
+impl Shell {
+    fn new(nav: Nav, theme: Theme, uri: &Uri) -> Self {
+        Self {
+            nav,
+            theme,
+            path: uri.path().to_owned(),
+            version: crate::VERSION,
+            source_url: crate::SOURCE_URL,
+        }
+    }
+}
 
 /// The entry of the main navigation that the current page belongs to.
 #[derive(PartialEq, Eq)]
@@ -84,14 +99,12 @@ enum Nav {
 #[derive(Template)]
 #[template(path = "overview.html")]
 struct Overview {
-    about: About,
-    nav: Nav,
+    shell: Shell,
 }
 
-async fn overview() -> Response {
+async fn overview(theme: Theme, uri: Uri) -> Response {
     render(&Overview {
-        about: ABOUT,
-        nav: Nav::Overview,
+        shell: Shell::new(Nav::Overview, theme, &uri),
     })
 }
 

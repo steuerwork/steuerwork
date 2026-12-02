@@ -4,7 +4,7 @@ Update this file whenever a trust boundary changes: a new network listener, iden
 
 ## Current state
 
-SteuerWork has one trust boundary so far: the HTTP server started by `steuerwork serve`. It has no accounts, stores no data and makes no outbound connections. Pages and assets are compiled into the binary.
+SteuerWork has one trust boundary so far: the HTTP server started by `steuerwork serve`. It has no accounts, stores no data and makes no outbound connections. Pages and assets are compiled into the binary. The only cookie, `theme`, holds the colour theme (`system`, `light` or `dark`) and nothing else; unknown values fall back to `system`.
 
 ## Web server on loopback
 
