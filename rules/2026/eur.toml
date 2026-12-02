@@ -1,0 +1,80 @@
+# Rules of the EÜR for tax year 2026.
+#
+# The logic of these rules lives in `src/tax/eur.rs`; this file records
+# what they rest on. None of them has a numeric parameter: they add up
+# payments and subtract one sum from the other, in exact cents, without
+# rounding. A test checks that the code names the same rules and sources.
+#
+# How the snapshot hash is made, and how to check it, is described in
+# `rules/README.md`.
+
+[[source]]
+id = "de.estg.4"
+title = "§ 4 EStG, Gewinnbegriff im Allgemeinen"
+url = "https://www.gesetze-im-internet.de/estg/__4.html"
+download = "https://www.gesetze-im-internet.de/estg/xml.zip"
+retrieved = "2026-12-03"
+# The download's own build date and the law's state as it reports them.
+build = "2026-11-23"
+state = "zuletzt geändert durch Art. 1 G v. 15.10.2026 I Nr. 307"
+textdaten_sha256 = "ded1ea200fc1729d1c7ab915339526e8e503c8c8fe1d3c1c8c2baf343e2e732a"
+applicability = """
+Consolidated text, not the official promulgation. § 52 EStG holds no \
+application rule for § 4 Abs. 3 Satz 1, and its footnotes name no change \
+to that sentence. Not yet compared with the Bundesgesetzblatt."""
+
+[[source]]
+id = "de.estg.11"
+title = "§ 11 EStG"
+url = "https://www.gesetze-im-internet.de/estg/__11.html"
+download = "https://www.gesetze-im-internet.de/estg/xml.zip"
+retrieved = "2026-12-03"
+build = "2026-11-23"
+state = "zuletzt geändert durch Art. 1 G v. 15.10.2026 I Nr. 307"
+textdaten_sha256 = "2a8f902ba7576cebfd15f6a6c60231a3281e3482cc7bf062e4486bb0041a7f6c"
+applicability = """
+Consolidated text, not the official promulgation. § 52 EStG holds no \
+application rule for § 11 Abs. 1 Satz 1 or Abs. 2 Satz 1. Not yet compared \
+with the Bundesgesetzblatt."""
+
+[[rule]]
+id = "eur.receipts-in-year"
+version = 1
+period = 2026
+jurisdiction = "DE"
+summary = "Receipts count in the calendar year in which they were received."
+citation = "§ 11 Abs. 1 Satz 1 EStG"
+source = "de.estg.11"
+text = "Einnahmen sind innerhalb des Kalenderjahres bezogen, in dem sie dem Steuerpflichtigen zugeflossen sind."
+inputs = "Receipts of the case: payment date and amount in cents."
+rounding = "None. The sum of whole cents is exact."
+scope = "Only the general rule. Its exceptions (Satz 2 and 3) are kept out by the eligibility interview."
+review = "unreviewed"
+
+[[rule]]
+id = "eur.expenses-in-year"
+version = 1
+period = 2026
+jurisdiction = "DE"
+summary = "Expenses count in the calendar year in which they were paid."
+citation = "§ 11 Abs. 2 Satz 1 EStG"
+source = "de.estg.11"
+text = "Ausgaben sind für das Kalenderjahr abzusetzen, in dem sie geleistet worden sind."
+inputs = "Expenses of the case: payment date and amount in cents."
+rounding = "None. The sum of whole cents is exact."
+scope = "Only the general rule. Its exceptions (Satz 2 and 3) are kept out by the eligibility interview."
+review = "unreviewed"
+
+[[rule]]
+id = "eur.profit"
+version = 1
+period = 2026
+jurisdiction = "DE"
+summary = "The profit is the excess of business receipts over business expenses; a deficit is a loss."
+citation = "§ 4 Abs. 3 Satz 1 EStG"
+source = "de.estg.4"
+text = "Steuerpflichtige, die nicht auf Grund gesetzlicher Vorschriften verpflichtet sind, Bücher zu führen und regelmäßig Abschlüsse zu machen, und die auch keine Bücher führen und keine Abschlüsse machen, können als Gewinn den Überschuss der Betriebseinnahmen über die Betriebsausgaben ansetzen."
+inputs = "The two sums above."
+rounding = "None. The difference of exact sums is exact and keeps its sign."
+scope = "Eligibility for the EÜR is confirmed in the interview, not decided here. Durchlaufende Posten (Satz 2), assets (Satz 3 to 5) and all other adjustments are outside the supported scope."
+review = "unreviewed"

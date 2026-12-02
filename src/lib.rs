@@ -1,9 +1,11 @@
 //! SteuerWork: a German-first, self-hosted tax preparation workbench.
 //!
-//! Nothing here calculates or transmits tax yet.
+//! It works out the EÜR profit of a narrow scope, but no tax, and transmits
+//! nothing.
 
 pub mod domain;
 pub mod persistence;
+pub mod tax;
 pub mod web;
 
 /// Released version of this program.
