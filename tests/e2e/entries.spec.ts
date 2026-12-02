@@ -201,9 +201,12 @@ test.describe("on a 320 px wide screen", () => {
       await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
       expect(await width()).toBeLessThanOrEqual(320);
 
+      // Measure only once the next page has loaded with its styles.
       await page.getByRole("link", { name: "Eine recht lange Beschreibung" }).click();
+      await page.waitForURL(/\/entries\/[0-9a-f-]+$/);
       expect(await width()).toBeLessThanOrEqual(320);
       await page.getByRole("link", { name: "Korrigieren" }).click();
+      await page.waitForURL(/\/correct$/);
       expect(await width()).toBeLessThanOrEqual(320);
     });
   }
