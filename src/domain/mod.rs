@@ -2,6 +2,7 @@
 
 pub mod case;
 pub mod eligibility;
+pub mod entry;
 pub mod fact;
 pub mod money;
 pub mod period;
