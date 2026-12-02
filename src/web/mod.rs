@@ -2,6 +2,7 @@
 
 mod assets;
 mod cases;
+pub mod german;
 mod interview;
 mod interview_text;
 mod security;
