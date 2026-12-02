@@ -1,6 +1,6 @@
 # Hilfetexte (Deutsch)
 
-Hier liegen eigene, kurze Erklärtexte in Markdown, jeweils zu einer implementierten Regel. Jeder Text hat eine stabile `article_id` und enthält:
+Dieses Verzeichnis enthält eigene, kurze Erklärtexte in Markdown, jeweils zu einer implementierten Regel. Jeder Text hat eine stabile `article_id` und enthält:
 
 - eine verständliche Erklärung
 - wann die Regel gilt und wann nicht
@@ -9,8 +9,10 @@ Hier liegen eigene, kurze Erklärtexte in Markdown, jeweils zu einer implementie
 - den Zeitraum, für den der Text gilt
 - den Prüfstatus
 
-Die Texte sind eigene Formulierungen und keine Kopien aus Kommentaren, Lehrbüchern oder Hilfeseiten anderer Anbieter. Sie dienen der Erklärung und ersetzen weder den Gesetzestext noch eine Beratung.
+Alle Texte sind eigene Formulierungen, keine Kopien aus Kommentaren, Lehrbüchern oder Hilfeseiten anderer Anbieter. Die Texte dienen der Erklärung und ersetzen weder den Gesetzestext noch eine steuerliche Beratung.
 
-Die Lizenz der Hilfetexte ist noch nicht festgelegt; vorgeschlagen ist CC BY 4.0. Bis dahin gilt die Lizenz des Repositorys.
+Für Sprache und Ton gelten die Regeln in [`CONTRIBUTING.md`](../../CONTRIBUTING.md#language): möglichst ohne Personalpronomen, sonst mit „du“.
 
-Noch gibt es keine Texte.
+Die Lizenz der Hilfetexte steht noch nicht fest; vorgeschlagen ist CC BY 4.0. Bis dahin gilt die Lizenz des Repositorys.
+
+Bisher gibt es keine Texte.

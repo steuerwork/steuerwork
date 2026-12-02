@@ -44,6 +44,12 @@ The current consolidated text of a law is not necessarily the version that appli
 
 Before porting or depending on upstream code, record it in [`docs/upstream.md`](docs/upstream.md): URL, pinned commit, licence (SPDX, and per file where it differs), the exact module, retained notices, the decision and its known limitations. Upstream output is never legal ground truth. Project code is AGPL-3.0-only, and third-party notices must be preserved.
 
+## Language
+
+- Development happens in English: code, identifiers, comments, commit messages, developer documentation, issues and pull requests. Files inside a language-specific folder, such as `knowledge/de-DE/`, are written in that folder's language, including their README.
+- User-facing text is German first. It avoids personal pronouns wherever the sentence stays natural, using imperatives, nominal phrasing or impersonal constructions ("Diese Angabe fehlt noch.", "Betrag eingeben"). Where a pronoun is unavoidable, use the informal "du", never "Sie".
+- Official German terms such as EÜR, Anlage N or Werbungskosten stay German, even in English text.
+
 ## Commits
 
 Each commit should be small, self-contained and reviewable on its own, with a message that explains *why*.

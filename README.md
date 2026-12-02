@@ -1,6 +1,6 @@
 # SteuerWork
 
-**SteuerWork** ist eine selbst gehostete, quelloffene Arbeitsumgebung für deutsche Steuererklärungen. Sie richtet sich zuerst an deutschsprachige Nutzer: Sie beantworten verständliche Fragen, erfassen Ihre Angaben einmal und erhalten nachvollziehbare, deterministische Berechnungen mit Verweisen auf die Rechtsgrundlagen. Ihre Daten bleiben auf Ihrem Rechner.
+**SteuerWork** ist eine selbst gehostete, quelloffene Arbeitsumgebung für deutsche Steuererklärungen. Verständliche Fragen führen durch die Angaben, jede Angabe wird nur einmal erfasst, und alle Berechnungen sind nachvollziehbar, mit Verweisen auf die Rechtsgrundlagen. Die Daten bleiben auf dem eigenen Rechner.
 
 > **Status: frühe Entwicklung.** SteuerWork berechnet noch keine Steuern und übermittelt nichts an die Finanzverwaltung. Es ist keine zertifizierte Steuersoftware und ersetzt keine steuerliche Beratung.
 
