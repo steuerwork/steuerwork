@@ -39,6 +39,7 @@ const PAIRS: &[(&str, &str, f64)] = &[
     ("warning", "warning-bg", TEXT),
     ("danger", "danger-bg", TEXT),
     ("info", "info-bg", TEXT),
+    ("text", "info-bg", TEXT),
     ("success", "surface", TEXT),
     ("warning", "surface", TEXT),
     ("danger", "surface", TEXT),
