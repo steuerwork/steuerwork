@@ -16,6 +16,7 @@ struct Asset {
 const CSS: &str = "text/css; charset=utf-8";
 const TEXT: &str = "text/plain; charset=utf-8";
 const WOFF2: &str = "font/woff2";
+const SVG: &str = "image/svg+xml";
 
 const ASSETS: &[Asset] = &[
     Asset {
@@ -27,6 +28,17 @@ const ASSETS: &[Asset] = &[
         path: "css/base.css",
         content_type: CSS,
         body: include_bytes!("../../static/css/base.css"),
+    },
+    // The logo, in the primary colour of each theme. Also the favicon.
+    Asset {
+        path: "icons/logo-light.svg",
+        content_type: SVG,
+        body: include_bytes!("../../static/icons/logo-light.svg"),
+    },
+    Asset {
+        path: "icons/logo-dark.svg",
+        content_type: SVG,
+        body: include_bytes!("../../static/icons/logo-dark.svg"),
     },
     // Cabin, converted from google/fonts; see docs/upstream.md. The OFL
     // requires the licence to travel with the font.

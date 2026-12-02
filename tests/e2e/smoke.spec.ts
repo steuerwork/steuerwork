@@ -70,6 +70,24 @@ test("an explicit choice wins over the operating system", async ({ page }) => {
   expect(await canvas(page)).toBe(CANVAS.dark);
 });
 
+for (const [scheme, chosen] of [
+  ["light", "System"],
+  ["dark", "System"],
+  ["light", "Dunkel"],
+  ["dark", "Hell"],
+] as const) {
+  test(`the logo matches the theme (${scheme} system, ${chosen})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/");
+    await chooseTheme(page, chosen);
+    const dark = chosen === "Dunkel" || (chosen === "System" && scheme === "dark");
+    const logos = page.locator(".brand img");
+    await expect(logos).toHaveCount(2);
+    await expect(page.locator(".brand-logo-dark")).toBeVisible({ visible: dark });
+    await expect(page.locator(".brand-logo-light")).toBeVisible({ visible: !dark });
+  });
+}
+
 test("print is always light", async ({ page }) => {
   await page.goto("/");
   await chooseTheme(page, "Dunkel");

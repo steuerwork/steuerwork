@@ -159,3 +159,24 @@ fn without_comments(css: &str) -> String {
     out.push_str(rest);
     out
 }
+
+#[sqlx::test]
+async fn logo_is_served_for_both_themes_and_used_as_favicon(pool: PgPool) {
+    for theme in ["light", "dark"] {
+        let path = format!("/static/icons/logo-{theme}.svg");
+        let (status, headers, body) = get(&pool, &path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");
+        assert!(body.contains("<svg"), "{path}");
+        assert!(!body.contains("<script"), "{path}");
+    }
+
+    let (_, _, page) = get(&pool, "/").await;
+    assert!(page.contains(r#"<link rel="icon" href="/static/icons/logo-light.svg""#));
+    assert!(page.contains(
+        r#"<link rel="icon" href="/static/icons/logo-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">"#
+    ));
+    // Decorative next to the name: no second announcement.
+    assert_eq!(page.matches(r#"class="brand-logo "#).count(), 2);
+    assert_eq!(page.matches(r#"alt="""#).count(), 2);
+}

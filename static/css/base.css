@@ -185,11 +185,43 @@ input[type="radio"] {
 .brand {
   display: inline-flex;
   align-items: center;
+  gap: var(--sw-space-8);
   min-block-size: var(--sw-target-min);
   color: var(--sw-text);
   font-size: var(--sw-font-size-heading-small);
   font-weight: var(--sw-font-weight-bold);
   text-decoration: none;
+}
+
+/* The logo exists once per theme; show the one that matches, by the same
+   rules as tokens.css. It is decorative: the link text names it. */
+.brand-logo {
+  inline-size: var(--sw-logo-size);
+  block-size: var(--sw-logo-size);
+}
+
+.brand-logo-dark {
+  display: none;
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-logo-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .brand-logo-dark {
+    display: block;
+  }
+}
+
+@media screen {
+  :root[data-theme="dark"] .brand-logo-light {
+    display: none;
+  }
+
+  :root[data-theme="dark"] .brand-logo-dark {
+    display: block;
+  }
 }
 
 .mainnav {
