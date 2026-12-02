@@ -180,3 +180,28 @@ async fn logo_is_served_for_both_themes_and_used_as_favicon(pool: PgPool) {
     assert_eq!(page.matches(r#"class="brand-logo "#).count(), 2);
     assert_eq!(page.matches(r#"alt="""#).count(), 2);
 }
+
+#[sqlx::test]
+async fn health_endpoints_answer_when_the_database_does(pool: PgPool) {
+    for path in ["/healthz", "/readyz"] {
+        let (status, _, body) = get(&pool, path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(body, "ok");
+    }
+}
+
+#[sqlx::test]
+async fn readiness_fails_without_the_database(pool: PgPool) {
+    let app = common::app(pool.clone(), 8080).await;
+    pool.close().await;
+    let response = app
+        .oneshot(
+            Request::get("/readyz")
+                .header(header::HOST, "localhost:8080")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

@@ -10,6 +10,7 @@ pub use security::Origins;
 use std::net::SocketAddr;
 
 use askama::Template;
+use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -49,27 +50,64 @@ pub enum ListenError {
 /// The address the server listens on when none is given.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 
-/// Parses a listen address and accepts only loopback addresses.
-pub fn listen_address(text: &str) -> Result<SocketAddr, ListenError> {
+/// Where the process runs, which decides the addresses it may listen on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Host {
+    /// Directly on a machine: loopback only.
+    Machine,
+    /// In a container. Its loopback is unreachable from the host, so it
+    /// must listen on all of the container's interfaces; the protection
+    /// is that the host publishes the port on its own loopback only.
+    Container,
+}
+
+/// Parses a listen address and accepts only addresses allowed on `host`:
+/// loopback anywhere, and in a container also all interfaces
+/// (`0.0.0.0` or `[::]`), but never one specific outside address.
+pub fn listen_address(text: &str, host: Host) -> Result<SocketAddr, ListenError> {
     let addr: SocketAddr = text.parse().map_err(|_| ListenError::Invalid)?;
-    if addr.ip().is_loopback() {
+    let ip = addr.ip();
+    if ip.is_loopback() || (host == Host::Container && ip.is_unspecified()) {
         Ok(addr)
     } else {
         Err(ListenError::NotLoopback)
     }
 }
 
-/// Serves the web interface on an already bound listener until Ctrl+C.
-pub async fn serve(listener: TcpListener, state: AppState) -> std::io::Result<()> {
-    let origins = Origins::loopback(listener.local_addr()?.port());
+/// Serves the web interface on an already bound listener until Ctrl+C or,
+/// as container runtimes send it, SIGTERM.
+///
+/// `origins` are the names browsers use to reach it. Behind a container's
+/// port mapping their port can differ from the listening port.
+pub async fn serve(
+    listener: TcpListener,
+    origins: Origins,
+    state: AppState,
+) -> std::io::Result<()> {
     axum::serve(listener, router(origins, state))
-        .with_graceful_shutdown(async {
-            // If the signal handler cannot be installed, run until killed.
-            if tokio::signal::ctrl_c().await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        })
+        .with_graceful_shutdown(shutdown_signal())
         .await
+}
+
+async fn shutdown_signal() {
+    // If a handler cannot be installed, wait for the other one.
+    let interrupt = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    tokio::select! {
+        () = interrupt => {}
+        () = terminate => {}
+    }
 }
 
 /// All routes of the web interface, answering only to `origins`.
@@ -78,6 +116,8 @@ pub fn router(origins: Origins, state: AppState) -> Router {
         .route("/", get(cases::overview))
         .route("/cases", post(cases::create))
         .route("/theme", post(theme::choose))
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)
         .with_state(state)
@@ -117,6 +157,26 @@ enum Nav {
     Overview,
 }
 
+/// The process is up and answers requests.
+async fn healthz() -> &'static str {
+    "ok"
+}
+
+/// The process can serve pages: the database answers.
+async fn readyz(State(state): State<AppState>) -> Response {
+    match sqlx::query("SELECT 1").execute(&state.pool).await {
+        Ok(_) => "ok".into_response(),
+        Err(err) => {
+            eprintln!("Datenbank nicht bereit: {err}");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Datenbank nicht erreichbar.",
+            )
+                .into_response()
+        }
+    }
+}
+
 async fn not_found() -> Response {
     (StatusCode::NOT_FOUND, "Seite nicht gefunden.").into_response()
 }
@@ -151,27 +211,41 @@ mod tests {
 
     #[test]
     fn accepts_loopback_addresses() {
-        assert!(listen_address("127.0.0.1:8080").is_ok());
-        assert!(listen_address("[::1]:8080").is_ok());
-        assert!(listen_address(DEFAULT_LISTEN).is_ok());
+        for host in [Host::Machine, Host::Container] {
+            assert!(listen_address("127.0.0.1:8080", host).is_ok());
+            assert!(listen_address("[::1]:8080", host).is_ok());
+            assert!(listen_address(DEFAULT_LISTEN, host).is_ok());
+        }
     }
 
     #[test]
     fn refuses_addresses_reachable_from_the_network() {
+        for text in ["0.0.0.0:8080", "[::]:8080", "192.168.1.10:8080"] {
+            assert_eq!(
+                listen_address(text, Host::Machine),
+                Err(ListenError::NotLoopback),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn containers_may_listen_on_all_their_interfaces_only() {
+        assert!(listen_address("0.0.0.0:8080", Host::Container).is_ok());
+        assert!(listen_address("[::]:8080", Host::Container).is_ok());
         assert_eq!(
-            listen_address("0.0.0.0:8080"),
-            Err(ListenError::NotLoopback)
-        );
-        assert_eq!(listen_address("[::]:8080"), Err(ListenError::NotLoopback));
-        assert_eq!(
-            listen_address("192.168.1.10:8080"),
+            listen_address("192.168.1.10:8080", Host::Container),
             Err(ListenError::NotLoopback)
         );
     }
 
     #[test]
     fn refuses_text_that_is_not_an_address() {
-        assert_eq!(listen_address("localhost:8080"), Err(ListenError::Invalid));
-        assert_eq!(listen_address("127.0.0.1"), Err(ListenError::Invalid));
+        for text in ["localhost:8080", "127.0.0.1"] {
+            assert_eq!(
+                listen_address(text, Host::Machine),
+                Err(ListenError::Invalid)
+            );
+        }
     }
 }

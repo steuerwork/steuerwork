@@ -74,7 +74,11 @@ Automated checks find some accessibility problems, but passing them is no proof 
 
 ### Network exposure
 
-`serve` only accepts a loopback address (`--listen 127.0.0.1:PORT` or `[::1]:PORT`). There are no accounts yet, so nothing may be reachable from the network.
+`serve` only accepts a loopback address (`--listen 127.0.0.1:PORT` or `[::1]:PORT`, or `STEUERWORK_LISTEN`). There are no accounts yet, so nothing may be reachable from the network.
+
+A container is the one exception: its own loopback is unreachable from the host, so with `STEUERWORK_IN_CONTAINER=true` it may also listen on all of its interfaces (`0.0.0.0:8080`). The host must then publish the port on its loopback only (`127.0.0.1:8080:8080`). If that host port differs from the one inside the container, set `STEUERWORK_PUBLIC_PORT` to it, because the server answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` with that port.
+
+`steuerwork healthcheck` asks the running server's `/readyz` (the database answers) and exits with 0 or 1, for container health checks; `/healthz` only says the process is up.
 
 ## Repository layout
 
