@@ -1,9 +1,12 @@
-//! Reading and writing amounts the way German users type and read them.
+//! Reading and writing amounts and dates the way German users type and
+//! read them.
 //!
 //! This is presentation only: what is parsed here becomes the canonical
-//! [`Eur`], and nothing downstream knows which locale it came from.
-//! Input that could mean two different amounts is refused with an example
-//! instead of being guessed at.
+//! [`Eur`] or [`Date`], and nothing downstream knows which locale it came
+//! from. Input that could mean two different values is refused with an
+//! example instead of being guessed at.
+
+use jiff::civil::Date;
 
 use crate::domain::money::Eur;
 
@@ -141,9 +144,144 @@ fn group_thousands(number: u64) -> String {
     grouped
 }
 
+/// Why a text is not a date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DateError {
+    /// Nothing entered.
+    Empty,
+    /// Not written like `15.03.2026`.
+    Format,
+    /// Written correctly, but no such day exists, such as `31.04.2026`.
+    NoSuchDay,
+}
+
+/// Reads a date written as `TT.MM.JJJJ`, such as `15.03.2026` or
+/// `1.3.2026`. The year needs all four digits: `1.3.26` could be 1926 or
+/// 2026. The ISO form `2026-03-15` is accepted too, as some browsers and
+/// tools fill it in.
+pub fn parse_date(text: &str) -> Result<Date, DateError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(DateError::Empty);
+    }
+    let (day, month, year) = if let Some([day, month, year]) = split3(text, '.') {
+        if !(1..=2).contains(&day.len()) || !(1..=2).contains(&month.len()) {
+            return Err(DateError::Format);
+        }
+        (day, month, year)
+    } else if let Some([year, month, day]) = split3(text, '-') {
+        if day.len() != 2 || month.len() != 2 {
+            return Err(DateError::Format);
+        }
+        (day, month, year)
+    } else {
+        return Err(DateError::Format);
+    };
+    if year.len() != 4 || ![day, month, year].iter().all(|part| all_digits(part)) {
+        return Err(DateError::Format);
+    }
+    // At most four ASCII digits each, so these cannot fail.
+    let year: i16 = year.parse().map_err(|_| DateError::Format)?;
+    let month: i8 = month.parse().map_err(|_| DateError::Format)?;
+    let day: i8 = day.parse().map_err(|_| DateError::Format)?;
+    Date::new(year, month, day).map_err(|_| DateError::NoSuchDay)
+}
+
+/// Splits text into exactly three parts.
+fn split3(text: &str, separator: char) -> Option<[&str; 3]> {
+    let mut parts = text.split(separator);
+    let found = [parts.next()?, parts.next()?, parts.next()?];
+    parts.next().is_none().then_some(found)
+}
+
+/// Writes a date for display and for editing, such as `05.03.2026`.
+pub fn format_date(date: Date) -> String {
+    format!("{:02}.{:02}.{:04}", date.day(), date.month(), date.year())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn date(year: i16, month: i8, day: i8) -> Date {
+        Date::new(year, month, day).unwrap()
+    }
+
+    #[test]
+    fn reads_german_dates() {
+        assert_eq!(parse_date("15.03.2026"), Ok(date(2026, 3, 15)));
+        assert_eq!(parse_date("05.03.2026"), Ok(date(2026, 3, 5)));
+        assert_eq!(parse_date("5.3.2026"), Ok(date(2026, 3, 5)));
+        assert_eq!(parse_date(" 31.12.2026 "), Ok(date(2026, 12, 31)));
+        assert_eq!(parse_date("01.01.2026"), Ok(date(2026, 1, 1)));
+    }
+
+    #[test]
+    fn reads_iso_dates() {
+        assert_eq!(parse_date("2026-03-15"), Ok(date(2026, 3, 15)));
+        assert_eq!(parse_date("2026-3-15"), Err(DateError::Format));
+    }
+
+    #[test]
+    fn refuses_days_that_do_not_exist() {
+        for text in [
+            "31.04.2026",
+            "29.02.2026",
+            "30.02.2028",
+            "00.01.2026",
+            "01.13.2026",
+            "01.00.2026",
+        ] {
+            assert_eq!(parse_date(text), Err(DateError::NoSuchDay), "{text:?}");
+        }
+        assert_eq!(parse_date("29.02.2028"), Ok(date(2028, 2, 29)));
+        assert_eq!(parse_date("29.02.2000"), Ok(date(2000, 2, 29)));
+        assert_eq!(parse_date("29.02.2100"), Err(DateError::NoSuchDay));
+    }
+
+    #[test]
+    fn refuses_dates_it_would_have_to_guess() {
+        for text in [
+            "15.03.26",
+            "15.3.",
+            "15.03",
+            "15032026",
+            "15/03/2026",
+            "03/15/2026",
+            "15.03.2026.",
+            "15..2026",
+            "015.03.2026",
+            "15.03.02026",
+            "+5.03.2026",
+            "15. 03. 2026",
+            "１５.03.2026",
+            "15.03.2026 12:00",
+            "2026-03-15T00:00",
+            "heute",
+        ] {
+            assert_eq!(parse_date(text), Err(DateError::Format), "{text:?}");
+        }
+        assert_eq!(parse_date(""), Err(DateError::Empty));
+        assert_eq!(parse_date("  "), Err(DateError::Empty));
+    }
+
+    #[test]
+    fn formats_dates_with_leading_zeros() {
+        assert_eq!(format_date(date(2026, 3, 5)), "05.03.2026");
+        assert_eq!(format_date(date(2026, 12, 31)), "31.12.2026");
+    }
+
+    #[test]
+    fn formatted_dates_read_back_to_the_same_day() {
+        for day in [
+            date(2026, 1, 1),
+            date(2026, 2, 28),
+            date(2028, 2, 29),
+            date(2026, 12, 31),
+        ] {
+            assert_eq!(parse_date(&format_date(day)), Ok(day));
+        }
+    }
 
     fn cents(text: &str) -> Result<i64, AmountError> {
         parse_amount(text).map(Eur::cents)
