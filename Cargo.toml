@@ -1,0 +1,20 @@
+[package]
+name = "steuerwork"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+description = "German-first, self-hosted tax preparation workbench"
+repository = "https://github.com/steuerwork/steuerwork"
+homepage = "https://steuerwork.de"
+publish = false
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+# Money is exact decimal arithmetic, never floating point. Allow this
+# locally, with a reason, only for code that provably handles no amounts.
+float_arithmetic = "deny"
