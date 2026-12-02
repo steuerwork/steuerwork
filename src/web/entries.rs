@@ -1,5 +1,5 @@
-//! Receipts and expenses of a case: the list with its totals, and the form
-//! for a new entry.
+//! Receipts and expenses of a case: the list with its totals, the form for
+//! a new entry, and the fields that the correction form shares with it.
 //!
 //! The list shows what the database holds, the latest version of every
 //! entry. A form for a new entry carries an id handed out when it was
@@ -25,11 +25,11 @@ use crate::domain::period::TaxYear;
 use crate::persistence::cases::{Case, CaseId};
 use crate::persistence::entries::{self, Created, EntryId};
 
-fn list_url(case: CaseId) -> String {
+pub(super) fn list_url(case: CaseId) -> String {
     format!("/cases/{case}/entries")
 }
 
-fn kind_label(kind: EntryKind) -> &'static str {
+pub(super) fn kind_label(kind: EntryKind) -> &'static str {
     match kind {
         EntryKind::Receipt => "Einnahme",
         EntryKind::Expense => "Ausgabe",
@@ -37,10 +37,14 @@ fn kind_label(kind: EntryKind) -> &'static str {
 }
 
 struct Row {
+    url: String,
     date: String,
     kind: &'static str,
     description: String,
     amount: String,
+    /// "Korrigiert" or "Storniert", if either applies.
+    state: Option<&'static str>,
+    cancelled: bool,
 }
 
 #[derive(Template)]
@@ -86,11 +90,21 @@ pub(super) async fn list(
         .iter()
         .map(|current| {
             let entry = &current.version.entry;
+            let cancelled = current.version.cancelled;
             Row {
+                url: format!("{}/{}", list_url(case.id), current.id),
                 date: german::format_date(entry.paid_on),
                 kind: kind_label(entry.kind),
                 description: entry.description.as_str().to_owned(),
                 amount: german::format_amount(entry.amount.get()),
+                state: if cancelled {
+                    Some("Storniert")
+                } else if current.version.number > 1 {
+                    Some("Korrigiert")
+                } else {
+                    None
+                },
+                cancelled,
             }
         })
         .collect();
@@ -112,23 +126,23 @@ pub(super) async fn list(
 #[derive(Default, Deserialize)]
 pub(super) struct EntryFields {
     /// `einnahme` or `ausgabe`; absent when neither was chosen.
-    kind: Option<String>,
-    date: String,
-    amount: String,
-    description: String,
+    pub(super) kind: Option<String>,
+    pub(super) date: String,
+    pub(super) amount: String,
+    pub(super) description: String,
 }
 
 /// What is wrong with each field, if anything.
 #[derive(Default)]
-struct FieldErrors {
-    kind: Option<&'static str>,
-    date: Option<String>,
-    amount: Option<&'static str>,
-    description: Option<&'static str>,
+pub(super) struct FieldErrors {
+    pub(super) kind: Option<&'static str>,
+    pub(super) date: Option<String>,
+    pub(super) amount: Option<&'static str>,
+    pub(super) description: Option<&'static str>,
 }
 
 impl FieldErrors {
-    fn any(&self) -> bool {
+    pub(super) fn any(&self) -> bool {
         self.kind.is_some()
             || self.date.is_some()
             || self.amount.is_some()
@@ -137,9 +151,25 @@ impl FieldErrors {
 }
 
 impl EntryFields {
+    /// The fields showing a stored entry, ready for editing.
+    pub(super) fn of(entry: &Entry) -> Self {
+        Self {
+            kind: Some(
+                match entry.kind {
+                    EntryKind::Receipt => "receipt",
+                    EntryKind::Expense => "expense",
+                }
+                .to_owned(),
+            ),
+            date: german::format_date(entry.paid_on),
+            amount: german::amount_for_input(entry.amount.get()),
+            description: entry.description.as_str().to_owned(),
+        }
+    }
+
     /// Reads the fields into an entry paid in `year`, or says what is
     /// wrong with each of them.
-    fn parse(&self, year: TaxYear) -> Result<Entry, FieldErrors> {
+    pub(super) fn parse(&self, year: TaxYear) -> Result<Entry, FieldErrors> {
         let kind = match self.kind.as_deref() {
             Some("receipt") => Ok(EntryKind::Receipt),
             Some("expense") => Ok(EntryKind::Expense),

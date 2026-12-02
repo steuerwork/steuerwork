@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}{% if changed_meanwhile %}Fehler: {% endif %}Eintrag stornieren – Einnahmen und Ausgaben{% endblock %}
+
+{% block content %}
+{% if changed_meanwhile %}
+<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
+  <h2 id="errors-title">Nicht storniert</h2>
+  <p>
+    Der Eintrag wurde inzwischen an anderer Stelle korrigiert, zum Beispiel in
+    einem anderen Tab. Unten stehen jetzt die gespeicherten Angaben; zum
+    Stornieren erneut bestätigen.
+  </p>
+</div>
+{% endif %}
+
+<h1>Eintrag stornieren?</h1>
+<p class="lead">
+  Ein stornierter Eintrag zählt nicht mehr mit, bleibt aber mit allen Fassungen
+  sichtbar. In dieser Version lässt sich eine Stornierung nicht rückgängig machen.
+</p>
+
+<section class="card" aria-labelledby="details-title">
+  <h2 id="details-title">Dieser Eintrag</h2>
+  {% let shown = current %}
+  {% include "entry_values.html" %}
+</section>
+
+<form method="post" action="{{ action }}">
+  <input type="hidden" name="version" value="{{ based_on }}">
+  <div class="form-actions">
+    <button type="submit" class="button-danger">Eintrag stornieren</button>
+    <a href="{{ entry_url }}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

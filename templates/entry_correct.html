@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}{% if has_errors() %}Fehler: {% endif %}Eintrag korrigieren – Einnahmen und Ausgaben{% endblock %}
+
+{% block content %}
+{% if errors.any() %}
+<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
+  <h2 id="errors-title">Korrektur nicht gespeichert</h2>
+  <ul>
+    {% if let Some(error) = errors.kind %}<li><a href="#kind-receipt">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = errors.date %}<li><a href="#date">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = errors.amount %}<li><a href="#amount">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = errors.description %}<li><a href="#description">{{ error }}</a></li>{% endif %}
+  </ul>
+</div>
+{% endif %}
+{% if let Some(shown) = changed_meanwhile %}
+<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
+  <h2 id="errors-title">Korrektur nicht gespeichert</h2>
+  <p>
+    Der Eintrag wurde inzwischen an anderer Stelle korrigiert, zum Beispiel in
+    einem anderen Tab. Gespeichert ist jetzt:
+  </p>
+  {% include "entry_values.html" %}
+  <p>
+    Das Formular enthält weiter die eben eingegebenen Angaben. Erneut speichern
+    ersetzt damit die gespeicherten; sonst <a href="{{ entry_url }}">abbrechen</a>.
+  </p>
+</div>
+{% endif %}
+
+<h1>Eintrag korrigieren</h1>
+<p class="lead">
+  Die Korrektur wird als neue Fassung gespeichert. Die bisherigen Angaben bleiben
+  im Verlauf sichtbar.
+</p>
+
+<form class="stack" method="post" action="{{ action }}" novalidate>
+  <input type="hidden" name="version" value="{{ based_on }}">
+  {% include "entry_fields.html" %}
+  <div class="form-actions">
+    <button type="submit">Korrektur speichern</button>
+    <a href="{{ entry_url }}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

@@ -182,7 +182,7 @@ async fn sending_the_same_form_twice_stores_one_entry(pool: PgPool) {
         assert_eq!(reply.status, StatusCode::SEE_OTHER);
     }
     let body = get(&pool, &list).await.body;
-    assert_eq!(body.matches("<td>Honorar</td>").count(), 1);
+    assert_eq!(body.matches("Honorar</a>").count(), 1);
     assert!(body.contains("100,00\u{a0}€</span> aus 1 Eintrag"));
 
     // The same form changed and sent again is refused, not stored twice.
@@ -370,4 +370,276 @@ async fn a_fitting_case_shows_no_warning_and_leads_here(pool: PgPool) {
     assert!(interview.body.contains(&format!(
         r#"<a href="{list}">Einnahmen und Ausgaben</a> erfassen"#
     )));
+}
+
+/// The path of the only entry on the list.
+async fn only_entry(pool: &PgPool, list: &str) -> String {
+    let body = get(pool, list).await.body;
+    let marker = format!(r#"<a href="{list}/"#);
+    let mut links = body.match_indices(&marker).map(|(start, _)| {
+        let path = &body[start + r#"<a href=""#.len()..];
+        path[..path.find('"').unwrap()].to_owned()
+    });
+    let path = links.find(|path| !path.ends_with("/new")).unwrap();
+    assert!(
+        links.all(|path| path.ends_with("/new")),
+        "more than one entry"
+    );
+    path
+}
+
+/// The rows of the history table, in order.
+fn history_rows(body: &str) -> Vec<String> {
+    let table = &body[body.find(r#"<table class="history">"#).unwrap()..];
+    let table = &table[..table.find("</table>").unwrap()];
+    table
+        .split("<tr")
+        .skip(2)
+        .map(|row| {
+            row.split("<td")
+                .skip(1)
+                .map(|cell| {
+                    let text = &cell[cell.find('>').unwrap() + 1..];
+                    text[..text.find("</td>").unwrap()].to_owned()
+                })
+                .collect::<Vec<_>>()
+                .join(" | ")
+        })
+        .collect()
+}
+
+fn correction(version: i32, kind: &str, date: &str, amount: &str, description: &str) -> String {
+    form("x", kind, date, amount, description).replacen("entry=x", &format!("version={version}"), 1)
+}
+
+#[sqlx::test]
+async fn a_correction_is_visible_and_counted_once(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(
+        &pool,
+        &list,
+        "receipt",
+        "15.03.2026",
+        "30.000",
+        "Honorar Projekt A",
+    )
+    .await;
+    let entry = only_entry(&pool, &list).await;
+
+    let page = get(&pool, &entry).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("<h1>Einnahme: Honorar Projekt A</h1>"));
+    assert!(
+        page.body
+            .contains(&format!(r#"href="{entry}/correct">Korrigieren</a>"#))
+    );
+    assert_eq!(
+        history_rows(&page.body),
+        ["1 (aktuell) | Erfasst | Einnahme | 15.03.2026 | 30.000,00\u{a0}€ | Honorar Projekt A"]
+    );
+
+    // The form starts with the stored values, based on version 1.
+    let form_page = get(&pool, &format!("{entry}/correct")).await;
+    assert_eq!(form_page.status, StatusCode::OK);
+    for value in [
+        r#"value="receipt" checked"#,
+        r#"value="15.03.2026""#,
+        r#"value="30000,00""#,
+        r#"value="Honorar Projekt A""#,
+        r#"name="version" value="1""#,
+    ] {
+        assert!(form_page.body.contains(value), "{value}");
+    }
+
+    let reply = post(
+        &pool,
+        &format!("{entry}/correct"),
+        &correction(1, "receipt", "16.03.2026", "29.000,00", "Honorar Projekt A"),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    assert_eq!(reply.location.as_deref(), Some(entry.as_str()));
+
+    let page = get(&pool, &entry).await;
+    assert_eq!(
+        history_rows(&page.body),
+        [
+            "1 | Erfasst | Einnahme | 15.03.2026 | 30.000,00\u{a0}€ | Honorar Projekt A",
+            "2 (aktuell) | Korrigiert | Einnahme | 16.03.2026 | 29.000,00\u{a0}€ | Honorar Projekt A",
+        ]
+    );
+    let body = get(&pool, &list).await.body;
+    assert_eq!(body.matches("Honorar Projekt A</a>").count(), 1);
+    assert!(body.contains("<td>Korrigiert</td>"));
+    assert!(body.contains("29.000,00\u{a0}€</span> aus 1 Eintrag"));
+    assert!(!body.contains("30.000,00"));
+}
+
+#[sqlx::test]
+async fn an_unchanged_correction_adds_no_version(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "expense", "02.01.2026", "49,90", "Fachbuch").await;
+    let entry = only_entry(&pool, &list).await;
+    let reply = post(
+        &pool,
+        &format!("{entry}/correct"),
+        &correction(1, "expense", "2.1.2026", "49,9", " Fachbuch "),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    assert_eq!(history_rows(&get(&pool, &entry).await.body).len(), 1);
+}
+
+#[sqlx::test]
+async fn a_correction_based_on_an_old_version_is_shown_first(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "expense", "02.01.2026", "100", "Miete").await;
+    let entry = only_entry(&pool, &list).await;
+    let path = format!("{entry}/correct");
+    let first_tab = correction(1, "expense", "02.01.2026", "110", "Miete");
+    let second_tab = correction(1, "expense", "02.01.2026", "120", "Miete Januar");
+    assert_eq!(
+        post(&pool, &path, &first_tab).await.status,
+        StatusCode::SEE_OTHER
+    );
+
+    let reply = post(&pool, &path, &second_tab).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    let body = &reply.body;
+    assert!(body.contains("<title>Fehler: Eintrag korrigieren"));
+    assert!(body.contains("inzwischen an anderer Stelle korrigiert"));
+    assert!(body.contains("110,00\u{a0}€"), "the stored amount is named");
+    assert!(body.contains(r#"value="120""#), "the entered values stay");
+    assert!(body.contains(r#"value="Miete Januar""#));
+    assert!(body.contains(r#"name="version" value="2""#));
+    assert_eq!(history_rows(&get(&pool, &entry).await.body).len(), 2);
+
+    // Sending it again, now based on version 2, is a deliberate choice.
+    let again = correction(2, "expense", "02.01.2026", "120", "Miete Januar");
+    assert_eq!(
+        post(&pool, &path, &again).await.status,
+        StatusCode::SEE_OTHER
+    );
+    let rows = history_rows(&get(&pool, &entry).await.body);
+    assert_eq!(rows.len(), 3);
+    assert!(rows[2].contains("120,00"));
+}
+
+#[sqlx::test]
+async fn an_invalid_correction_is_explained(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "expense", "02.01.2026", "100", "Miete").await;
+    let entry = only_entry(&pool, &list).await;
+    let reply = post(
+        &pool,
+        &format!("{entry}/correct"),
+        &correction(1, "expense", "02.01.2027", "", "Miete"),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains("Korrektur nicht gespeichert"));
+    assert!(
+        reply
+            .body
+            .contains("Ein Zahlungsdatum im Jahr 2026 eingeben.")
+    );
+    assert!(reply.body.contains("Betrag eingeben, zum Beispiel 125,50."));
+    assert!(reply.body.contains(r#"value="02.01.2027""#));
+    assert_eq!(history_rows(&get(&pool, &entry).await.body).len(), 1);
+
+    let form =
+        correction(1, "expense", "02.01.2026", "1", "x").replacen("version=1", "version=eins", 1);
+    let reply = post(&pool, &format!("{entry}/correct"), &form).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test]
+async fn a_cancelled_entry_stays_visible_and_stops_counting(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "receipt", "15.03.2026", "500", "Vortrag").await;
+    let entry = only_entry(&pool, &list).await;
+    let path = format!("{entry}/cancel");
+
+    let confirm = get(&pool, &path).await;
+    assert_eq!(confirm.status, StatusCode::OK);
+    assert!(confirm.body.contains("<h1>Eintrag stornieren?</h1>"));
+    assert!(confirm.body.contains("500,00\u{a0}€"));
+    assert!(confirm.body.contains(r#"name="version" value="1""#));
+
+    let reply = post(&pool, &path, "version=1").await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    assert_eq!(reply.location.as_deref(), Some(entry.as_str()));
+
+    let page = get(&pool, &entry).await.body;
+    assert!(page.contains("Storniert</h2>"));
+    assert!(!page.contains(">Korrigieren</a>"));
+    assert_eq!(
+        history_rows(&page),
+        [
+            "1 | Erfasst | Einnahme | 15.03.2026 | 500,00\u{a0}€ | Vortrag",
+            "2 (aktuell) | Storniert | Einnahme | 15.03.2026 | 500,00\u{a0}€ | Vortrag",
+        ]
+    );
+    let body = get(&pool, &list).await.body;
+    assert!(body.contains(r#"<tr class="cancelled">"#));
+    assert!(body.contains("<td>Storniert</td>"));
+    assert!(body.contains("0,00\u{a0}€</span> aus 0 Einträgen"));
+
+    // Neither correcting nor cancelling again changes anything.
+    for (path, form) in [
+        (
+            format!("{entry}/correct"),
+            correction(2, "receipt", "15.03.2026", "1", "x"),
+        ),
+        (format!("{entry}/cancel"), "version=2".to_owned()),
+    ] {
+        let reply = get(&pool, &path).await;
+        assert_eq!(reply.status, StatusCode::SEE_OTHER, "{path}");
+        let reply = post(&pool, &path, &form).await;
+        assert_eq!(reply.status, StatusCode::SEE_OTHER, "{path}");
+    }
+    assert_eq!(history_rows(&get(&pool, &entry).await.body).len(), 2);
+}
+
+#[sqlx::test]
+async fn a_cancellation_based_on_an_old_version_is_confirmed_again(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "expense", "02.01.2026", "100", "Miete").await;
+    let entry = only_entry(&pool, &list).await;
+    let corrected = correction(1, "expense", "02.01.2026", "110", "Miete");
+    post(&pool, &format!("{entry}/correct"), &corrected).await;
+
+    let reply = post(&pool, &format!("{entry}/cancel"), "version=1").await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert!(reply.body.contains("Nicht storniert"));
+    assert!(reply.body.contains("110,00\u{a0}€"));
+    assert!(reply.body.contains(r#"name="version" value="2""#));
+    assert!(!get(&pool, &entry).await.body.contains("Storniert</h2>"));
+}
+
+#[sqlx::test]
+async fn entries_of_other_cases_are_not_found(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "expense", "02.01.2026", "100", "Miete").await;
+    let entry = only_entry(&pool, &list).await;
+    let id = entry.rsplit('/').next().unwrap();
+    let other_list = new_case(&pool, 2026).await;
+
+    for path in [
+        format!("{other_list}/{id}"),
+        format!("{list}/0195f0a0-0000-7000-8000-000000000000"),
+        format!("{list}/unknown-entry"),
+        format!("{list}/{}", id.to_uppercase()),
+    ] {
+        for suffix in ["", "/correct", "/cancel"] {
+            let reply = get(&pool, &format!("{path}{suffix}")).await;
+            assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}{suffix}");
+        }
+        let reply = post(&pool, &format!("{path}/cancel"), "version=1").await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
+        let form = correction(1, "expense", "02.01.2026", "1", "x");
+        let reply = post(&pool, &format!("{path}/correct"), &form).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
+    }
+    assert_eq!(history_rows(&get(&pool, &entry).await.body).len(), 1);
 }

@@ -19,6 +19,8 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Amounts are entered the German way, such as 1.234,50. An amount that could be read two ways, such as 12.50, is refused with an example instead of being guessed.
 - Only payments made in the case's tax year can be entered, and the payment date counts, not the invoice date.
 - Saving the same form twice, for example by a double click, records the payment only once.
+- A saved payment can be corrected or cancelled (storniert). Both keep the earlier values: each entry shows every version, and only the latest one counts.
+- If an entry was corrected in another tab in the meantime, saving shows the stored values first instead of overwriting them.
 - On start, `serve` waits up to about two minutes for the database, but stops at once if the database address is malformed.
 - Light, dark and system colour themes. The switcher in the header works without JavaScript; a cookie remembers the choice.
 - The SteuerWork logo in the header and as the browser icon.

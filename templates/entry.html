@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}{{ current.kind }}: {{ current.description }} – Einnahmen und Ausgaben{% endblock %}
+
+{% block content %}
+<h1>{{ current.kind }}: {{ current.description }}</h1>
+
+{% if cancelled %}
+{% let tone = "neutral" %}
+<section class="status-panel status-neutral" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Storniert</h2>
+  <p>
+    Dieser Eintrag zählt nicht mehr mit. Er bleibt mit allen Fassungen sichtbar.
+  </p>
+</section>
+{% endif %}
+
+<section class="card" aria-labelledby="details-title">
+  <h2 id="details-title">{% if cancelled %}Letzte Angaben{% else %}Aktuelle Angaben{% endif %}</h2>
+  {% let shown = current %}
+  {% include "entry_values.html" %}
+  {% if !cancelled %}
+  <div class="form-actions">
+    <a class="button" href="{{ correct_url }}">Korrigieren</a>
+    <a href="{{ cancel_url }}">Stornieren</a>
+  </div>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="history-title">
+  <h2 id="history-title">Verlauf</h2>
+  <p>
+    Jede Korrektur und jede Stornierung ist eine neue Fassung. Frühere Fassungen
+    bleiben unverändert; es zählt nur die letzte.
+  </p>
+  <div class="table-scroll" role="region" aria-labelledby="history-title" tabindex="0">
+    <table class="history">
+      <thead>
+        <tr>
+          <th scope="col">Fassung</th>
+          <th scope="col">Änderung</th>
+          <th scope="col">Art</th>
+          <th scope="col">Zahlungsdatum</th>
+          <th scope="col" class="numeric">Betrag</th>
+          <th scope="col">Beschreibung</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in history %}
+        <tr{% if row.number == number %} aria-current="true"{% endif %}>
+          <td>{{ row.number }}{% if row.number == number %} (aktuell){% endif %}</td>
+          <td>{{ row.change }}</td>
+          <td>{{ row.shown.kind }}</td>
+          <td>{{ row.shown.date }}</td>
+          <td class="numeric amount">{{ row.shown.amount }}</td>
+          <td>{{ row.shown.description }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<p><a href="{{ list_url }}">Zurück zu Einnahmen und Ausgaben</a></p>
+{% endblock %}

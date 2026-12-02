@@ -41,6 +41,44 @@ const total = (page: Page, term: string) =>
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
+  test("a correction replaces the counted amount and keeps the old one", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Einnahme", "15.03.2026", "30.000", "Honorar Projekt A");
+    await addEntry(page, "Ausgabe", "01.02.2026", "6.000", "Software-Abonnement");
+
+    await page.getByRole("link", { name: "Honorar Projekt A" }).click();
+    await page.getByRole("link", { name: "Korrigieren" }).click();
+    await expect(page.getByRole("textbox", { name: "Betrag in Euro" })).toHaveValue("30000,00");
+    await page.getByRole("textbox", { name: "Betrag in Euro" }).fill("29.000");
+    await page.getByRole("button", { name: "Korrektur speichern" }).click();
+
+    const history = page.locator("table.history tbody tr");
+    await expect(history).toHaveCount(2);
+    await expect(history.nth(0)).toContainText("30.000,00 €");
+    await expect(history.nth(1)).toContainText("Korrigiert");
+    await expect(history.nth(1)).toContainText("29.000,00 €");
+
+    await page.getByRole("link", { name: "Zurück zu Einnahmen und Ausgaben" }).click();
+    await expect(page.locator("table.entries tbody tr")).toHaveCount(2);
+    await expect(total(page, "Einnahmen")).toHaveText("29.000,00 € aus 1 Eintrag");
+    await expect(page.locator("table.entries")).toContainText("Korrigiert");
+  });
+
+  test("a cancelled entry stays listed but no longer counts", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Ausgabe", "02.01.2026", "49,90", "Fachbuch");
+    await page.getByRole("link", { name: "Fachbuch" }).click();
+    await page.getByRole("link", { name: "Stornieren" }).click();
+    await page.getByRole("button", { name: "Eintrag stornieren" }).click();
+
+    await expect(page.getByRole("heading", { name: "Storniert" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Korrigieren" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Zurück zu Einnahmen und Ausgaben" }).click();
+    await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
+    await expect(page.locator("table.entries")).toContainText("Storniert");
+    await expect(total(page, "Ausgaben")).toHaveText("0,00 € aus 0 Einträgen");
+  });
+
   test("two entries are saved and added up", async ({ page }) => {
     await openNewCase(page);
     await expect(page.getByText("Noch keine Einnahmen oder Ausgaben erfasst.")).toBeVisible();
@@ -61,6 +99,33 @@ test.describe("without JavaScript", () => {
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} theme`, () => {
     test.use({ colorScheme: scheme });
+
+    test("entry page, correction and cancellation pass axe", async ({ page }) => {
+      await openNewCase(page);
+      await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
+      await page.getByRole("link", { name: "Honorar" }).click();
+      await expectNoAxeViolations(page);
+
+      await page.getByRole("link", { name: "Korrigieren" }).click();
+      await expectNoAxeViolations(page);
+      await page.getByRole("textbox", { name: "Zahlungsdatum" }).fill("15.03.2025");
+      await page.getByRole("button", { name: "Korrektur speichern" }).click();
+      await expect(page.locator(".error-summary")).toBeFocused();
+      await expectNoAxeViolations(page);
+      await page.getByRole("textbox", { name: "Zahlungsdatum" }).fill("16.03.2026");
+      await page.getByRole("button", { name: "Korrektur speichern" }).click();
+      await expect(page.locator("table.history tbody tr")).toHaveCount(2);
+      await expectNoAxeViolations(page);
+
+      await page.getByRole("link", { name: "Stornieren" }).click();
+      await expectNoAxeViolations(page);
+      await page.getByRole("button", { name: "Eintrag stornieren" }).click();
+      await expect(page.getByRole("heading", { name: "Storniert" })).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await page.getByRole("link", { name: "Zurück zu Einnahmen und Ausgaben" }).click();
+      await expectNoAxeViolations(page);
+    });
 
     test("list, form and errors pass axe", async ({ page }) => {
       await openNewCase(page);
@@ -124,7 +189,7 @@ test.describe("on a 320 px wide screen", () => {
   test.use({ viewport: { width: 320, height: 640 } });
 
   for (const scheme of ["light", "dark"] as const) {
-    test(`form and list reflow without horizontal scrolling (${scheme})`, async ({ page }) => {
+    test(`form, list and entry page reflow without horizontal scrolling (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await openNewCase(page);
       const width = () => page.evaluate(() => document.documentElement.scrollWidth);
@@ -134,6 +199,11 @@ test.describe("on a 320 px wide screen", () => {
       await fillEntry(page, "Ausgabe", "01.02.2026", "1.234.567,89", "Eine recht lange Beschreibung einer Zahlung");
       await page.getByRole("button", { name: "Speichern" }).click();
       await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
+      expect(await width()).toBeLessThanOrEqual(320);
+
+      await page.getByRole("link", { name: "Eine recht lange Beschreibung" }).click();
+      expect(await width()).toBeLessThanOrEqual(320);
+      await page.getByRole("link", { name: "Korrigieren" }).click();
       expect(await width()).toBeLessThanOrEqual(320);
     });
   }

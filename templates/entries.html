@@ -58,7 +58,8 @@
     </div>
   </dl>
   <p class="totals-note">
-    Summen der erfassten Zahlungen, noch keine Gewinnermittlung.
+    Summen der erfassten Zahlungen, noch keine Gewinnermittlung. Stornierte
+    Einträge zählen nicht mit; von korrigierten zählt nur die letzte Fassung.
   </p>
 </section>
 
@@ -75,15 +76,17 @@
           <th scope="col">Art</th>
           <th scope="col">Beschreibung</th>
           <th scope="col" class="numeric">Betrag</th>
+          <th scope="col">Stand</th>
         </tr>
       </thead>
       <tbody>
         {% for row in rows %}
-        <tr>
+        <tr{% if row.cancelled %} class="cancelled"{% endif %}>
           <td>{{ row.date }}</td>
           <td>{{ row.kind }}</td>
-          <td>{{ row.description }}</td>
+          <td><a href="{{ row.url }}">{{ row.description }}</a></td>
           <td class="numeric amount">{{ row.amount }}</td>
+          <td>{% if let Some(state) = row.state %}{{ state }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

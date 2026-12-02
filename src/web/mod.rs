@@ -2,6 +2,7 @@
 
 mod assets;
 mod cases;
+mod corrections;
 mod entries;
 pub mod german;
 mod interview;
@@ -131,6 +132,15 @@ pub fn router(origins: Origins, state: AppState) -> Router {
             get(entries::list).post(entries::create),
         )
         .route("/cases/{case}/entries/new", get(entries::new))
+        .route("/cases/{case}/entries/{entry}", get(corrections::show))
+        .route(
+            "/cases/{case}/entries/{entry}/correct",
+            get(corrections::correct_form).post(corrections::correct),
+        )
+        .route(
+            "/cases/{case}/entries/{entry}/cancel",
+            get(corrections::cancel_form).post(corrections::cancel),
+        )
         .route("/theme", post(theme::choose))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))

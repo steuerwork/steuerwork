@@ -806,6 +806,54 @@ td:last-child {
   min-block-size: var(--sw-target-min);
 }
 
+button.button-danger {
+  background: var(--sw-danger-action);
+  color: var(--sw-on-danger-action);
+}
+
+button.button-danger:hover {
+  background: var(--sw-danger-action-hover);
+}
+
+/* The values of one entry: term above value on narrow screens, beside it
+   on wide ones. */
+.entry-values {
+  display: grid;
+  gap: var(--sw-space-8);
+  margin: 0 0 var(--sw-space-16);
+}
+
+.entry-values div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 40rem) {
+  .entry-values div {
+    grid-template-columns: 10rem minmax(0, 1fr);
+    gap: var(--sw-space-16);
+  }
+}
+
+.entry-values dt {
+  color: var(--sw-text-muted);
+}
+
+.entry-values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A cancelled entry's amount no longer counts. The "Storniert" text says
+   so; the line through it only repeats that. */
+tr.cancelled .amount {
+  text-decoration: line-through;
+}
+
+.status-neutral {
+  background: var(--sw-surface-muted);
+}
+
 @media (forced-colors: active) {
   .card,
   .notice,
