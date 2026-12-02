@@ -1,0 +1,36 @@
+# Capability register.
+#
+# One entry per jurisdiction, procedure, period, taxpayer type and scenario.
+# A case with no entry is unsupported: SteuerWork must block it, and must
+# never report it as "no tax due".
+#
+# Status values for every tracked aspect:
+#   absent        not implemented
+#   experimental  implemented but not verified; never used for filing
+#   verified      verified within the stated scope
+#   blocked       waiting on official material, access or review
+#   retired       no longer supported; filing blocked
+
+[[scenario]]
+jurisdiction = "DE"
+procedure = "EÜR"
+period = 2026
+taxpayer = "natural-person"
+scenario = "German-resident freelancer with one domestic activity, established Kleinunternehmer, only simple paid receipts and ordinary paid expenses"
+interview = "absent"
+calculation = "absent"
+estimation = "absent"
+workpaper = "absent"
+official_mapping = "absent"
+sdk_validation = "blocked"
+test_transmission = "blocked"
+live_transmission = "absent"
+help_de = "absent"
+help_en = "absent"
+legal_review = "absent"
+limitations = """
+Offline workpaper preview only. Not a complete income tax return and no
+statement about filing obligations. Excluded and blocked: assets, mixed
+use, regular or exceptional VAT, loans and transfers between own
+accounts, year-boundary timing exceptions, foreign transactions and any
+uncertain classification. Official SDK access has not been obtained."""
