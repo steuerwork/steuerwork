@@ -49,6 +49,7 @@ text = "Einnahmen sind innerhalb des Kalenderjahres bezogen, in dem sie dem Steu
 inputs = "Receipts of the case: payment date and amount in cents."
 rounding = "None. The sum of whole cents is exact."
 scope = "Only the general rule. Its exceptions (Satz 2 and 3) are kept out by the eligibility interview."
+article = "eur-gewinn"
 review = "unreviewed"
 
 [[rule]]
@@ -63,6 +64,7 @@ text = "Ausgaben sind für das Kalenderjahr abzusetzen, in dem sie geleistet wor
 inputs = "Expenses of the case: payment date and amount in cents."
 rounding = "None. The sum of whole cents is exact."
 scope = "Only the general rule. Its exceptions (Satz 2 and 3) are kept out by the eligibility interview."
+article = "eur-gewinn"
 review = "unreviewed"
 
 [[rule]]
@@ -77,4 +79,5 @@ text = "Steuerpflichtige, die nicht auf Grund gesetzlicher Vorschriften verpflic
 inputs = "The two sums above."
 rounding = "None. The difference of exact sums is exact and keeps its sign."
 scope = "Eligibility for the EÜR is confirmed in the interview, not decided here. Durchlaufende Posten (Satz 2), assets (Satz 3 to 5) and all other adjustments are outside the supported scope."
+article = "eur-gewinn"
 review = "unreviewed"

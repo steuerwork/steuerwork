@@ -15,4 +15,8 @@ Für Sprache und Ton gelten die Regeln in [`CONTRIBUTING.md`](../../CONTRIBUTING
 
 Die Lizenz der Hilfetexte steht noch nicht fest; vorgeschlagen ist CC BY 4.0. Bis dahin gilt die Lizenz des Repositorys.
 
-Bisher gibt es keine Texte.
+Jeder Text beginnt mit einem kurzen Kopf (`article_id`, `title`, `period`, die erklärten Regeln unter `rules` und `review`). Die Regeln und ihre Quellen stehen in [`rules/`](../../rules/).
+
+## Texte
+
+- [`eur-gewinn.md`](eur-gewinn.md): Gewinn in der Einnahmenüberschussrechnung (2026, ungeprüft)

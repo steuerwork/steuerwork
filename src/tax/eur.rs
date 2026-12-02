@@ -560,7 +560,13 @@ mod tests {
             assert_eq!(value(block, "jurisdiction"), "DE");
             assert_eq!(value(block, "citation"), rule.citation);
             assert_eq!(value(block, "source"), rule.source.id);
+            assert_eq!(value(block, "article"), "eur-gewinn");
         }
+        let article = include_str!("../../knowledge/de-DE/eur-gewinn.md");
+        assert!(article.starts_with("---\narticle_id: eur-gewinn\n"));
+        assert!(
+            article.contains("rules: [eur.receipts-in-year, eur.expenses-in-year, eur.profit]")
+        );
         let sources = blocks(toml, "source");
         assert_eq!(sources.len(), 2);
         for source in [&ESTG_4, &ESTG_11] {
