@@ -9,7 +9,7 @@ SteuerWork is a German-first, self-hosted tax preparation workbench under the AG
 ## Goals
 
 - **Explainable:** every result links back to the facts, steps, rule versions and legal sources that produced it. No AI is needed to read the explanation.
-- **Exact:** decimal money arithmetic with explicit rounding. *Unknown* is never treated as *zero*.
+- **Exact:** money is counted in whole cents with checked integer arithmetic, and every rounding step is explicit. *Unknown* is never treated as *zero*.
 - **Honest scope:** the program only supports a case after it has been verified. Anything it doesn't cover is blocked and explained, never guessed.
 - **Local:** runs offline on your own machine and listens on localhost by default. No vendor account, no telemetry, no external fonts and no external AI. Your records stay yours and can be exported.
 - **Official interfaces only:** submission to ELSTER, once available, will go through the official ERiC library. It will be opt-in and is provisioned separately. Until then SteuerWork produces workpapers to transfer by hand.
