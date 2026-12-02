@@ -38,7 +38,7 @@
   {% else %}
   <ul class="case-list">
     {% for case in cases %}
-    <li>{{ case.label.as_str() }} · {% if let Some(year) = case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %}</li>
+    <li><a href="/cases/{{ case.id }}/interview">{{ case.label.as_str() }}</a> · {% if let Some(year) = case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}

@@ -46,9 +46,18 @@
     <nav class="mainnav" aria-label="Hauptnavigation">
       <ul>
         <li><a href="/"{% if shell.nav == Nav::Overview %} aria-current="page"{% endif %}>Übersicht</a></li>
+        {% if let Some(case) = shell.case %}
+        <li><a href="{{ case.interview_url }}"{% if shell.nav == Nav::Interview %} aria-current="page"{% endif %}>Steuerinterview</a></li>
+        {% endif %}
       </ul>
     </nav>
     <main id="content" tabindex="-1">
+      {% if let Some(case) = shell.case %}
+      <p class="case-context">
+        Steuerfall: <strong>{{ case.label }}</strong> ·
+        {% if let Some(year) = case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %}
+      </p>
+      {% endif %}
       {% block content %}{% endblock %}
     </main>
     <footer class="site-footer">

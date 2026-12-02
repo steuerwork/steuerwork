@@ -2,6 +2,8 @@
 
 mod assets;
 mod cases;
+mod interview;
+mod interview_text;
 mod security;
 mod theme;
 
@@ -18,6 +20,8 @@ use axum::{Router, middleware};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 
+use crate::domain::period::TaxYear;
+use crate::persistence::cases::Case;
 use crate::persistence::{self, SingleTenantError, TenantId};
 use theme::Theme;
 
@@ -115,6 +119,11 @@ pub fn router(origins: Origins, state: AppState) -> Router {
     Router::new()
         .route("/", get(cases::overview))
         .route("/cases", post(cases::create))
+        .route("/cases/{case}/interview", get(interview::summary))
+        .route(
+            "/cases/{case}/interview/{question}",
+            get(interview::question).post(interview::answer),
+        )
         .route("/theme", post(theme::choose))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -137,6 +146,14 @@ struct Shell {
     path: String,
     version: &'static str,
     source_url: &'static str,
+    /// The case the page is about, shown as context on every page of it.
+    case: Option<CaseContext>,
+}
+
+struct CaseContext {
+    label: String,
+    tax_year: Option<TaxYear>,
+    interview_url: String,
 }
 
 impl Shell {
@@ -147,7 +164,17 @@ impl Shell {
             path: uri.path().to_owned(),
             version: crate::VERSION,
             source_url: crate::SOURCE_URL,
+            case: None,
         }
+    }
+
+    fn with_case(mut self, case: &Case) -> Self {
+        self.case = Some(CaseContext {
+            label: case.label.as_str().to_owned(),
+            tax_year: case.tax_year,
+            interview_url: format!("/cases/{}/interview", case.id),
+        });
+        self
     }
 }
 
@@ -155,6 +182,7 @@ impl Shell {
 #[derive(PartialEq, Eq)]
 enum Nav {
     Overview,
+    Interview,
 }
 
 /// The process is up and answers requests.

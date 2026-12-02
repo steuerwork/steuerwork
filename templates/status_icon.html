@@ -1,0 +1,11 @@
+{#- A decorative icon for a status tone; the text next to it carries the meaning. -#}
+<svg class="status-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="9"/>
+  {%- if tone == "success" %}
+  <path d="M8 12.5l2.75 2.75L16 10"/>
+  {%- else if tone == "danger" %}
+  <path d="M9 9l6 6M15 9l-6 6"/>
+  {%- else if tone == "warning" %}
+  <path d="M12 7.5v5.5M12 16.5v.01"/>
+  {%- endif %}
+</svg>

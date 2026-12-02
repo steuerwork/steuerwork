@@ -488,9 +488,230 @@ input[aria-invalid="true"] {
   padding-inline-start: var(--sw-space-20);
 }
 
+/* Case context: which case and year every page of a case is about. */
+.case-context {
+  margin-block-end: var(--sw-space-16);
+  color: var(--sw-text-muted);
+}
+
+.case-context strong {
+  color: var(--sw-text);
+}
+
+.actions {
+  margin-block: 0 var(--sw-space-24);
+}
+
+.button {
+  text-decoration: none;
+}
+
+/* Status: text and icon carry the meaning; colour only supports them. */
+.status-icon {
+  flex: none;
+  inline-size: var(--sw-icon-size);
+  block-size: var(--sw-icon-size);
+  vertical-align: -0.2em;
+}
+
+.status-panel {
+  margin-block-end: var(--sw-space-24);
+  padding: var(--sw-space-16);
+  border-radius: var(--sw-radius-card);
+}
+
+.status-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-8);
+  font-size: var(--sw-font-size-heading-small);
+  line-height: var(--sw-line-height-heading-small);
+}
+
+.status-panel a {
+  color: inherit;
+}
+
+.status-success {
+  background: var(--sw-success-bg);
+}
+
+.status-success h2 {
+  color: var(--sw-success);
+}
+
+.status-warning {
+  background: var(--sw-warning-bg);
+}
+
+.status-warning h2 {
+  color: var(--sw-warning);
+}
+
+.status-danger {
+  background: var(--sw-danger-bg);
+}
+
+.status-danger h2 {
+  color: var(--sw-danger);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sw-space-4);
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+.status.tone-success {
+  color: var(--sw-success);
+}
+
+.status.tone-warning {
+  color: var(--sw-warning);
+}
+
+.status.tone-danger {
+  color: var(--sw-danger);
+}
+
+.status.tone-neutral {
+  color: var(--sw-text-muted);
+}
+
+.answer-list {
+  display: grid;
+  gap: var(--sw-space-12);
+  margin: 0;
+  padding-inline-start: var(--sw-space-24);
+}
+
+.answer-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sw-space-4) var(--sw-space-16);
+}
+
+.answer-list a {
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+.answer-list a,
+.answer-list li > span:first-child {
+  flex: 1 1 16rem;
+}
+
+.answer-value {
+  color: var(--sw-text-muted);
+}
+
+/* One interview question: the form first, help beside it on wide screens
+   and below it on narrow ones. */
+
+.question-progress,
+.saved-answer {
+  color: var(--sw-text-muted);
+}
+
+.with-help {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sw-space-24);
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .with-help {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+.question-form {
+  display: grid;
+  gap: var(--sw-space-24);
+  justify-items: start;
+}
+
+.question-form fieldset {
+  display: grid;
+  gap: var(--sw-space-12);
+  inline-size: 100%;
+}
+
+.question-form legend {
+  margin-block-end: var(--sw-space-8);
+}
+
+.question-form legend h1 {
+  margin: 0;
+  font-size: var(--sw-font-size-subsection);
+  line-height: var(--sw-line-height-subsection);
+}
+
+.choices {
+  display: grid;
+  gap: var(--sw-space-8);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-12);
+  min-block-size: var(--sw-target-min);
+  padding-inline: var(--sw-space-12);
+  border: 1px solid var(--sw-control-border);
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-surface);
+  cursor: pointer;
+}
+
+.choice:hover {
+  background: var(--sw-surface-muted);
+}
+
+.choice:has(input:checked) {
+  border: 2px solid var(--sw-primary);
+}
+
+.help-panel {
+  padding: var(--sw-space-16);
+  border-radius: var(--sw-radius-card);
+  background: var(--sw-surface);
+  box-shadow: var(--sw-shadow-card);
+}
+
+.help-panel h2 {
+  font-size: var(--sw-font-size-heading-small);
+  line-height: var(--sw-line-height-heading-small);
+}
+
+.help-review {
+  color: var(--sw-text-muted);
+  font-size: var(--sw-font-size-compact);
+  line-height: var(--sw-line-height-compact);
+}
+
+.question-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-8) var(--sw-space-24);
+  margin: var(--sw-space-32) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.question-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--sw-target-min);
+}
+
 @media (forced-colors: active) {
   .card,
   .notice,
+  .status-panel,
+  .help-panel,
   .theme-switch form {
     border: 1px solid CanvasText;
   }
@@ -499,7 +720,8 @@ input[aria-invalid="true"] {
 @media print {
   .skip-link,
   .mainnav,
-  .theme-switch {
+  .theme-switch,
+  .question-nav {
     display: none;
   }
 

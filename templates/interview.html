@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}Steuerinterview{% endblock %}
+
+{% block content %}
+<h1>Steuerinterview</h1>
+<p class="lead">
+  Einige Fragen klären, ob dieser Steuerfall in den Umfang dieser Vorschau passt:
+  eine Einnahmenüberschussrechnung (<abbr title="Einnahmenüberschussrechnung">EÜR</abbr>)
+  für eine freiberufliche Tätigkeit mit Kleinunternehmerregelung.
+</p>
+
+{% match status %}
+{% when Status::Supported %}
+{% let tone = "success" %}
+<section class="status-panel status-success" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Im unterstützten Umfang</h2>
+  <p>
+    Alle Angaben passen zum Umfang dieser Vorschau. Als Nächstes folgt die Erfassung
+    der Einnahmen und Ausgaben; sie ist in dieser Version noch nicht verfügbar.
+  </p>
+</section>
+{% when Status::Open %}
+{% let tone = "warning" %}
+<section class="status-panel status-warning" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Noch offen</h2>
+  <p>
+    {{ answered }} von {{ total }} Fragen beantwortet. Offene und ungeklärte Fragen
+    blockieren den Steuerfall, bis sie beantwortet sind.
+  </p>
+</section>
+{% when Status::Unsupported %}
+{% let tone = "danger" %}
+<section class="status-panel status-danger" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Nicht unterstützt</h2>
+  {% match year_issue %}
+  {% when Some(Issue::YearMissing) %}
+  <p>
+    Für diesen Steuerfall ist kein Steuerjahr gespeichert. Ein neuer Steuerfall
+    mit Steuerjahr lässt sich in der <a href="/">Übersicht</a> anlegen.
+  </p>
+  {% when Some(Issue::YearUnsupported(year)) %}
+  <p>
+    Für das Steuerjahr {{ year }} hat SteuerWork keine Regeln. Diese Version
+    unterstützt nur das Steuerjahr {{ supported_years }}.
+  </p>
+  {% else %}
+  {% endmatch %}
+  <p>
+    Dieser Steuerfall liegt außerhalb dessen, was diese Version unterstützt.
+    Eine Berechnung ist dafür nicht möglich.
+    {% if year_issue.is_none() %}Die Gründe stehen bei den markierten Antworten;
+    jede Antwort lässt sich ändern, falls sie nicht zutrifft.{% endif %}
+  </p>
+  <p>
+    Die Erklärung lässt sich zum Beispiel direkt in Mein ELSTER oder mit
+    steuerlicher Beratung erstellen.
+  </p>
+</section>
+{% endmatch %}
+
+{% if let Some(url) = continue_url %}
+<p class="actions">
+  <a class="button" href="{{ url }}">{% if answered == 0 %}Steuerinterview beginnen{% else %}Steuerinterview fortsetzen{% endif %}</a>
+</p>
+{% endif %}
+
+<section class="card" aria-labelledby="questions-title">
+  <h2 id="questions-title">Fragen und Antworten</h2>
+  <ol class="answer-list">
+    {% for row in rows %}
+    {% let tone = row.state.tone() %}
+    <li>
+      {% if year.is_some() %}
+      <a href="{{ row.url }}">{{ row.title }}</a>
+      {% else %}
+      <span>{{ row.title }}</span>
+      {% endif %}
+      <span class="answer-value">Antwort: {{ row.answer }}</span>
+      <span class="status tone-{{ tone }}">{% include "status_icon.html" %} {{ row.state.label() }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

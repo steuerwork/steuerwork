@@ -6,7 +6,7 @@ Update this file whenever a trust boundary changes: a new network listener, iden
 
 SteuerWork has two trust boundaries so far: the HTTP server started by `steuerwork serve`, and its connection to PostgreSQL. It has no accounts and makes no outbound connections except to the configured database. Pages and assets are compiled into the binary. The only cookie, `theme`, holds the colour theme (`system`, `light` or `dark`) and nothing else; unknown values fall back to `system`.
 
-The database holds tax cases. Each belongs to a tenant; in single-tenant mode, the only mode so far, the server refuses to start unless exactly one tenant exists, so it never guesses whose data a request concerns. Queries for tenant data take a tenant identifier that only the storage module can create.
+The database holds tax cases and their interview answers. Each belongs to a tenant; in single-tenant mode, the only mode so far, the server refuses to start unless exactly one tenant exists, so it never guesses whose data a request concerns. Queries for tenant data take a tenant identifier that only the storage module can create.
 
 ## Database connection
 
@@ -16,6 +16,7 @@ The database holds tax cases. Each belongs to a tenant; in single-tenant mode, t
 | Database errors leak data into logs. | Only the error message is logged; PostgreSQL puts row values into the error detail, which is left out. Pages show a generic error. | none yet |
 | Request input changes queries. | Every query uses bound parameters; no SQL is built from text. | review |
 | Data of one tenant shows up for another. | Every tenant-owned table has a non-null `tenant_id` that starts its primary key, and every query filters on it. | `tests/persistence.rs` |
+| A request names a case of another tenant by its ID in the URL. | Case IDs are random UUIDs, but they are not secrets: every lookup filters on the tenant as well, and a case of another tenant answers 404, exactly like one that doesn't exist. Answers reference their case through a foreign key that includes `tenant_id`, so they cannot be attached to another tenant's case. | `tests/web_interview.rs`, `tests/persistence.rs` |
 
 ## Web server on loopback
 

@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% block title %}{% if has_errors() %}Fehler: {% endif %}{{ text.title }} – Steuerinterview{% endblock %}
+
+{% block content %}
+{% if choice_missing %}
+<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
+  <h2 id="errors-title">Antwort nicht gespeichert</h2>
+  <ul>
+    <li><a href="#answer-yes">Eine Antwort auswählen.</a></li>
+  </ul>
+</div>
+{% endif %}
+{% if conflict %}
+<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
+  <h2 id="errors-title">Antwort nicht gespeichert</h2>
+  <p>
+    Die Antwort auf diese Frage wurde inzwischen an anderer Stelle geändert, zum
+    Beispiel in einem anderen Tab. Ausgewählt ist jetzt die gespeicherte Antwort:
+    {{ stored_label }}. Zum Ändern erneut auswählen und speichern.
+  </p>
+</div>
+{% endif %}
+
+<p class="question-progress">Frage {{ position }} von {{ total }}</p>
+
+{% match state %}
+{% when AnswerState::OutOfScope %}
+{% let tone = "danger" %}
+<section class="status-panel status-danger" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Nicht unterstützt</h2>
+  <p>
+    Gespeicherte Antwort: {{ stored_label }}. Dieser Sachverhalt wird in dieser
+    Version noch nicht unterstützt, deshalb ist für diesen Steuerfall keine
+    Berechnung möglich. Den Grund nennt „Warum diese Frage?“.
+  </p>
+  <p>Trifft die Antwort nicht zu, lässt sie sich unten ändern.</p>
+</section>
+{% when AnswerState::Unresolved %}
+{% let tone = "warning" %}
+<section class="status-panel status-warning" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Noch ungeklärt</h2>
+  <p>
+    Gespeicherte Antwort: Weiß nicht. Bis die Frage geklärt ist, bleibt der
+    Steuerfall blockiert. Die übrigen Fragen lassen sich schon vorher beantworten,
+    und diese Antwort lässt sich jederzeit ändern.
+  </p>
+</section>
+{% when AnswerState::Fits %}
+<p class="saved-answer">Gespeicherte Antwort: {{ stored_label }}</p>
+{% when AnswerState::Unanswered %}
+{% endmatch %}
+
+<div class="with-help">
+  <form class="question-form" method="post" action="{{ action }}" novalidate>
+    <input type="hidden" name="previous" value="{{ stored }}">
+    <fieldset
+      {%- if hint.is_some() || choice_missing %} aria-describedby="
+        {%- if hint.is_some() %}question-hint{% endif %}
+        {%- if hint.is_some() && choice_missing %} {% endif %}
+        {%- if choice_missing %}answer-error{% endif %}"
+      {%- endif %}>
+      <legend><h1>{{ question }}</h1></legend>
+      {% if let Some(hint) = hint %}
+      <p class="field-help" id="question-hint">{{ hint }}</p>
+      {% endif %}
+      {% if choice_missing %}
+      <p class="field-error" id="answer-error"><span class="visually-hidden">Fehler:</span> Eine Antwort auswählen.</p>
+      {% endif %}
+      <div class="choices">
+        {% for (value, label) in CHOICES %}
+        <label class="choice">
+          <input type="radio" name="answer" id="answer-{{ value }}" value="{{ value }}"
+            {%- if value == stored %} checked{% endif %}>
+          {{ label }}
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <button type="submit">Speichern</button>
+  </form>
+
+  <aside class="help-panel" aria-labelledby="why-title">
+    <h2 id="why-title">Warum diese Frage?</h2>
+    <p>{{ text.why }}</p>
+    {% if !text.sources.is_empty() %}
+    <p>
+      Rechtsgrundlage:
+      {% for source in text.sources -%}
+      {% if !loop.first %}, {% endif %}<a href="{{ source.url }}" rel="noopener noreferrer">{{ source.label }}</a>
+      {%- endfor %}
+      (externe Links zur aktuellen Fassung, die nicht für jedes Steuerjahr gilt)
+    </p>
+    {% endif %}
+    <p class="help-review">Erklärtext von SteuerWork, noch nicht fachlich geprüft.</p>
+  </aside>
+</div>
+
+<nav class="question-nav" aria-label="Steuerinterview">
+  <ul>
+    {% if let Some(url) = previous_url %}<li><a href="{{ url }}">Vorherige Frage</a></li>{% endif %}
+    <li><a href="{{ summary_url }}">Zur Zusammenfassung</a></li>
+    {% if let Some(url) = next_url %}<li><a href="{{ url }}">Nächste Frage</a></li>{% endif %}
+  </ul>
+</nav>
+{% endblock %}

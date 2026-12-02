@@ -60,7 +60,7 @@ async fn a_created_case_appears_in_the_overview(pool: PgPool) {
     assert_eq!(location.as_deref(), Some("/"));
 
     let body = overview(&pool).await;
-    assert!(body.contains("<li>Freiberuflich 2026 · Steuerjahr 2026</li>"));
+    assert!(body.contains(">Freiberuflich 2026</a> · Steuerjahr 2026</li>"));
     assert!(!body.contains("Noch kein Steuerfall angelegt."));
 }
 
@@ -68,7 +68,7 @@ async fn a_created_case_appears_in_the_overview(pool: PgPool) {
 async fn labels_are_escaped(pool: PgPool) {
     create(&pool, "label=%3Cscript%3Ex%3C%2Fscript%3E&year=2026").await;
     let body = overview(&pool).await;
-    assert!(body.contains("&#60;script&#62;x&#60;/script&#62; ·"));
+    assert!(body.contains(">&#60;script&#62;x&#60;/script&#62;</a> ·"));
     assert!(!body.contains("<script>"));
 }
 
@@ -155,7 +155,7 @@ async fn a_case_from_before_years_were_asked_shows_the_gap(pool: PgPool) {
     assert!(
         overview(&pool)
             .await
-            .contains("<li>Alt · Steuerjahr fehlt</li>")
+            .contains(">Alt</a> · Steuerjahr fehlt</li>")
     );
 }
 
