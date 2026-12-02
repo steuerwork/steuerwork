@@ -1,0 +1,10 @@
+# Only what the image build copies; everything else stays out of the
+# build context. Docker and Podman both read this file.
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!src
+!templates
+!static
+!migrations

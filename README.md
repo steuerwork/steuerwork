@@ -72,6 +72,22 @@ Automated checks find some accessibility problems, but passing them is no proof 
 
 `serve` needs a PostgreSQL database (18 or newer), named in `STEUERWORK_DATABASE_URL`. It waits up to about two minutes for the database to answer and brings the schema up to date on start. Until accounts exist, every instance has exactly one tenant, created by the first migration.
 
+### In containers
+
+[`compose.yaml`](compose.yaml) builds the image from this checkout ([`Containerfile`](Containerfile)) and runs it with PostgreSQL 18. It works with Docker (Compose v2) and rootless Podman:
+
+```sh
+docker compose up --build --detach      # or: podman compose up --build --detach
+# open http://localhost:8080/  (STEUERWORK_PORT=8081 selects another port)
+docker compose down                     # keeps the data; add --volumes to delete it
+```
+
+The database container has no network at all. SteuerWork reaches it through a Unix socket in a volume that only the two containers share, so there is no database password. The app container runs read-only, without capabilities, as an unprivileged user. Its port is published on the host's loopback only.
+
+This file is for development and trying things out. No image is published yet, and the deployment files for releases come later.
+
+`podman compose` hands over to `docker-compose` or `podman-compose`, whichever is installed; `docker-compose` needs the Podman API socket (`systemctl --user start podman.socket`). Where rootless bridge networks fail with an nftables error from netavark, setting `firewall_driver = "none"` in the `[network]` section of `~/.config/containers/containers.conf` works around it.
+
 ### Network exposure
 
 `serve` only accepts a loopback address (`--listen 127.0.0.1:PORT` or `[::1]:PORT`, or `STEUERWORK_LISTEN`). There are no accounts yet, so nothing may be reachable from the network.
@@ -86,6 +102,7 @@ A container is the one exception: its own loopback is unreachable from the host,
 |---|---|
 | `src/` | The application: one binary for web and CLI |
 | `templates/` | Askama page templates, compiled into the binary |
+| `Containerfile`, `compose.yaml` | Container image and development Compose setup |
 | `migrations/` | PostgreSQL schema migrations, forward-only and compiled into the binary |
 | `static/` | CSS and other browser assets, compiled into the binary and served from the application origin |
 | `tests/` | Integration tests; `tests/e2e/` holds the Playwright browser tests |

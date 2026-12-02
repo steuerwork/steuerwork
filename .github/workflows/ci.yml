@@ -115,3 +115,22 @@ jobs:
         working-directory: tests/e2e
       - run: npx playwright test
         working-directory: tests/e2e
+
+  container:
+    name: Container image and Compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Builds the image locally; nothing is pushed anywhere.
+      - run: docker compose build
+      - run: docker compose up --detach --wait --wait-timeout 180
+      - run: curl --fail --silent --show-error --output /dev/null http://localhost:8080/
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

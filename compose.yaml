@@ -1,0 +1,79 @@
+# Development setup: builds SteuerWork from this checkout and runs it with
+# PostgreSQL. Works with `docker compose` and `podman compose`.
+#
+#   docker compose up --build        (or: podman compose up --build)
+#   open http://localhost:8080/      (STEUERWORK_PORT=8081 for another port)
+#
+# The database has no network at all. SteuerWork reaches it through the
+# Unix socket in the shared `socket` volume, so no password exists to leak
+# or to forget changing; whoever can open that socket is the database
+# superuser. Only the app container mounts it.
+#
+# Not for production: no image is published yet, and without accounts the
+# instance must stay on loopback.
+
+name: steuerwork
+
+services:
+  db:
+    # PostgreSQL 18 until 19 has had its second minor release.
+    image: docker.io/library/postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: steuerwork
+      POSTGRES_DB: steuerwork
+      # Applies only to TCP, which listen_addresses='' switches off below.
+      # The image refuses to start without a password unless this is set.
+      POSTGRES_HOST_AUTH_METHOD: trust
+      # A built-in collation cannot change under a base-image update and
+      # corrupt indexes.
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
+    command: ["postgres", "-c", "listen_addresses="]
+    network_mode: none
+    volumes:
+      # From PostgreSQL 18 on, the image keeps its data below this path.
+      - db:/var/lib/postgresql
+      - socket:/var/run/postgresql
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=/var/run/postgresql", "--username=steuerwork"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/steuerwork:dev
+    environment:
+      STEUERWORK_DATABASE_URL: postgres://steuerwork@localhost/steuerwork?host=/run/postgresql
+      STEUERWORK_PUBLIC_PORT: ${STEUERWORK_PORT:-8080}
+    ports:
+      # Loopback only: Docker's published ports bypass host firewalls.
+      - 127.0.0.1:${STEUERWORK_PORT:-8080}:8080
+    volumes:
+      - socket:/run/postgresql
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/steuerwork", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    # SteuerWork waits for the database itself, so no health condition.
+    depends_on:
+      - db
+    restart: unless-stopped
+
+volumes:
+  db:
+  socket:

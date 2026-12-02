@@ -12,7 +12,7 @@ The database holds tax cases. Each belongs to a tenant; in single-tenant mode, t
 
 | Threat | Mitigation | Test |
 |---|---|---|
-| Whoever can connect to the database reads and changes all data. | The connection URL comes from `STEUERWORK_DATABASE_URL`, never from a command-line argument, which other local users could read from the process list. Deployment files keep the database off every network the host can reach. Row-level security and a separate, less privileged application role arrive with accounts. | none yet |
+| Whoever can connect to the database reads and changes all data. | In `compose.yaml` the database container has no network and no TCP listener (`listen_addresses=''`). SteuerWork connects through a Unix socket in a volume that only the database and app containers mount, without a password: access to the socket is the credential, so no password can leak or remain at a default. The connection URL comes from `STEUERWORK_DATABASE_URL`, never from a command-line argument, which other local users could read from the process list. Still open: the app connects as the database superuser; a separate, less privileged role and row-level security arrive with accounts. Not yet verified on SELinux hosts. | `tests/container.rs` (pinning), manual Compose runs |
 | Database errors leak data into logs. | Only the error message is logged; PostgreSQL puts row values into the error detail, which is left out. Pages show a generic error. | none yet |
 | Request input changes queries. | Every query uses bound parameters; no SQL is built from text. | review |
 | Data of one tenant shows up for another. | Every tenant-owned table has a non-null `tenant_id` that starts its primary key, and every query filters on it. | `tests/persistence.rs` |
