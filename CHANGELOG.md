@@ -1,0 +1,35 @@
+# Changelog
+
+Notable changes to SteuerWork, written for the people who run and use it.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are YYYY-MM-DD.
+
+SteuerWork is in early development. It calculates no tax and transmits nothing to the tax administration.
+
+## [Unreleased]
+
+### Added
+
+- A web interface in German, started with `steuerwork serve`. Its overview page lists tax cases and creates new ones by name.
+- Tax cases are stored in PostgreSQL (version 18 or newer) and survive a restart.
+- On start, `serve` waits up to about two minutes for the database, but stops at once if the database address is malformed.
+- Light, dark and system colour themes. The switcher in the header works without JavaScript; a cookie remembers the choice.
+- The SteuerWork logo in the header and as the browser icon.
+- Pages, fonts and icons all come from SteuerWork itself; nothing is loaded from other servers.
+- The Cabin typeface ships with the program, under its own licence (SIL Open Font License).
+- A `Containerfile` for building a container image.
+- A `compose.yaml` that runs SteuerWork with PostgreSQL on Docker or rootless Podman.
+- In Compose, the database is reachable only through a local socket, so it needs neither a password nor a network.
+- Health checks: `/healthz` answers while the program runs, `/readyz` once the database is reachable.
+- `steuerwork healthcheck` asks a running server whether it is ready, for use in container health checks.
+- Running `steuerwork` without arguments shows its version, its licence and where to get its source code.
+- Every page links to the source code.
+
+### Security
+
+- By default SteuerWork listens only on this computer (`127.0.0.1`) and refuses other addresses, as there are no accounts yet.
+- In a container it listens inside the container, and the Compose file publishes its port on `127.0.0.1` only.
+- Requests naming a foreign host and form submissions from other websites are refused, so websites open in the same browser cannot reach a local SteuerWork.
+- Pages carry a strict Content Security Policy and further security headers, run no inline scripts and cannot be embedded in other sites.
+
+[Unreleased]: https://github.com/steuerwork/steuerwork/commits/main

@@ -112,6 +112,7 @@ A container is the one exception: its own loopback is unreachable from the host,
 | `fixtures/` | Synthetic test cases with independently derived expected results |
 | `docs/` | Project documentation, including the upstream reuse register |
 | `coverage.toml` | Register of supported capabilities |
+| `CHANGELOG.md` | User-readable record of changes, by release |
 
 ## Contributing
 
