@@ -1,0 +1,59 @@
+# SteuerWork
+
+**SteuerWork** ist eine selbst gehostete, quelloffene Arbeitsumgebung für deutsche Steuererklärungen. Sie richtet sich zuerst an deutschsprachige Nutzer: Sie beantworten verständliche Fragen, erfassen Ihre Angaben einmal und erhalten nachvollziehbare, deterministische Berechnungen mit Verweisen auf die Rechtsgrundlagen. Ihre Daten bleiben auf Ihrem Rechner.
+
+> **Status: frühe Entwicklung.** SteuerWork berechnet noch keine Steuern und übermittelt nichts an die Finanzverwaltung. Es ist keine zertifizierte Steuersoftware und ersetzt keine steuerliche Beratung.
+
+SteuerWork is a German-first, self-hosted tax preparation workbench under the AGPL. The rest of this README is in English for contributors.
+
+## Goals
+
+- **Explainable:** every result links back to the facts, steps, rule versions and legal sources that produced it. No AI is needed to read the explanation.
+- **Exact:** decimal money arithmetic with explicit rounding. *Unknown* is never treated as *zero*.
+- **Honest scope:** the program only supports a case after it has been verified. Anything it doesn't cover is blocked and explained, never guessed.
+- **Local:** runs offline on your own machine and listens on localhost by default. No vendor account, no telemetry, no external fonts and no external AI. Your records stay yours and can be exported.
+- **Official interfaces only:** submission to ELSTER, once available, will go through the official ERiC library. It will be opt-in and is provisioned separately. Until then SteuerWork produces workpapers to transfer by hand.
+
+## First target
+
+The first planned capability is a clearly labelled **offline preview of an EÜR workpaper** (Einnahmenüberschussrechnung) for tax year 2026. It covers one case: a German-resident freelancer who is an established *Kleinunternehmer* and has only simple, paid receipts and expenses. It does not cover assets, foreign transactions, special timing rules or regular VAT. It produces neither a complete income tax return nor any official submission.
+
+[`coverage.toml`](coverage.toml) lists what is supported. A case that isn't listed there is not supported.
+
+## Building
+
+You need Rust. The exact toolchain is pinned in [`rust-toolchain.toml`](rust-toolchain.toml) and installs automatically with rustup.
+
+```sh
+cargo build
+cargo run                     # prints version, licence and source link
+cargo test                    # all tests
+cargo test <name>             # tests whose name contains <name>
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+```
+
+Neither the official ELSTER SDK nor any network access is needed to build or test.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/` | The application: one binary for web and CLI |
+| `tests/` | Integration tests |
+| `rules/` | Reviewed tax parameters with their legal sources, by year |
+| `knowledge/de-DE/` | Original German help articles |
+| `mappings/` | Officially verified form and field mappings (only verified ones) |
+| `fixtures/` | Synthetic test cases with independently derived expected results |
+| `docs/` | Project documentation, including the upstream reuse register |
+| `coverage.toml` | Register of supported capabilities |
+
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first. It lists the rules for anyone changing the code, human or AI. The most important ones: use synthetic data only, never invent official field IDs or legal values, and keep each change small, tested and buildable.
+
+## Licence
+
+Copyright the SteuerWork contributors. SteuerWork is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). If you run a modified version for others over a network, you must offer them its source code.
+
+Third-party sources and data carry their own terms; see [`SOURCE-LICENSES.md`](SOURCE-LICENSES.md) and [`docs/upstream.md`](docs/upstream.md). ELSTER and ERiC belong to the German tax administration. SteuerWork is an independent project and has no affiliation with them.
