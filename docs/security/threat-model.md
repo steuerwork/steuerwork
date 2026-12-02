@@ -4,11 +4,22 @@ Update this file whenever a trust boundary changes: a new network listener, iden
 
 ## Current state
 
-SteuerWork has one trust boundary so far: the HTTP server started by `steuerwork serve`. It has no accounts, stores no data and makes no outbound connections. Pages and assets are compiled into the binary. The only cookie, `theme`, holds the colour theme (`system`, `light` or `dark`) and nothing else; unknown values fall back to `system`.
+SteuerWork has two trust boundaries so far: the HTTP server started by `steuerwork serve`, and its connection to PostgreSQL. It has no accounts and makes no outbound connections except to the configured database. Pages and assets are compiled into the binary. The only cookie, `theme`, holds the colour theme (`system`, `light` or `dark`) and nothing else; unknown values fall back to `system`.
+
+The database holds tax cases. Each belongs to a tenant; in single-tenant mode, the only mode so far, the server refuses to start unless exactly one tenant exists, so it never guesses whose data a request concerns. Queries for tenant data take a tenant identifier that only the storage module can create.
+
+## Database connection
+
+| Threat | Mitigation | Test |
+|---|---|---|
+| Whoever can connect to the database reads and changes all data. | The connection URL comes from `STEUERWORK_DATABASE_URL`, never from a command-line argument, which other local users could read from the process list. Deployment files keep the database off every network the host can reach. Row-level security and a separate, less privileged application role arrive with accounts. | none yet |
+| Database errors leak data into logs. | Only the error message is logged; PostgreSQL puts row values into the error detail, which is left out. Pages show a generic error. | none yet |
+| Request input changes queries. | Every query uses bound parameters; no SQL is built from text. | review |
+| Data of one tenant shows up for another. | Every tenant-owned table has a non-null `tenant_id` that starts its primary key, and every query filters on it. | `tests/persistence.rs` |
 
 ## Web server on loopback
 
-**Assets.** The pages themselves for now. Later, all tax data of every tenant.
+**Assets.** The tax cases of the tenant. Later, all tax data of every tenant.
 
 **Who can reach it.** The server refuses to start on any address other than loopback (`127.0.0.1`, `[::1]`), so other machines can't connect. Loopback still doesn't make it private:
 

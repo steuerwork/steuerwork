@@ -1,12 +1,15 @@
 //! Host and origin checks and security headers of the web interface.
 
+mod common;
+
 use axum::body::Body;
 use axum::http::{Request, Response, StatusCode, header};
-use steuerwork::web::Origins;
+use sqlx::PgPool;
 use tower::ServiceExt;
 
-async fn send(request: Request<Body>) -> Response<Body> {
-    steuerwork::web::router(Origins::loopback(8080))
+async fn send(pool: &PgPool, request: Request<Body>) -> Response<Body> {
+    common::app(pool.clone(), 8080)
+        .await
         .oneshot(request)
         .await
         .unwrap()
@@ -28,8 +31,8 @@ fn post(headers: &[(&str, &str)]) -> Request<Body> {
     request.body(Body::empty()).unwrap()
 }
 
-#[tokio::test]
-async fn answers_to_every_loopback_name() {
+#[sqlx::test]
+async fn answers_to_every_loopback_name(pool: PgPool) {
     for host in [
         "localhost:8080",
         "127.0.0.1:8080",
@@ -37,15 +40,15 @@ async fn answers_to_every_loopback_name() {
         "LocalHost:8080",
     ] {
         assert_eq!(
-            send(get_with_host(host)).await.status(),
+            send(&pool, get_with_host(host)).await.status(),
             StatusCode::OK,
             "{host}"
         );
     }
 }
 
-#[tokio::test]
-async fn rejects_foreign_hosts() {
+#[sqlx::test]
+async fn rejects_foreign_hosts(pool: PgPool) {
     // A rebinding attack uses its own name for 127.0.0.1.
     for host in [
         "attacker.example:8080",
@@ -55,30 +58,31 @@ async fn rejects_foreign_hosts() {
         "localhost.:8080",
     ] {
         assert_eq!(
-            send(get_with_host(host)).await.status(),
+            send(&pool, get_with_host(host)).await.status(),
             StatusCode::BAD_REQUEST,
             "{host}"
         );
     }
 }
 
-#[tokio::test]
-async fn rejects_requests_without_host() {
+#[sqlx::test]
+async fn rejects_requests_without_host(pool: PgPool) {
     let request = Request::get("/").body(Body::empty()).unwrap();
-    assert_eq!(send(request).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(send(&pool, request).await.status(), StatusCode::BAD_REQUEST);
 }
 
-#[tokio::test]
-async fn default_port_may_be_omitted() {
-    let response = steuerwork::web::router(Origins::loopback(80))
+#[sqlx::test]
+async fn default_port_may_be_omitted(pool: PgPool) {
+    let response = common::app(pool, 80)
+        .await
         .oneshot(get_with_host("localhost"))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-#[tokio::test]
-async fn accepts_posts_from_own_pages() {
+#[sqlx::test]
+async fn accepts_posts_from_own_pages(pool: PgPool) {
     for headers in [
         &[("sec-fetch-site", "same-origin"), ("origin", "null")][..],
         &[("sec-fetch-site", "same-origin")][..],
@@ -86,15 +90,15 @@ async fn accepts_posts_from_own_pages() {
         &[("origin", "http://127.0.0.1:8080")][..],
     ] {
         assert_eq!(
-            send(post(headers)).await.status(),
+            send(&pool, post(headers)).await.status(),
             StatusCode::NOT_FOUND,
             "{headers:?}"
         );
     }
 }
 
-#[tokio::test]
-async fn rejects_posts_from_other_sites() {
+#[sqlx::test]
+async fn rejects_posts_from_other_sites(pool: PgPool) {
     for headers in [
         &[][..],
         &[("origin", "null")][..],
@@ -111,15 +115,15 @@ async fn rejects_posts_from_other_sites() {
         ][..],
     ] {
         assert_eq!(
-            send(post(headers)).await.status(),
+            send(&pool, post(headers)).await.status(),
             StatusCode::FORBIDDEN,
             "{headers:?}"
         );
     }
 }
 
-#[tokio::test]
-async fn sets_security_headers_on_pages_assets_and_rejections() {
+#[sqlx::test]
+async fn sets_security_headers_on_pages_assets_and_rejections(pool: PgPool) {
     let requests = [
         get_with_host("localhost:8080"),
         Request::get("/static/css/base.css")
@@ -131,7 +135,7 @@ async fn sets_security_headers_on_pages_assets_and_rejections() {
     ];
     for request in requests {
         let uri = request.uri().clone();
-        let response = send(request).await;
+        let response = send(&pool, request).await;
         let headers = response.headers();
         let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
         for directive in [

@@ -1,29 +1,8 @@
 // Smoke test of the page shell: themes, keyboard, accessibility checks,
 // small screens and the guarantee that nothing loads from another origin.
 
-import AxeBuilder from "@axe-core/playwright";
-import { test as base, expect, type Page } from "@playwright/test";
-
-// Every test fails if the page tries to reach anything but the server.
-const test = base.extend<{ foreignRequests: string[] }>({
-  foreignRequests: [
-    async ({ context, baseURL }, use) => {
-      const origin = new URL(baseURL!).origin;
-      const foreign: string[] = [];
-      await context.route("**/*", (route) => {
-        const url = route.request().url();
-        if (url.startsWith("data:") || new URL(url).origin === origin) {
-          return route.continue();
-        }
-        foreign.push(url);
-        return route.abort("blockedbyclient");
-      });
-      await use(foreign);
-      expect(foreign, "requests that left the origin").toEqual([]);
-    },
-    { auto: true },
-  ],
-});
+import type { Page } from "@playwright/test";
+import { expect, expectNoAxeViolations, test } from "./fixtures";
 
 const CANVAS = { light: "rgb(245, 247, 255)", dark: "rgb(17, 24, 39)" };
 
@@ -46,19 +25,13 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.locator("html")).not.toHaveAttribute("data-theme");
       expect(await canvas(page)).toBe(CANVAS[scheme]);
 
-      const results = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect(results.violations).toEqual([]);
+      await expectNoAxeViolations(page);
     });
 
     test("passes axe with the theme menu open", async ({ page }) => {
       await page.goto("/");
       await page.locator(".theme-switch summary").click();
-      const results = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect(results.violations).toEqual([]);
+      await expectNoAxeViolations(page);
     });
   });
 }

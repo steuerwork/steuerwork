@@ -27,7 +27,7 @@ You need Rust. The exact toolchain is pinned in [`rust-toolchain.toml`](rust-too
 ```sh
 cargo build
 cargo run                     # prints version, licence and source link
-cargo run -- serve            # web interface on http://127.0.0.1:8080/
+cargo run -- serve            # web interface on http://127.0.0.1:8080/ (needs a database, see below)
 cargo test                    # all tests
 cargo test <name>             # tests whose name contains <name>
 cargo fmt --all --check
@@ -55,7 +55,11 @@ cargo test
 
 Playwright checks the pages in Chromium, Firefox and WebKit: both themes, the theme switcher without JavaScript, keyboard use, automated accessibility checks with axe, reflow at 320 px, the locally served font, and that no request leaves the server's origin. These tests need Node.js, at the version in [`tests/e2e/.nvmrc`](tests/e2e/.nvmrc). Node.js is never needed to build or run SteuerWork.
 
+The test server stores what the tests create, so give it a database of its own, for example on the test server above:
+
 ```sh
+podman exec steuerwork-testdb createdb -U postgres steuerwork_e2e
+export STEUERWORK_DATABASE_URL=postgres://postgres@127.0.0.1:55432/steuerwork_e2e
 cd tests/e2e
 npm ci --ignore-scripts
 npx playwright install chromium firefox webkit   # add --with-deps on Debian or Ubuntu
@@ -63,6 +67,10 @@ npx playwright test                              # starts the server itself
 ```
 
 Automated checks find some accessibility problems, but passing them is no proof of WCAG conformance.
+
+### Running
+
+`serve` needs a PostgreSQL database (18 or newer), named in `STEUERWORK_DATABASE_URL`. It waits up to about two minutes for the database to answer and brings the schema up to date on start. Until accounts exist, every instance has exactly one tenant, created by the first migration.
 
 ### Network exposure
 

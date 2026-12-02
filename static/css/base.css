@@ -369,6 +369,88 @@ main {
   color: var(--sw-info);
 }
 
+/* Forms. Labels sit above their fields; help and errors sit between the
+   label and the field, so screen magnifier users find them. */
+
+.stack {
+  display: grid;
+  gap: var(--sw-space-16);
+  justify-items: start;
+  margin-block-start: var(--sw-space-24);
+}
+
+.stack > * {
+  margin-block: 0;
+}
+
+.field {
+  display: grid;
+  gap: var(--sw-space-4);
+  inline-size: 100%;
+  max-inline-size: var(--sw-reading-width);
+}
+
+.field label {
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+.field-required,
+.field-help {
+  color: var(--sw-text-muted);
+  font-weight: var(--sw-font-weight-regular);
+}
+
+.field-help,
+.field-error {
+  margin: 0;
+}
+
+.field-error {
+  color: var(--sw-danger);
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+input[type="text"] {
+  inline-size: 100%;
+  min-block-size: var(--sw-target-min);
+  padding-inline: var(--sw-space-12);
+  border: 1px solid var(--sw-control-border);
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-surface);
+  color: var(--sw-text);
+  font: inherit;
+}
+
+input[aria-invalid="true"] {
+  border: 2px solid var(--sw-danger);
+}
+
+/* Shown at the top of the page after a failed submit, and focused. */
+.error-summary {
+  margin-block-end: var(--sw-space-24);
+  padding: var(--sw-space-16);
+  border: 1px solid var(--sw-border);
+  border-inline-start: var(--sw-space-4) solid var(--sw-danger);
+  border-radius: var(--sw-radius-card);
+  background: var(--sw-surface);
+}
+
+.error-summary h2 {
+  color: var(--sw-danger);
+  font-size: var(--sw-font-size-heading-small);
+  line-height: var(--sw-line-height-heading-small);
+}
+
+.error-summary ul {
+  margin: 0;
+  padding-inline-start: var(--sw-space-20);
+}
+
+.case-list {
+  margin-block: 0;
+  padding-inline-start: var(--sw-space-20);
+}
+
 @media (forced-colors: active) {
   .card,
   .notice,

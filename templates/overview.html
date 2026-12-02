@@ -1,8 +1,17 @@
 {% extends "base.html" %}
 
-{% block title %}Übersicht{% endblock %}
+{% block title %}{% if label_error.is_some() %}Fehler: {% endif %}Übersicht{% endblock %}
 
 {% block content %}
+{% if let Some(error) = label_error %}
+<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
+  <h2 id="errors-title">Steuerfall nicht angelegt</h2>
+  <ul>
+    <li><a href="#label">{{ error }}</a></li>
+  </ul>
+</div>
+{% endif %}
+
 <h1>Übersicht</h1>
 <p class="lead">
   SteuerWork führt Schritt für Schritt durch eine deutsche Steuererklärung.
@@ -18,13 +27,44 @@
   </p>
 </section>
 
+<section class="card" aria-labelledby="cases-title">
+  <h2 id="cases-title">Steuerfälle</h2>
+  {% if cases.is_empty() %}
+  <p>
+    Noch kein Steuerfall angelegt. Ein Steuerfall sammelt die Angaben für
+    eine Erklärung, zum Beispiel die Einnahmenüberschussrechnung eines Jahres.
+  </p>
+  {% else %}
+  <ul class="case-list">
+    {% for case in cases %}
+    <li>{{ case.label.as_str() }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <form class="stack" method="post" action="/cases" novalidate>
+    <h3>Steuerfall anlegen</h3>
+    <div class="field">
+      <label for="label">Bezeichnung <span class="field-required">(Pflichtangabe)</span></label>
+      <p class="field-help" id="label-help">Ein Name zum Wiederfinden, höchstens 100 Zeichen.</p>
+      {% if let Some(error) = label_error %}
+      <p class="field-error" id="label-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+      {% endif %}
+      <input type="text" id="label" name="label" value="{{ label }}" required autocomplete="off"
+        aria-describedby="label-help{% if label_error.is_some() %} label-error{% endif %}"
+        {%- if label_error.is_some() %} aria-invalid="true"{% endif %}>
+    </div>
+    <button type="submit">Steuerfall anlegen</button>
+  </form>
+</section>
+
 <section class="card" aria-labelledby="plan-title">
   <h2 id="plan-title">Als Erstes geplant</h2>
   <p>
     Eine deutlich als Vorschau gekennzeichnete Einnahmenüberschussrechnung
     (<abbr title="Einnahmenüberschussrechnung">EÜR</abbr>) für das Steuerjahr
     2026, zunächst nur für einen einfachen freiberuflichen Fall mit
-    Kleinunternehmerregelung. Steuerfälle lassen sich noch nicht anlegen.
+    Kleinunternehmerregelung.
   </p>
 </section>
 {% endblock %}

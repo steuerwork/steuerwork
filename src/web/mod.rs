@@ -1,6 +1,7 @@
 //! The web interface: server-rendered German pages and their assets.
 
 mod assets;
+mod cases;
 mod security;
 mod theme;
 
@@ -13,9 +14,27 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Router, middleware};
+use sqlx::PgPool;
 use tokio::net::TcpListener;
 
+use crate::persistence::{self, SingleTenantError, TenantId};
 use theme::Theme;
+
+/// What request handlers share: the database and whose data they serve.
+#[derive(Clone)]
+pub struct AppState {
+    pool: PgPool,
+    /// Until accounts exist, every request acts for the only tenant.
+    tenant: TenantId,
+}
+
+impl AppState {
+    /// State for an instance in single-tenant mode.
+    pub async fn single_tenant(pool: PgPool) -> Result<Self, SingleTenantError> {
+        let tenant = persistence::single_tenant(&pool).await?;
+        Ok(Self { pool, tenant })
+    }
+}
 
 /// Why the server refuses a listen address.
 #[derive(Debug, PartialEq, Eq)]
@@ -41,9 +60,9 @@ pub fn listen_address(text: &str) -> Result<SocketAddr, ListenError> {
 }
 
 /// Serves the web interface on an already bound listener until Ctrl+C.
-pub async fn serve(listener: TcpListener) -> std::io::Result<()> {
+pub async fn serve(listener: TcpListener, state: AppState) -> std::io::Result<()> {
     let origins = Origins::loopback(listener.local_addr()?.port());
-    axum::serve(listener, router(origins))
+    axum::serve(listener, router(origins, state))
         .with_graceful_shutdown(async {
             // If the signal handler cannot be installed, run until killed.
             if tokio::signal::ctrl_c().await.is_err() {
@@ -54,12 +73,14 @@ pub async fn serve(listener: TcpListener) -> std::io::Result<()> {
 }
 
 /// All routes of the web interface, answering only to `origins`.
-pub fn router(origins: Origins) -> Router {
+pub fn router(origins: Origins, state: AppState) -> Router {
     Router::new()
-        .route("/", get(overview))
+        .route("/", get(cases::overview))
+        .route("/cases", post(cases::create))
         .route("/theme", post(theme::choose))
         .route("/static/{*path}", get(assets::serve))
         .fallback(not_found)
+        .with_state(state)
         // The last layer added runs first: rejections get headers too.
         .layer(middleware::from_fn_with_state(
             origins,
@@ -96,27 +117,32 @@ enum Nav {
     Overview,
 }
 
-#[derive(Template)]
-#[template(path = "overview.html")]
-struct Overview {
-    shell: Shell,
-}
-
-async fn overview(theme: Theme, uri: Uri) -> Response {
-    render(&Overview {
-        shell: Shell::new(Nav::Overview, theme, &uri),
-    })
-}
-
 async fn not_found() -> Response {
     (StatusCode::NOT_FOUND, "Seite nicht gefunden.").into_response()
 }
 
 fn render(page: &impl Template) -> Response {
+    render_with_status(StatusCode::OK, page)
+}
+
+fn render_with_status(status: StatusCode, page: &impl Template) -> Response {
     match page.render() {
-        Ok(html) => Html(html).into_response(),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Interner Fehler.").into_response(),
+        Ok(html) => (status, Html(html)).into_response(),
+        Err(_) => internal_error(),
     }
+}
+
+/// Answers a failed database call without revealing its details.
+///
+/// Only the message is logged. PostgreSQL puts row values into an
+/// error's detail, which the message leaves out.
+fn database_error(err: &sqlx::Error) -> Response {
+    eprintln!("Datenbankfehler: {err}");
+    internal_error()
+}
+
+fn internal_error() -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, "Interner Fehler.").into_response()
 }
 
 #[cfg(test)]
