@@ -707,6 +707,105 @@ input[aria-invalid="true"] {
   min-block-size: var(--sw-target-min);
 }
 
+/* Receipts and expenses. */
+
+/* Amounts line up digit by digit. */
+.amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--sw-space-16);
+  margin: 0 0 var(--sw-space-16);
+}
+
+.totals dt {
+  color: var(--sw-text-muted);
+}
+
+.totals dd {
+  margin: 0;
+}
+
+.totals .amount {
+  display: block;
+  font-size: var(--sw-font-size-subsection);
+  line-height: var(--sw-line-height-subsection);
+  font-weight: var(--sw-font-weight-bold);
+}
+
+.totals-note {
+  color: var(--sw-text-muted);
+}
+
+/* A table wider than the screen scrolls on its own, not the page. */
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: var(--sw-space-8) var(--sw-space-12);
+  border-block-end: 1px solid var(--sw-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+th {
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+th:first-child,
+td:first-child {
+  padding-inline-start: 0;
+}
+
+th:last-child,
+td:last-child {
+  padding-inline-end: 0;
+}
+
+.numeric {
+  text-align: end;
+}
+
+.choices-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sw-space-8) var(--sw-space-12);
+}
+
+.choices-inline .choice {
+  min-inline-size: 9rem;
+}
+
+.money-input {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-8);
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sw-space-16) var(--sw-space-24);
+}
+
+.form-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--sw-target-min);
+}
+
 @media (forced-colors: active) {
   .card,
   .notice,

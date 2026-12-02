@@ -1,0 +1,55 @@
+{#- The fields of an entry, for a new entry and for a correction. Needs
+    `form` (the entered values), `errors` and `year`. -#}
+<fieldset class="field"
+  {%- if errors.kind.is_some() %} aria-describedby="kind-error"{% endif %}>
+  <legend>Art <span class="field-required">(Pflichtangabe)</span></legend>
+  {% if let Some(error) = errors.kind %}
+  <p class="field-error" id="kind-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+  {% endif %}
+  <div class="choices choices-inline">
+    <label class="choice">
+      <input type="radio" name="kind" id="kind-receipt" value="receipt"
+        {%- if form.kind.as_deref() == Some("receipt") %} checked{% endif %}>
+      Einnahme
+    </label>
+    <label class="choice">
+      <input type="radio" name="kind" id="kind-expense" value="expense"
+        {%- if form.kind.as_deref() == Some("expense") %} checked{% endif %}>
+      Ausgabe
+    </label>
+  </div>
+</fieldset>
+<div class="field field-short">
+  <label for="date">Zahlungsdatum <span class="field-required">(Pflichtangabe)</span></label>
+  <p class="field-help" id="date-help">Der Tag, an dem das Geld eingegangen ist oder bezahlt wurde, im Jahr {{ year }}. Zum Beispiel 15.03.{{ year }}.</p>
+  {% if let Some(error) = errors.date %}
+  <p class="field-error" id="date-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+  {% endif %}
+  <input type="text" id="date" name="date" value="{{ form.date }}" required autocomplete="off"
+    aria-describedby="date-help{% if errors.date.is_some() %} date-error{% endif %}"
+    {%- if errors.date.is_some() %} aria-invalid="true"{% endif %}>
+</div>
+<div class="field field-short">
+  <label for="amount">Betrag in Euro <span class="field-required">(Pflichtangabe)</span></label>
+  <p class="field-help" id="amount-help">Zum Beispiel 1.234,50.</p>
+  {% if let Some(error) = errors.amount %}
+  <p class="field-error" id="amount-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+  {% endif %}
+  <div class="money-input">
+    <input type="text" id="amount" name="amount" value="{{ form.amount }}" required autocomplete="off"
+      inputmode="decimal"
+      aria-describedby="amount-help{% if errors.amount.is_some() %} amount-error{% endif %}"
+      {%- if errors.amount.is_some() %} aria-invalid="true"{% endif %}>
+    <span aria-hidden="true">€</span>
+  </div>
+</div>
+<div class="field">
+  <label for="description">Beschreibung <span class="field-required">(Pflichtangabe)</span></label>
+  <p class="field-help" id="description-help">Wofür, zum Beispiel Rechnungsnummer und Kunde. Höchstens 200 Zeichen.</p>
+  {% if let Some(error) = errors.description %}
+  <p class="field-error" id="description-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+  {% endif %}
+  <input type="text" id="description" name="description" value="{{ form.description }}" required autocomplete="off"
+    aria-describedby="description-help{% if errors.description.is_some() %} description-error{% endif %}"
+    {%- if errors.description.is_some() %} aria-invalid="true"{% endif %}>
+</div>

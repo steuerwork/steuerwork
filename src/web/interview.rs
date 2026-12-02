@@ -13,11 +13,13 @@ use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
 use super::interview_text::{QuestionText, question_for_slug, text};
-use super::{AppState, Nav, Shell, Theme, database_error, not_found, render, render_with_status};
+use super::{
+    AppState, Nav, Shell, Theme, database_error, load_case, not_found, render, render_with_status,
+};
 use crate::domain::eligibility::{self, Issue, Question, Status};
 use crate::domain::fact::Fact;
 use crate::domain::period::TaxYear;
-use crate::persistence::cases::{self, Case, CaseId};
+use crate::persistence::cases::{Case, CaseId};
 use crate::persistence::eligibility::{self as answers, Answer, Answers, Saved};
 
 /// The choices offered for every question, as `(form value, label)`.
@@ -105,16 +107,9 @@ fn fill(text: &str, year: TaxYear) -> String {
 
 /// Loads a case of the tenant with its answers. Anything that doesn't
 /// name such a case, including a case of another tenant, is "not found".
-async fn load(state: &AppState, case: &str) -> Result<(Case, Answers), Response> {
-    let Some(id) = CaseId::parse(case) else {
-        return Err(not_found().await);
-    };
-    let case = match cases::get(&state.pool, state.tenant, id).await {
-        Ok(Some(case)) => case,
-        Ok(None) => return Err(not_found().await),
-        Err(err) => return Err(database_error(&err)),
-    };
-    match answers::answers(&state.pool, state.tenant, id).await {
+pub(super) async fn load(state: &AppState, case: &str) -> Result<(Case, Answers), Response> {
+    let case = load_case(state, case).await?;
+    match answers::answers(&state.pool, state.tenant, case.id).await {
         Ok(answers) => Ok((case, answers)),
         Err(err) => Err(database_error(&err)),
     }
@@ -140,6 +135,7 @@ struct SummaryPage {
     total: usize,
     /// Where to go on with the interview, if anything is open.
     continue_url: Option<String>,
+    entries_url: String,
 }
 
 pub(super) async fn summary(
@@ -192,6 +188,7 @@ pub(super) async fn summary(
             .collect::<Vec<_>>()
             .join(", "),
         continue_url,
+        entries_url: format!("/cases/{}/entries", case.id),
     })
 }
 

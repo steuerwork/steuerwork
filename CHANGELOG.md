@@ -15,6 +15,10 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Each tax case has a Steuerinterview: 15 yes/no questions check whether the case fits what this preview supports, an EÜR 2026 for one freelance activity under the Kleinunternehmer rules.
 - An answer outside that scope, and every „Weiß nicht“, blocks the case and explains why. Each question says why it is asked; every answer can be changed later.
 - If an answer was changed in another tab in the meantime, saving shows the stored answer instead of overwriting it.
+- Each tax case has a page for its Einnahmen und Ausgaben: every payment is entered with its kind, payment date, amount and description, and the page adds up receipts and expenses.
+- Amounts are entered the German way, such as 1.234,50. An amount that could be read two ways, such as 12.50, is refused with an example instead of being guessed.
+- Only payments made in the case's tax year can be entered, and the payment date counts, not the invoice date.
+- Saving the same form twice, for example by a double click, records the payment only once.
 - On start, `serve` waits up to about two minutes for the database, but stops at once if the database address is malformed.
 - Light, dark and system colour themes. The switcher in the header works without JavaScript; a cookie remembers the choice.
 - The SteuerWork logo in the header and as the browser icon.

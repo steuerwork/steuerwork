@@ -2,6 +2,7 @@
 
 mod assets;
 mod cases;
+mod entries;
 pub mod german;
 mod interview;
 mod interview_text;
@@ -22,7 +23,7 @@ use sqlx::PgPool;
 use tokio::net::TcpListener;
 
 use crate::domain::period::TaxYear;
-use crate::persistence::cases::Case;
+use crate::persistence::cases::{Case, CaseId};
 use crate::persistence::{self, SingleTenantError, TenantId};
 use theme::Theme;
 
@@ -125,6 +126,11 @@ pub fn router(origins: Origins, state: AppState) -> Router {
             "/cases/{case}/interview/{question}",
             get(interview::question).post(interview::answer),
         )
+        .route(
+            "/cases/{case}/entries",
+            get(entries::list).post(entries::create),
+        )
+        .route("/cases/{case}/entries/new", get(entries::new))
         .route("/theme", post(theme::choose))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -155,6 +161,7 @@ struct CaseContext {
     label: String,
     tax_year: Option<TaxYear>,
     interview_url: String,
+    entries_url: String,
 }
 
 impl Shell {
@@ -174,6 +181,7 @@ impl Shell {
             label: case.label.as_str().to_owned(),
             tax_year: case.tax_year,
             interview_url: format!("/cases/{}/interview", case.id),
+            entries_url: format!("/cases/{}/entries", case.id),
         });
         self
     }
@@ -184,6 +192,7 @@ impl Shell {
 enum Nav {
     Overview,
     Interview,
+    Entries,
 }
 
 /// The process is up and answers requests.
@@ -203,6 +212,19 @@ async fn readyz(State(state): State<AppState>) -> Response {
             )
                 .into_response()
         }
+    }
+}
+
+/// Loads a case of the tenant. Anything that doesn't name such a case,
+/// including a case of another tenant, is "not found".
+async fn load_case(state: &AppState, case: &str) -> Result<Case, Response> {
+    let Some(id) = CaseId::parse(case) else {
+        return Err(not_found().await);
+    };
+    match persistence::cases::get(&state.pool, state.tenant, id).await {
+        Ok(Some(case)) => Ok(case),
+        Ok(None) => Err(not_found().await),
+        Err(err) => Err(database_error(&err)),
     }
 }
 

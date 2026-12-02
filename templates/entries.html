@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Einnahmen und Ausgaben{% endblock %}
+
+{% block content %}
+<h1>Einnahmen und Ausgaben</h1>
+<p class="lead">
+  Jede Zahlung einzeln erfassen: Einnahmen, die eingegangen sind, und Ausgaben,
+  die bezahlt wurden. Es zählt der Tag der Zahlung, nicht das Rechnungsdatum.
+</p>
+
+{% match status %}
+{% when Status::Supported %}
+{% when Status::Open %}
+{% let tone = "warning" %}
+<section class="status-panel status-warning" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Steuerinterview noch offen</h2>
+  <p>
+    Erfassen geht schon jetzt. Ob sich daraus eine
+    <abbr title="Einnahmenüberschussrechnung">EÜR</abbr> ergibt, klärt das
+    <a href="{{ interview_url }}">Steuerinterview</a>.
+  </p>
+</section>
+{% when Status::Unsupported %}
+{% let tone = "danger" %}
+<section class="status-panel status-danger" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Nicht unterstützt</h2>
+  <p>
+    Laut <a href="{{ interview_url }}">Steuerinterview</a> liegt dieser Steuerfall
+    außerhalb dessen, was diese Version unterstützt. Die Einträge bleiben
+    gespeichert, eine Berechnung ist aber nicht möglich.
+  </p>
+</section>
+{% endmatch %}
+
+{% if year.is_some() %}
+<p class="actions">
+  <a class="button" href="{{ new_url }}">Eintrag hinzufügen</a>
+</p>
+{% else %}
+<p>
+  Für diesen Steuerfall ist kein Steuerjahr gespeichert, deshalb lassen sich keine
+  Zahlungen zuordnen. Ein neuer Steuerfall mit Steuerjahr lässt sich in der
+  <a href="/">Übersicht</a> anlegen.
+</p>
+{% endif %}
+
+<section class="card" aria-labelledby="totals-title">
+  <h2 id="totals-title">Summen</h2>
+  <dl class="totals">
+    <div>
+      <dt>Einnahmen</dt>
+      <dd><span class="amount">{{ receipts }}</span> aus {{ receipt_count }} {% if receipt_count == 1 %}Eintrag{% else %}Einträgen{% endif %}</dd>
+    </div>
+    <div>
+      <dt>Ausgaben</dt>
+      <dd><span class="amount">{{ expenses }}</span> aus {{ expense_count }} {% if expense_count == 1 %}Eintrag{% else %}Einträgen{% endif %}</dd>
+    </div>
+  </dl>
+  <p class="totals-note">
+    Summen der erfassten Zahlungen, noch keine Gewinnermittlung.
+  </p>
+</section>
+
+<section class="card" aria-labelledby="entries-title">
+  <h2 id="entries-title">Erfasste Zahlungen</h2>
+  {% if rows.is_empty() %}
+  <p>Noch keine Einnahmen oder Ausgaben erfasst.</p>
+  {% else %}
+  <div class="table-scroll" role="region" aria-labelledby="entries-title" tabindex="0">
+    <table class="entries">
+      <thead>
+        <tr>
+          <th scope="col">Zahlungsdatum</th>
+          <th scope="col">Art</th>
+          <th scope="col">Beschreibung</th>
+          <th scope="col" class="numeric">Betrag</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>{{ row.date }}</td>
+          <td>{{ row.kind }}</td>
+          <td>{{ row.description }}</td>
+          <td class="numeric amount">{{ row.amount }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
