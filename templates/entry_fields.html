@@ -2,7 +2,7 @@
     values), `errors` and `year`. -#}
 <div class="field field-short">
   <label for="reference">Beleg-Nr. <span class="field-required">(optional)</span></label>
-  <p class="field-help" id="reference-help">Die Nummer des Belegs, zum Beispiel der Rechnung. Höchstens {{ Reference::MAX_CHARS }} Zeichen.</p>
+  <p class="field-help" id="reference-help">Die Nummer des Belegs, zum Beispiel der Rechnung. Höchstens {{ Reference::MAX_CHARS }} Zeichen. Mit ihr ist die Beschreibung freiwillig.</p>
   {% if let Some(error) = errors.reference %}
   <p class="field-error" id="reference-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
   {% endif %}
@@ -54,12 +54,12 @@
   </div>
 </div>
 <div class="field">
-  <label for="description">Beschreibung <span class="field-required">(Pflichtangabe)</span></label>
+  <label for="description">Beschreibung <span class="field-required">(Pflichtangabe ohne Beleg-Nr.)</span></label>
   <p class="field-help" id="description-help">Wofür, zum Beispiel Rechnungsnummer und Kunde. Höchstens {{ Description::MAX_CHARS }} Zeichen.</p>
   {% if let Some(error) = errors.description %}
   <p class="field-error" id="description-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
   {% endif %}
-  <input type="text" id="description" name="description" value="{{ form.description }}" required autocomplete="off"
+  <input type="text" id="description" name="description" value="{{ form.description }}" autocomplete="off"
     aria-describedby="description-help{% if errors.description.is_some() %} description-error{% endif %}"
     {%- if errors.description.is_some() %} aria-invalid="true"{% endif %}>
 </div>

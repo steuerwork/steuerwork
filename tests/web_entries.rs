@@ -175,7 +175,7 @@ async fn the_table_starts_with_empty_rows_and_explains_its_columns(pool: PgPool)
     assert!(body.contains("im Jahr 2026"));
     assert!(body.contains("„15.3.“ wird zu 15.03.2026 ergänzt"));
     assert!(body.contains(&format!(
-        "Höchstens\n          {} Zeichen.",
+        "höchstens\n          {} Zeichen. Nötig, wenn keine Beleg-Nr. angegeben ist.",
         Description::MAX_CHARS
     )));
     // Each visit hands out fresh ids.
@@ -846,4 +846,35 @@ async fn a_too_long_reference_is_explained(pool: PgPool) {
             .body
             .contains(r#"aria-describedby="reference-help reference-error" aria-invalid="true""#)
     );
+}
+
+#[sqlx::test]
+async fn a_beleg_nr_may_stand_in_for_the_description(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    let ids = row_ids(&get(&pool, &list).await.body);
+    let table = [
+        row(&ids[0], "RE-2026-014", "15.03.2026", "1.200", ""),
+        row(&ids[1], "", "16.03.2026", "-20", " "),
+    ]
+    .join("&");
+    let reply = post(&pool, &list, &table).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains(
+        r##"<a href="#description-2">Zeile 2, Beschreibung: Beschreibung oder Beleg-Nr. eingeben, damit sich die Zahlung zuordnen lässt.</a>"##
+    ));
+    assert!(!reply.body.contains(r#"id="description-1-error""#));
+
+    let table = [
+        row(&ids[0], "RE-2026-014", "15.03.2026", "1.200", ""),
+        row(&ids[1], "RE-2026-015", "16.03.2026", "-20", " "),
+    ]
+    .join("&");
+    let reply = post(&pool, &list, &table).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    let body = get(&pool, &list).await.body;
+    assert!(body.contains(">Beleg RE-2026-014</a>"));
+    let entry = format!("{list}/{}", ids[0]);
+    let page = get(&pool, &entry).await.body;
+    assert!(page.contains("<h1>Einnahme: Beleg RE-2026-014</h1>"));
+    assert!(page.contains("<dt>Beschreibung</dt><dd>keine</dd>"));
 }

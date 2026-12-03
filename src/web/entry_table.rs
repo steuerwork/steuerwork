@@ -404,7 +404,11 @@ mod tests {
             .into_iter()
             .map(|error| error.target)
             .collect();
-        assert_eq!(targets, ["date-1", "amount-1", "description-1"]);
+        assert_eq!(
+            targets,
+            ["date-1", "amount-1"],
+            "the reference names the payment"
+        );
     }
 
     #[test]

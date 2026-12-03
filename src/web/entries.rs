@@ -266,15 +266,22 @@ impl EntryFields {
         let amount = german::parse_typed_amount(&self.amount)
             .map_err(amount_message)
             .and_then(|amount| PaymentAmount::new(amount).map_err(payment_amount_message));
-        let description = Description::parse(&self.description).map_err(description_message);
         let reference = Reference::parse_optional(&self.reference).map_err(reference_message);
+        // A named document says what the payment was for, so then the
+        // description may be left out; a reference with an error doesn't
+        // need a second message here.
+        let description = match Description::parse(&self.description) {
+            Ok(description) => Ok(Some(description)),
+            Err(DescriptionError::Empty) if !self.reference.trim().is_empty() => Ok(None),
+            Err(err) => Err(description_message(err)),
+        };
         match (reference, kind, paid_on, amount, description) {
             (Ok(reference), Ok(kind), Ok(paid_on), Ok(amount), Ok(description)) => Ok(Entry {
                 reference,
                 kind,
                 paid_on,
                 amount,
-                description: Some(description),
+                description,
             }),
             (reference, kind, paid_on, amount, description) => Err(FieldErrors {
                 reference: reference.err(),
@@ -327,7 +334,7 @@ fn reference_message(err: ReferenceError) -> &'static str {
 fn description_message(err: DescriptionError) -> &'static str {
     match err {
         DescriptionError::Empty => {
-            "Beschreibung eingeben, zum Beispiel „Rechnung 2026-014, Website Muster“."
+            "Beschreibung oder Beleg-Nr. eingeben, damit sich die Zahlung zuordnen lässt."
         }
         DescriptionError::TooLong => "Beschreibung auf höchstens 300 Zeichen kürzen.",
     }
@@ -448,6 +455,32 @@ mod tests {
         assert!(errors.date.is_some());
         assert!(errors.amount.is_some());
         assert!(errors.description.is_some());
+    }
+
+    #[test]
+    fn a_reference_stands_in_for_the_description() {
+        let mut with_reference = fields(Some("expense"), "01.02.2026", "5", " ");
+        with_reference.reference = "RE-7".to_owned();
+        let entry = with_reference.parse(year()).ok().unwrap();
+        assert_eq!(entry.description, None);
+        assert!(entry.is_traceable());
+
+        let Err(errors) = fields(Some("expense"), "01.02.2026", "5", "").parse(year()) else {
+            panic!("accepted a payment with neither");
+        };
+        assert_eq!(
+            errors.description,
+            Some("Beschreibung oder Beleg-Nr. eingeben, damit sich die Zahlung zuordnen lässt.")
+        );
+
+        // A wrong reference gets its own message, not a second one.
+        let mut wrong = fields(Some("expense"), "01.02.2026", "5", "");
+        wrong.reference = "x".repeat(51);
+        let Err(errors) = wrong.parse(year()) else {
+            panic!("accepted a too long reference");
+        };
+        assert!(errors.reference.is_some());
+        assert_eq!(errors.description, None);
     }
 
     #[test]

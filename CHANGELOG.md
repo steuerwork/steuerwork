@@ -24,6 +24,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - A payment date without its year, such as 15.3., is completed to the tax year and shown for checking before anything is stored.
 - Amounts in forms are shown with thousands separators, such as 1.200,00.
 - A payment may name its Belegnummer, such as an invoice number. The list, the entry page with its history and the correction form show it.
+- A payment needs a description or a Belegnummer, not both: the document says what was paid. A payment without a description is listed by its Belegnummer.
 - Typed amounts may also be written as 15.50, 1 200,50 or 15,- (whole euros). Imported tables keep their stricter reading with the chosen number format.
 - Amounts are entered the German way, such as 1.234,50. An amount that could be read two ways, such as 12.50, is refused with an example instead of being guessed.
 - Only payments made in the case's tax year can be entered, and the payment date counts, not the invoice date.

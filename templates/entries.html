@@ -150,8 +150,9 @@
       <dl>
         <dt>Beleg-Nr.</dt>
         <dd id="help-reference">
-          Freiwillig: die Nummer des Belegs, zum Beispiel der Rechnung, höchstens
-          {{ Reference::MAX_CHARS }} Zeichen. Mehrere Zahlungen dürfen denselben Beleg nennen.
+          Die Nummer des Belegs, zum Beispiel der Rechnung, höchstens
+          {{ Reference::MAX_CHARS }} Zeichen. Mit ihr ist die Beschreibung freiwillig, denn der
+          Beleg sagt, wofür gezahlt wurde. Mehrere Zahlungen dürfen denselben Beleg nennen.
         </dd>
         <dt>Zahlungsdatum</dt>
         <dd id="help-date">
@@ -167,8 +168,8 @@
         </dd>
         <dt>Beschreibung</dt>
         <dd id="help-description">
-          Wofür, zum Beispiel Leistung und Kunde. Höchstens
-          {{ Description::MAX_CHARS }} Zeichen.
+          Wofür, zum Beispiel Leistung und Kunde, höchstens
+          {{ Description::MAX_CHARS }} Zeichen. Nötig, wenn keine Beleg-Nr. angegeben ist.
         </dd>
       </dl>
     </aside>
