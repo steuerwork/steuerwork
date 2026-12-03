@@ -29,6 +29,17 @@ pub(super) fn list_url(case: CaseId) -> String {
     format!("/cases/{case}/entries")
 }
 
+/// What an entry is called in lists and headings: its description, or
+/// the document it names.
+pub(super) fn entry_title(entry: &Entry) -> String {
+    match (&entry.description, &entry.reference) {
+        (Some(description), _) => description.as_str().to_owned(),
+        (None, Some(reference)) => format!("Beleg {}", reference.as_str()),
+        // The database refuses such an entry.
+        (None, None) => "Ohne Beschreibung".to_owned(),
+    }
+}
+
 pub(super) fn kind_label(kind: EntryKind) -> &'static str {
     match kind {
         EntryKind::Receipt => "Einnahme",
@@ -136,7 +147,7 @@ async fn list_page(
                     .map_or_else(String::new, |reference| reference.as_str().to_owned()),
                 date: german::format_date(entry.paid_on),
                 kind: kind_label(entry.kind),
-                description: entry.description.as_str().to_owned(),
+                description: entry_title(entry),
                 amount: german::format_amount(entry.amount.get()),
                 state: if cancelled {
                     Some("Storniert")
@@ -230,7 +241,10 @@ impl EntryFields {
             ),
             date: german::format_date(entry.paid_on),
             amount: german::amount_for_input(entry.amount.get()),
-            description: entry.description.as_str().to_owned(),
+            description: entry
+                .description
+                .as_ref()
+                .map_or_else(String::new, |description| description.as_str().to_owned()),
         }
     }
 
@@ -260,7 +274,7 @@ impl EntryFields {
                 kind,
                 paid_on,
                 amount,
-                description,
+                description: Some(description),
             }),
             (reference, kind, paid_on, amount, description) => Err(FieldErrors {
                 reference: reference.err(),
@@ -422,7 +436,7 @@ mod tests {
         assert_eq!(entry.kind, EntryKind::Expense);
         assert_eq!(entry.paid_on, jiff::civil::Date::constant(2026, 2, 1));
         assert_eq!(entry.amount.get(), Eur::from_cents(123_450));
-        assert_eq!(entry.description.as_str(), "Laptop-Tasche");
+        assert_eq!(entry.description.unwrap().as_str(), "Laptop-Tasche");
     }
 
     #[test]

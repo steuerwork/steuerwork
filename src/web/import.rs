@@ -29,7 +29,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use sha2::{Digest, Sha256};
 
-use super::entries::{kind_label, list_url};
+use super::entries::{entry_title, kind_label, list_url};
 use super::{
     AppState, Nav, Shell, Theme, database_error, internal_error, not_found, render,
     render_with_status,
@@ -877,7 +877,11 @@ fn plan(readable: &[Imported], current: &[Current], include: &HashSet<usize>) ->
             entry.paid_on.to_string(),
             kind_label(entry.kind).to_owned(),
             entry.amount.get().cents().to_string(),
-            entry.description.as_str().to_owned(),
+            entry
+                .description
+                .as_ref()
+                .map_or("", |description| description.as_str())
+                .to_owned(),
             state_text,
             included.to_string(),
         ];
@@ -964,7 +968,7 @@ fn preview(
                     line: reading.line,
                     date: german::format_date(entry.paid_on),
                     kind: kind_label(entry.kind),
-                    description: entry.description.as_str().to_owned(),
+                    description: entry_title(&entry),
                     amount: german::format_amount(entry.amount.get()),
                     reasons,
                     duplicate: None,
@@ -1010,9 +1014,9 @@ fn preview(
     let entry_note = |before, id: EntryId, after| DuplicateNote {
         before,
         url: format!("{}/{id}", list_url(case)),
-        link: stored.get(&id).map_or_else(String::new, |entry| {
-            format!("„{}“", entry.description.as_str())
-        }),
+        link: stored
+            .get(&id)
+            .map_or_else(String::new, |entry| format!("„{}“", entry_title(entry))),
         after,
     };
     for shown in preview_rows.iter_mut().filter(|row| row.reasons.is_empty()) {
@@ -1985,7 +1989,7 @@ mod tests {
             kind: EntryKind::Expense,
             paid_on: jiff::civil::date(2026, 3, 1),
             amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
-            description: Description::parse(description).unwrap(),
+            description: Some(Description::parse(description).unwrap()),
         };
         let rows = vec![
             Imported {

@@ -135,6 +135,10 @@ impl PaymentAmount {
 }
 
 /// One payment as recorded.
+///
+/// It names what it was for with a description, the document behind it,
+/// or both, so it can be traced (see [`Entry::is_traceable`]). The
+/// database refuses an entry with neither.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     /// The document behind the payment, if one is named.
@@ -143,10 +147,18 @@ pub struct Entry {
     /// The day the money was received or paid.
     pub paid_on: Date,
     pub amount: PaymentAmount,
-    pub description: Description,
+    /// What the payment was for, if described.
+    pub description: Option<Description>,
 }
 
 impl Entry {
+    /// Whether the entry says what it was for, by a description or by the
+    /// document it names, which tells it. The calculation needs neither,
+    /// but a payment that can't be traced can't be explained when asked.
+    pub fn is_traceable(&self) -> bool {
+        self.description.is_some() || self.reference.is_some()
+    }
+
     /// Whether the payment was made in the calendar year `year`.
     ///
     /// Payments of the supported scope count in the year they were paid
@@ -215,7 +227,7 @@ mod tests {
             kind,
             paid_on,
             amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
-            description: Description::parse("Beispiel").unwrap(),
+            description: Some(Description::parse("Beispiel").unwrap()),
         }
     }
 

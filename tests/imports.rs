@@ -19,7 +19,7 @@ fn entry(kind: EntryKind, day: i8, cents: i64, description: &str) -> Entry {
         kind,
         paid_on: Date::new(2026, 3, day).unwrap(),
         amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
-        description: Description::parse(description).unwrap(),
+        description: Some(Description::parse(description).unwrap()),
     }
 }
 

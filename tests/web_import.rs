@@ -711,7 +711,7 @@ async fn likely_duplicates_and_repeated_rows_are_named(pool: PgPool) {
             steuerwork::domain::money::Eur::from_cents(4_990),
         )
         .unwrap(),
-        description: steuerwork::domain::entry::Description::parse("Lizenz").unwrap(),
+        description: Some(steuerwork::domain::entry::Description::parse("Lizenz").unwrap()),
     };
     entries::create(&pool, tenant, case, id, &typed)
         .await
@@ -775,7 +775,9 @@ async fn a_changed_preview_is_shown_again_instead_of_stored(pool: PgPool) {
             steuerwork::domain::money::Eur::from_cents(80_000),
         )
         .unwrap(),
-        description: steuerwork::domain::entry::Description::parse("Honorar Projekt B").unwrap(),
+        description: Some(
+            steuerwork::domain::entry::Description::parse("Honorar Projekt B").unwrap(),
+        ),
     };
     let id = entries::new_id(&pool).await.unwrap();
     entries::create(&pool, tenant, case, id, &typed)

@@ -4,5 +4,5 @@
   <div><dt>Art</dt><dd>{{ shown.kind }}</dd></div>
   <div><dt>Zahlungsdatum</dt><dd>{{ shown.date }}</dd></div>
   <div><dt>Betrag</dt><dd class="amount">{{ shown.amount }}</dd></div>
-  <div><dt>Beschreibung</dt><dd>{{ shown.description }}</dd></div>
+  <div><dt>Beschreibung</dt><dd>{% if let Some(description) = shown.description %}{{ description }}{% else %}keine{% endif %}</dd></div>
 </dl>

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::TenantId;
 use super::cases::CaseId;
 use super::entries::{self, Current, Row, decode, kind_code};
-use crate::domain::entry::{Entry, Reference};
+use crate::domain::entry::{Description, Entry, Reference};
 use crate::import::file::{FileName, SourceFile};
 
 /// Identifies an import batch within its tenant.
@@ -184,7 +184,7 @@ pub async fn store(
         kinds.push(kind_code(row.entry.kind));
         days.push(row.entry.paid_on.to_string());
         cents.push(row.entry.amount.get().cents());
-        descriptions.push(row.entry.description.as_str());
+        descriptions.push(row.entry.description.as_ref().map(Description::as_str));
         references.push(row.entry.reference.as_ref().map(Reference::as_str));
     }
     // One statement for all rows: each gets an entry with a fresh id and
@@ -300,7 +300,7 @@ type LineRow = (
     String,
     String,
     i64,
-    String,
+    Option<String>,
     bool,
     Option<String>,
 );

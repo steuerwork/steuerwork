@@ -724,7 +724,7 @@ fn read_row(row: &Row, mapping: &Mapping, signed: &HashSet<Column>) -> Result<En
                 kind,
                 paid_on,
                 amount,
-                description,
+                description: Some(description),
             })
         }
         _ => Err(problems),
@@ -833,7 +833,7 @@ mod tests {
                     entry.kind,
                     entry.paid_on,
                     entry.amount.get().cents(),
-                    entry.description.as_str(),
+                    entry.description.as_ref().unwrap().as_str(),
                 )
             })
             .collect()
@@ -1467,7 +1467,7 @@ mod tests {
                 reading
                     .result
                     .as_ref()
-                    .map(|entry| entry.description.as_str().to_owned())
+                    .map(|entry| entry.description.as_ref().unwrap().as_str().to_owned())
                     .map_err(Clone::clone)
             })
             .collect();

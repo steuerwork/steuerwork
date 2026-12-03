@@ -258,7 +258,7 @@ mod tests {
             kind,
             paid_on,
             amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
-            description: Description::parse("Beispiel").unwrap(),
+            description: Some(Description::parse("Beispiel").unwrap()),
         }
     }
 

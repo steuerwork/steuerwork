@@ -455,7 +455,7 @@ async fn unknown_and_foreign_cases_are_not_found(pool: PgPool) {
         kind: EntryKind::Receipt,
         paid_on: jiff::civil::Date::constant(2026, 3, 15),
         amount: PaymentAmount::new(Eur::from_cents(100)).unwrap(),
-        description: Description::parse("Fremde Zahlung").unwrap(),
+        description: Some(Description::parse("Fremde Zahlung").unwrap()),
     };
     entries::create(&pool, other, foreign, id, &entry)
         .await

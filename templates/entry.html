@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 
-{% block title %}{{ current.kind }}: {{ current.description }} – Einnahmen und Ausgaben{% endblock %}
+{% block title %}{{ current.kind }}: {{ current.title }} – Einnahmen und Ausgaben{% endblock %}
 
 {% block content %}
-<h1>{{ current.kind }}: {{ current.description }}</h1>
+<h1>{{ current.kind }}: {{ current.title }}</h1>
 
 {% if cancelled %}
 {% let tone = "neutral" %}
@@ -55,7 +55,7 @@
           <td>{{ row.shown.kind }}</td>
           <td>{{ row.shown.date }}</td>
           <td class="numeric amount">{{ row.shown.amount }}</td>
-          <td>{{ row.shown.description }}</td>
+          <td>{% if let Some(description) = row.shown.description %}{{ description }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

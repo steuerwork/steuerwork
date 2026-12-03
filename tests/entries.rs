@@ -17,7 +17,7 @@ fn entry(kind: EntryKind, paid_on: Date, cents: i64, description: &str) -> Entry
         kind,
         paid_on,
         amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
-        description: Description::parse(description).unwrap(),
+        description: Some(Description::parse(description).unwrap()),
     }
 }
 
@@ -286,7 +286,7 @@ async fn stores_a_description_of_the_longest_allowed_length(pool: PgPool) {
     let case = new_case(&pool, tenant).await;
     let id = entries::new_id(&pool).await.unwrap();
     let mut longest = receipt();
-    longest.description = Description::parse(&"ä".repeat(Description::MAX_CHARS)).unwrap();
+    longest.description = Some(Description::parse(&"ä".repeat(Description::MAX_CHARS)).unwrap());
     entries::create(&pool, tenant, case, id, &longest)
         .await
         .unwrap();
@@ -480,4 +480,35 @@ async fn the_database_refuses_invalid_references(pool: PgPool) {
         .await;
         assert!(result.is_err(), "{reference:?}");
     }
+}
+
+#[sqlx::test]
+async fn a_reference_may_stand_in_for_the_description(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let ids = entries::new_ids(&pool, 1).await.unwrap();
+    let by_document = Entry {
+        reference: Reference::parse_optional("RE-2026-014").unwrap(),
+        description: None,
+        ..expense()
+    };
+    assert!(by_document.is_traceable());
+    let table = vec![(ids[0], by_document.clone())];
+    let stored = entries::create_all(&pool, tenant, case, &table)
+        .await
+        .unwrap();
+    assert_eq!(stored, CreatedAll::Yes(1));
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list[0].version.entry, by_document);
+
+    // Neither: the database refuses it, whatever the caller checked.
+    let untraceable = Entry {
+        reference: None,
+        description: None,
+        ..expense()
+    };
+    assert!(!untraceable.is_traceable());
+    let id = entries::new_id(&pool).await.unwrap();
+    let refused = entries::create(&pool, tenant, case, id, &untraceable).await;
+    assert!(refused.is_err());
 }

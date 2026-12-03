@@ -228,9 +228,9 @@ pub async fn create_all(
         .iter()
         .map(|(_, entry)| entry.amount.get().cents())
         .collect();
-    let descriptions: Vec<&str> = new
+    let descriptions: Vec<Option<&str>> = new
         .iter()
-        .map(|(_, entry)| entry.description.as_str())
+        .map(|(_, entry)| entry.description.as_ref().map(Description::as_str))
         .collect();
     let references: Vec<Option<&str>> = new
         .iter()
@@ -372,7 +372,7 @@ async fn insert_version(
     .bind(kind_code(entry.kind))
     .bind(entry.paid_on.to_string())
     .bind(entry.amount.get().cents())
-    .bind(entry.description.as_str())
+    .bind(entry.description.as_ref().map(Description::as_str))
     .bind(cancelled)
     .bind(entry.reference.as_ref().map(Reference::as_str))
     .execute(tx)
@@ -389,7 +389,16 @@ pub(super) fn kind_code(kind: EntryKind) -> &'static str {
 
 /// entry_id, version, kind, paid_on as ISO text, amount_cents,
 /// description, cancelled, reference.
-pub(super) type Row = (Uuid, i32, String, String, i64, String, bool, Option<String>);
+pub(super) type Row = (
+    Uuid,
+    i32,
+    String,
+    String,
+    i64,
+    Option<String>,
+    bool,
+    Option<String>,
+);
 
 pub(super) fn decode(
     (_, number, kind, paid_on, cents, description, cancelled, reference): Row,
@@ -404,7 +413,10 @@ pub(super) fn decode(
         .map_err(|err| invalid(format!("stored payment date is invalid: {err}")))?;
     let amount = PaymentAmount::new(Eur::from_cents(cents))
         .map_err(|err| invalid(format!("stored amount is invalid: {err:?}")))?;
-    let description = Description::parse(&description)
+    let description = description
+        .as_deref()
+        .map(Description::parse)
+        .transpose()
         .map_err(|err| invalid(format!("stored description is invalid: {err:?}")))?;
     let reference = Reference::parse_optional(reference.as_deref().unwrap_or_default())
         .map_err(|err| invalid(format!("stored reference is invalid: {err:?}")))?;

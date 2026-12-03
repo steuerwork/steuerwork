@@ -12,7 +12,7 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
-use super::entries::{EntryFields, FieldErrors, kind_label, list_url};
+use super::entries::{EntryFields, FieldErrors, entry_title, kind_label, list_url};
 use super::{
     AppState, Nav, Shell, Theme, database_error, load_case, not_found, render, render_with_status,
 };
@@ -55,7 +55,9 @@ struct Shown {
     kind: &'static str,
     date: String,
     amount: String,
-    description: String,
+    description: Option<String>,
+    /// The description, or the document if there is none.
+    title: String,
 }
 
 impl Shown {
@@ -68,7 +70,11 @@ impl Shown {
             kind: kind_label(entry.kind),
             date: german::format_date(entry.paid_on),
             amount: german::format_amount(entry.amount.get()),
-            description: entry.description.as_str().to_owned(),
+            description: entry
+                .description
+                .as_ref()
+                .map(|description| description.as_str().to_owned()),
+            title: entry_title(entry),
         }
     }
 }

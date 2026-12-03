@@ -102,7 +102,7 @@ struct Exact {
     paid_on: Date,
     amount: Eur,
     kind: EntryKind,
-    description: String,
+    description: Option<String>,
 }
 
 impl Exact {
@@ -111,7 +111,10 @@ impl Exact {
             paid_on: entry.paid_on,
             amount: entry.amount.get(),
             kind: entry.kind,
-            description: normalise_description(entry.description.as_str()),
+            description: entry
+                .description
+                .as_ref()
+                .map(|description| normalise_description(description.as_str())),
         }
     }
 }
@@ -127,7 +130,7 @@ mod tests {
             kind,
             paid_on: Date::new(2026, 3, day).unwrap(),
             amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
-            description: Description::parse(description).unwrap(),
+            description: Some(Description::parse(description).unwrap()),
         }
     }
 
