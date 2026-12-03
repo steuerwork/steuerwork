@@ -134,6 +134,27 @@ test.describe("the table without JavaScript", () => {
     await expect(cell(page, "Beschreibung", 3)).toHaveValue("");
   });
 
+  test("saved payments are corrected and cancelled in the table", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
+    await addEntry(page, "Ausgabe", "01.02.2026", "49,90", "Software");
+    // Row 1 is Software (earlier date), row 2 Honorar.
+    await cell(page, "Betrag in Euro", 2).fill("1.100");
+    await page.getByRole("checkbox", { name: "Stornieren, Zeile 1" }).check();
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: "1 Korrektur und 1 Stornierung gespeichert" })).toBeVisible();
+    await expect(total(page, "Einnahmen")).toHaveText("1.100,00 € aus 1 Eintrag");
+    await expect(total(page, "Ausgaben")).toHaveText("0,00 € aus 0 Einträgen");
+    await expect(page.locator(".row-cancelled")).toContainText("storniert");
+    await expect(page.getByRole("checkbox", { name: "Stornieren, Zeile 1" })).toHaveCount(0);
+
+    // Changing a row and ticking its Storno box at once is refused.
+    await cell(page, "Betrag in Euro", 2).fill("1.200");
+    await page.getByRole("checkbox", { name: "Stornieren, Zeile 2" }).check();
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.locator(".error-summary")).toContainText("Zeile 2: Entweder die Angaben ändern oder die Zahlung stornieren");
+  });
+
   test("more rows keep what was typed", async ({ page }) => {
     await openNewCase(page);
     await fillEntry(page, "Ausgabe", "02.01.2026", "5", "Porto", 5);
