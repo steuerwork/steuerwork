@@ -268,7 +268,7 @@ fn breakdown(calculation: &Calculation) -> Breakdown {
                     "Alle Zahlungen des Jahres sind erfasst, keine doppelt."
                 }
                 Assumption::OnlyBusinessPayments => {
-                    "Jeder Eintrag ist eine Zahlung für die freiberufliche Tätigkeit: keine private Zahlung und kein Geld, das im Namen eines anderen eingenommen und weitergegeben wurde (durchlaufender Posten)."
+                    "Jeder Eintrag ist eine Zahlung für die freiberufliche Tätigkeit, keine private."
                 }
             })
             .collect(),

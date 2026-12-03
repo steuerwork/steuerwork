@@ -31,7 +31,7 @@ Die einfache Rechnung reicht nicht, wenn zum Beispiel:
 - Geld im Namen und für Rechnung eines anderen eingenommen und weitergegeben wurde (durchlaufende Posten): Es gehört weder zu den Einnahmen noch zu den Ausgaben.
 - etwas teils privat und teils für die Tätigkeit genutzt wird.
 
-In diesen Fällen blockiert SteuerWork die Berechnung, statt eine Zahl zu zeigen. Durchlaufende Posten fragt das Steuerinterview noch nicht ab; solche Zahlungen gehören nicht in die Liste der Einnahmen und Ausgaben.
+In diesen Fällen blockiert SteuerWork die Berechnung, statt eine Zahl zu zeigen.
 
 ## Beispiel
 

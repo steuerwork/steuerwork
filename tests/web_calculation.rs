@@ -141,7 +141,9 @@ async fn an_eligible_case_shows_profit_trace_sources_and_assumptions(pool: PgPoo
     ));
     assert!(body.contains("Fassung abgerufen am 03.12.2026"));
     assert!(body.contains("Alle Zahlungen des Jahres sind erfasst, keine doppelt."));
-    assert!(body.contains("durchlaufender Posten"));
+    assert!(body.contains(
+        "Jeder Eintrag ist eine Zahlung für die freiberufliche Tätigkeit, keine private."
+    ));
     assert!(!body.contains("Nicht ermittelt"));
 }
 

@@ -119,8 +119,8 @@ pub enum Assumption {
     /// Every payment of the year has been entered, and none twice.
     AllPaymentsEntered,
     /// Every entry is a business payment of the activity, not a private
-    /// one and not money passed on in someone else's name (durchlaufender
-    /// Posten).
+    /// one. Money passed on in someone else's name (durchlaufende Posten)
+    /// is kept out by the interview instead.
     OnlyBusinessPayments,
 }
 
