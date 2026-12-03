@@ -13,8 +13,8 @@
 //! Every row carries its entry id, handed out with the table for new rows,
 //! and saved rows the version the table showed. So sending the same table
 //! twice stores it once, and a payment changed elsewhere meanwhile is never
-//! overwritten. Empty new rows are left out. A date written without its
-//! year is completed to the tax year and shown before anything is stored.
+//! overwritten. Empty new rows are left out. A date typed short is
+//! completed to the tax year and stored completed, in one step.
 
 use std::collections::{HashMap, HashSet};
 
@@ -168,9 +168,6 @@ pub(super) struct CellError {
 #[derive(Clone, Debug, Default)]
 pub(super) struct EntryTable {
     pub(super) rows: Vec<TableRow>,
-    /// Dates were completed; nothing is stored until the table is saved
-    /// again.
-    pub(super) completed: bool,
     /// Saving found nothing to store.
     pub(super) nothing: bool,
     /// Some new row was stored before with other values; nothing was
@@ -460,7 +457,6 @@ pub(super) fn check(table: &mut EntryTable, year: TaxYear, current: &[Current]) 
         }
         if let Some(completed) = full_year.and_then(|y| german::complete_short_date(&row.date, y)) {
             row.date = completed;
-            table.completed = true;
         }
         let parsed = read_row(row, year);
         let Some(id) = EntryId::parse(&row.id) else {
@@ -544,7 +540,7 @@ pub(super) fn check(table: &mut EntryTable, year: TaxYear, current: &[Current]) 
         }
     }
     table.nothing = new.is_empty() && changes.is_empty() && !table.has_errors();
-    if table.has_errors() || table.completed {
+    if table.has_errors() {
         Checked::NotYet
     } else {
         Checked::Ready { new, changes }
@@ -806,12 +802,22 @@ mod tests {
     }
 
     #[test]
-    fn short_dates_are_completed_and_shown_before_storing() {
-        let (table, checked) = check_sent(&new(ID1, "", "15.1.", "100", "Honorar"), &[]);
+    fn short_dates_are_completed_and_stored_in_one_step() {
+        let (table, checked) = check_sent(&new(ID1, "", "1.1.26", "100", "Honorar"), &[]);
+        let Checked::Ready { new: ready, .. } = checked else {
+            panic!("refused a short date");
+        };
+        assert_eq!(ready[0].1.paid_on, jiff::civil::date(2026, 1, 1));
+        assert_eq!(table.rows[0].date, "01.01.2026");
+        let (table, checked) = check_sent(&new(ID1, "", "1.1.25", "100", "Honorar"), &[]);
         assert!(matches!(checked, Checked::NotYet));
-        assert!(table.completed);
-        assert!(!table.has_errors());
-        assert_eq!(table.rows[0].date, "15.01.2026");
+        assert!(
+            table.rows[0]
+                .date_error
+                .as_deref()
+                .unwrap()
+                .contains("im Jahr 2026")
+        );
     }
 
     #[test]

@@ -189,7 +189,7 @@ async fn the_table_starts_with_empty_rows_and_explains_its_columns(pool: PgPool)
     assert!(body.contains(r#"aria-describedby="help-date""#));
     assert!(body.contains(r#"<dd id="help-date">"#));
     assert!(body.contains("im Jahr 2026"));
-    assert!(body.contains("„15.3.“ wird zu 15.03.2026 ergänzt"));
+    assert!(body.contains("„15.3.“ und „15.3.26“ werden zu\n          15.03.2026 ergänzt"));
     assert!(body.contains(&format!(
         "höchstens\n          {} Zeichen. Nötig, wenn keine Beleg-Nr. angegeben ist.",
         Description::MAX_CHARS
@@ -259,31 +259,19 @@ async fn one_wrong_row_keeps_the_whole_table(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn short_dates_are_completed_and_shown_before_storing(pool: PgPool) {
+async fn short_dates_are_completed_and_stored_in_one_step(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
-    let id = new_form_id(&pool, &list).await;
-    let reply = post(&pool, &list, &row(&id, "", "15.3.", "100", "Honorar")).await;
-    assert_eq!(reply.status, StatusCode::OK);
-    assert!(
-        reply
-            .body
-            .contains("Daten ergänzt, noch nichts gespeichert")
-    );
-    assert!(reply.body.contains(r#"value="15.03.2026""#));
-    assert!(
-        get(&pool, &list)
-            .await
-            .body
-            .contains("Noch keine Zahlung gespeichert.")
-    );
-
-    let reply = post(
-        &pool,
-        &list,
-        &row(&id, "", "15.03.2026", "100,00", "Honorar"),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    let ids = new_row_ids(&get(&pool, &list).await.body);
+    let table = [
+        row(&ids[0], "", "15.3.", "100", "Honorar"),
+        row(&ids[1], "", "1.1.26", "-5", "Porto"),
+    ]
+    .join("&");
+    let reply = post(&pool, &list, &table).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    let body = get(&pool, &list).await.body;
+    assert!(body.contains(r#"value="15.03.2026""#));
+    assert!(body.contains(r#"value="01.01.2026""#));
 }
 
 #[sqlx::test]

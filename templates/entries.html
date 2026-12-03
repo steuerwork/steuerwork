@@ -22,15 +22,6 @@
   </ul>
   {% endif %}
 </div>
-{% else if table.completed %}
-{% let tone = "warning" %}
-<section class="status-panel status-warning" aria-labelledby="completed-title" tabindex="-1" autofocus>
-  <h2 id="completed-title">{% include "status_icon.html" %} Daten ergänzt, noch nichts gespeichert</h2>
-  <p>
-    Daten ohne Jahr sind um das Steuerjahr {{ year.unwrap() }} ergänzt. Die ergänzten
-    Zahlungsdaten in der <a href="#payments-title">Tabelle</a> prüfen und erneut speichern.
-  </p>
-</section>
 {% endif %}
 {% if let Some(saved) = table.saved %}
 {% let tone = "success" %}
@@ -126,8 +117,8 @@
         <dt>Zahlungsdatum</dt>
         <dd id="help-date">
           Der Tag, an dem das Geld floss, im Jahr {{ year }}, nicht das Rechnungsdatum.
-          Als 15.03.{{ year }} eingeben; „15.3.“ wird zu 15.03.{{ year }} ergänzt.
-          Zweistellige Jahre sind nicht eindeutig und werden nicht angenommen.
+          Als 15.03.{{ year }} eingeben; „15.3.“ und „15.3.{{ "{:02}"|format(year.get() % 100) }}“ werden zu
+          15.03.{{ year }} ergänzt.
         </dd>
         <dt>Betrag in Euro</dt>
         <dd id="help-amount">

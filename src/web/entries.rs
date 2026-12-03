@@ -243,7 +243,12 @@ impl EntryFields {
             Some("expense") => Ok(EntryKind::Expense),
             _ => Err("Einnahme oder Ausgabe auswählen."),
         };
-        let paid_on = match german::parse_date(&self.date) {
+        // Dates typed short are completed to the tax year first.
+        let date = i16::try_from(year.get())
+            .ok()
+            .and_then(|full| german::complete_short_date(&self.date, full))
+            .unwrap_or_else(|| self.date.clone());
+        let paid_on = match german::parse_date(&date) {
             Ok(date) if i32::from(date.year()) == i32::from(year.get()) => Ok(date),
             Ok(_) => Err(format!(
                 "Ein Zahlungsdatum im Jahr {year} eingeben. Zahlungen aus anderen Jahren gehören nicht in diesen Steuerfall."

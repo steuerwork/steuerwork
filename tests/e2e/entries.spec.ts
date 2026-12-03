@@ -122,12 +122,11 @@ test.describe("the table without JavaScript", () => {
     await expect(page.getByText("Noch keine Zahlung gespeichert.")).toBeVisible();
     await expect(cell(page, "Betrag in Euro", 1)).toHaveValue("1.200,00");
 
-    await cell(page, "Zahlungsdatum", 3).fill("1.2.");
-    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
-    await expect(page.getByRole("heading", { name: "Daten ergänzt, noch nichts gespeichert" })).toBeVisible();
-    await expect(cell(page, "Zahlungsdatum", 3)).toHaveValue("01.02.2026");
+    // A short date is completed and stored in the same step.
+    await cell(page, "Zahlungsdatum", 3).fill("1.2.26");
     await page.getByRole("button", { name: "Zahlungen speichern" }).click();
     await expect(page.getByRole("heading", { name: "2 neue Zahlungen gespeichert" })).toBeVisible();
+    await expect(cell(page, "Zahlungsdatum", 1)).toHaveValue("01.02.2026");
     await expect(savedRows(page)).toHaveCount(2);
     await expect(total(page, "Ausgaben")).toHaveText("49,90 € aus 1 Eintrag");
     await expect(cell(page, "Betrag in Euro", 1)).toHaveValue("-49,90");
@@ -174,7 +173,7 @@ test.describe("the table as a grid", () => {
     await openNewCase(page);
     const date = cell(page, "Zahlungsdatum", 2);
     const before = (await date.boundingBox())!;
-    await date.fill("1.2.25");
+    await date.fill("31.4.");
     await cell(page, "Betrag in Euro", 2).fill("-12,5");
     await page.getByRole("button", { name: "Zahlungen speichern" }).click();
     await expect(date).toHaveAttribute("aria-invalid", "true");
@@ -188,7 +187,7 @@ test.describe("the table as a grid", () => {
     await date.focus();
     await expect(bubble).toBeVisible();
     expect((await bubble.boundingBox())!.width).toBeGreaterThan(100);
-    await expect(bubble).toContainText("vierstelliges Jahr");
+    await expect(bubble).toContainText("Diesen Tag gibt es im Kalender nicht");
   });
 
   test("the table spans the content width at the remembered column widths", async ({ page, context, baseURL }) => {

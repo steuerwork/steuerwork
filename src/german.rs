@@ -252,19 +252,29 @@ pub fn parse_date(text: &str) -> Result<Date, DateError> {
     Date::new(year, month, day).map_err(|_| DateError::NoSuchDay)
 }
 
-/// Completes a date written without its year, `15.1.` or `15.01.`, to
-/// `15.01.2026` in `year`, so the result reads with [`parse_date`]. Any
-/// other text, including a full date, gives `None` and is left as it is.
+/// Completes a date typed short in a form whose dates belong to `year`,
+/// so the result reads with [`parse_date`]: without a year, `15.1.` or
+/// `15.01.`, it takes `year`; with a two-digit year, `15.1.26`, the
+/// century of `year`. Any other text, including a full date, gives `None`
+/// and is left as it is.
 ///
-/// Only a day and a month each of one or two digits followed by a closing
-/// dot count: `15.1` without it could be the start of a full date, and a
-/// two-digit year is never completed. Whether the day exists is left to
+/// A two-digit year alone is ambiguous (1926 or 2026), so this is only for
+/// fields that accept dates of `year` alone: there a completed date in
+/// another year is still refused as such. A day and a month have one or
+/// two digits; without a year the closing dot is needed, as `15.1` could
+/// be the start of a full date. Whether the day exists is left to
 /// [`parse_date`].
 pub fn complete_short_date(text: &str, year: i16) -> Option<String> {
     let [day, month, rest] = split3(text.trim(), '.')?;
     let short = |part: &str| (1..=2).contains(&part.len()) && all_digits(part);
-    (rest.is_empty() && short(day) && short(month))
-        .then(|| format!("{day:0>2}.{month:0>2}.{year:04}"))
+    if !short(day) || !short(month) {
+        return None;
+    }
+    match rest.len() {
+        0 => Some(format!("{day:0>2}.{month:0>2}.{year:04}")),
+        2 if all_digits(rest) => Some(format!("{day:0>2}.{month:0>2}.{:02}{rest}", year / 100)),
+        _ => None,
+    }
 }
 
 /// Splits text into exactly three parts.
@@ -297,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn completes_dates_without_a_year() {
+    fn completes_dates_typed_short() {
         assert_eq!(
             complete_short_date("15.1.", 2026).as_deref(),
             Some("15.01.2026")
@@ -311,9 +321,20 @@ mod tests {
             Some("31.02.2026")
         );
         assert_eq!(parse_date("31.02.2026"), Err(DateError::NoSuchDay));
+        assert_eq!(
+            complete_short_date("1.1.26", 2026).as_deref(),
+            Some("01.01.2026")
+        );
+        // Another year completes too; the form refuses it as such.
+        assert_eq!(
+            complete_short_date("31.12.25", 2026).as_deref(),
+            Some("31.12.2025")
+        );
         for text in [
             "15.01.2026",
-            "15.1.26",
+            "15.1.2",
+            "15.1.260",
+            "15.1.2x",
             "15.1",
             "15..",
             ".1.",
