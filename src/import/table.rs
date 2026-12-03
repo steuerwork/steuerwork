@@ -1,0 +1,741 @@
+//! Reading pasted or uploaded delimited text into a table of text cells.
+//!
+//! Spreadsheets put tab-separated text on the clipboard, and CSV exports
+//! use semicolons (German) or commas (English). Both are read here with
+//! RFC 4180 quoting into rows of untouched cell text. Nothing is
+//! interpreted: amounts, dates and descriptions stay text until the column
+//! mapping reads them.
+//!
+//! The reader is written for untrusted input. Every size is bounded by
+//! [`Limits`], it stops at the first exceeded bound, it takes time linear
+//! in the input, and it refuses rather than guesses where the structure is
+//! broken. It is an own small state machine rather than a CSV crate
+//! because it needs delimiter detection, source lines per row and these
+//! bounds, which would otherwise be bolted around a general parser.
+
+use std::collections::HashMap;
+use std::fmt;
+
+/// The character that separates cells within a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Delimiter {
+    /// What spreadsheets put on the clipboard.
+    Tab,
+    /// German CSV exports, where the comma is the decimal separator.
+    Semicolon,
+    /// English CSV exports.
+    Comma,
+}
+
+impl Delimiter {
+    /// Every delimiter, in the order that wins a tie during detection.
+    ///
+    /// A tab or semicolon file with German amounts such as `12,50` splits
+    /// just as evenly at commas, so the comma must lose a tie.
+    pub const ALL: [Self; 3] = [Self::Tab, Self::Semicolon, Self::Comma];
+
+    fn char(self) -> char {
+        match self {
+            Self::Tab => '\t',
+            Self::Semicolon => ';',
+            Self::Comma => ',',
+        }
+    }
+}
+
+/// Upper bounds for one paste or file.
+///
+/// Proposed values from the import design; measure with real exports
+/// before relying on them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Size of the text or file in bytes.
+    pub max_bytes: usize,
+    /// Rows that hold any text; blank lines don't count.
+    pub max_rows: usize,
+    /// Cells in any one row.
+    pub max_columns: usize,
+    /// Characters (Unicode scalar values) in any one cell.
+    pub max_cell_chars: usize,
+}
+
+impl Limits {
+    /// Text pasted into a form.
+    pub const PASTE: Self = Self {
+        max_bytes: 1024 * 1024,
+        ..Self::FILE
+    };
+
+    /// An uploaded file.
+    pub const FILE: Self = Self {
+        max_bytes: 10 * 1024 * 1024,
+        max_rows: 5_000,
+        max_columns: 50,
+        max_cell_chars: 1_000,
+    };
+}
+
+/// One source row that holds any text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    /// The 1-based line of the source on which this row starts. A quoted
+    /// cell with line breaks makes a row span several lines.
+    pub line: usize,
+    /// The cells, as written, without surrounding quotes. A line break
+    /// inside a quoted cell is always `\n`. Rows may differ in length.
+    pub cells: Vec<String>,
+}
+
+/// The rows read from one paste or file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Table {
+    /// The delimiter used, or `None` if every row is a single cell.
+    pub delimiter: Option<Delimiter>,
+    /// The rows in source order. Blank lines are left out.
+    pub rows: Vec<Row>,
+}
+
+/// Why a text could not be read as a table. Lines are 1-based.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableError {
+    /// Nothing but blank lines.
+    Empty,
+    /// More bytes than [`Limits::max_bytes`].
+    TooLarge { limit: usize },
+    /// More rows with text than [`Limits::max_rows`].
+    TooManyRows { line: usize, limit: usize },
+    /// A row with more cells than [`Limits::max_columns`].
+    TooManyColumns { line: usize, limit: usize },
+    /// A cell (1-based `column`) longer than [`Limits::max_cell_chars`].
+    CellTooLong {
+        line: usize,
+        column: usize,
+        limit: usize,
+    },
+    /// A quoted cell that opens on this line and never closes.
+    UnclosedQuote { line: usize },
+    /// Something other than a delimiter or line break after a closing
+    /// quote, as in `"a"b`.
+    TextAfterQuote { line: usize },
+    /// A NUL character, which no text export contains.
+    Nul { line: usize },
+    /// A file in UTF-16, as some spreadsheets write "Unicode text".
+    Utf16,
+    /// A file that is not UTF-8, for example an older Windows encoding.
+    NotUtf8 { line: usize },
+}
+
+impl fmt::Display for TableError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => write!(f, "no rows"),
+            Self::TooLarge { limit } => write!(f, "more than {limit} bytes"),
+            Self::TooManyRows { line, limit } => {
+                write!(f, "line {line}: more than {limit} rows")
+            }
+            Self::TooManyColumns { line, limit } => {
+                write!(f, "line {line}: more than {limit} cells")
+            }
+            Self::CellTooLong {
+                line,
+                column,
+                limit,
+            } => write!(
+                f,
+                "line {line}, column {column}: more than {limit} characters"
+            ),
+            Self::UnclosedQuote { line } => write!(f, "line {line}: quote never closed"),
+            Self::TextAfterQuote { line } => write!(f, "line {line}: text after closing quote"),
+            Self::Nul { line } => write!(f, "line {line}: NUL character"),
+            Self::Utf16 => write!(f, "UTF-16 instead of UTF-8"),
+            Self::NotUtf8 { line } => write!(f, "line {line}: not UTF-8"),
+        }
+    }
+}
+
+impl std::error::Error for TableError {}
+
+/// Checks the size of an uploaded file and reads it as UTF-8 text,
+/// without a byte order mark.
+///
+/// Other encodings are refused, not guessed: a wrong guess would change
+/// descriptions without any visible error.
+pub fn decode(bytes: &[u8], limits: Limits) -> Result<&str, TableError> {
+    if bytes.len() > limits.max_bytes {
+        return Err(TableError::TooLarge {
+            limit: limits.max_bytes,
+        });
+    }
+    if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        return Err(TableError::Utf16);
+    }
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    std::str::from_utf8(bytes).map_err(|error| {
+        let valid = &bytes[..error.valid_up_to()];
+        TableError::NotUtf8 {
+            line: 1 + valid.iter().filter(|&&byte| byte == b'\n').count(),
+        }
+    })
+}
+
+/// Reads text with the delimiter that splits the most rows into the same
+/// number of cells.
+///
+/// Rows of other lengths, such as the account details some banks put
+/// above the header, don't hurt the detection. A tie goes to the earlier
+/// delimiter in [`Delimiter::ALL`]. If no delimiter splits any row, every
+/// row is one cell.
+pub fn parse(text: &str, limits: Limits) -> Result<Table, TableError> {
+    check_size(text, limits)?;
+    parse_unchecked(text, detect(text), limits)
+}
+
+/// Reads text with a delimiter chosen by the user, or as one cell per row
+/// with `None`.
+pub fn parse_with(
+    text: &str,
+    delimiter: Option<Delimiter>,
+    limits: Limits,
+) -> Result<Table, TableError> {
+    check_size(text, limits)?;
+    parse_unchecked(text, delimiter, limits)
+}
+
+fn check_size(text: &str, limits: Limits) -> Result<(), TableError> {
+    if text.len() > limits.max_bytes {
+        return Err(TableError::TooLarge {
+            limit: limits.max_bytes,
+        });
+    }
+    Ok(())
+}
+
+fn parse_unchecked(
+    text: &str,
+    delimiter: Option<Delimiter>,
+    limits: Limits,
+) -> Result<Table, TableError> {
+    let mut builder = Builder {
+        limits,
+        rows: Vec::new(),
+        cells: Vec::new(),
+    };
+    scan(text, delimiter.map(Delimiter::char), &mut builder)?;
+    if builder.rows.is_empty() {
+        return Err(TableError::Empty);
+    }
+    Ok(Table {
+        delimiter,
+        rows: builder.rows,
+    })
+}
+
+/// The delimiter that gives the most rows of one common length of at
+/// least two cells.
+///
+/// Scans the whole text once per delimiter without keeping any cells. A
+/// structural error ends a scan early; its rows so far still count, and
+/// the real parse reports the error.
+fn detect(text: &str) -> Option<Delimiter> {
+    let mut best = None;
+    let mut best_score = 0;
+    for delimiter in Delimiter::ALL {
+        let mut counter = Counter::default();
+        if scan(text, Some(delimiter.char()), &mut counter).is_err() {
+            // The parse that follows reports the error. The record it
+            // broke off counts with the cells found so far, so that the
+            // parse uses the delimiter under which the error happened.
+            *counter.lengths.entry(counter.cells + 1).or_default() += 1;
+        }
+        let score = counter
+            .lengths
+            .iter()
+            .filter(|&(&length, _)| length >= 2)
+            .map(|(_, &rows)| rows)
+            .max()
+            .unwrap_or(0);
+        if score > best_score {
+            best = Some(delimiter);
+            best_score = score;
+        }
+    }
+    best
+}
+
+/// Receives the cells of each record as the scanner finds them.
+trait Sink {
+    /// A complete cell of the record that starts on `line`.
+    fn cell(&mut self, line: usize, text: &str) -> Result<(), TableError>;
+    /// The end of the record that starts on `line`.
+    fn end_row(&mut self, line: usize) -> Result<(), TableError>;
+}
+
+/// Builds the table and enforces the row, column and cell bounds.
+struct Builder {
+    limits: Limits,
+    rows: Vec<Row>,
+    cells: Vec<String>,
+}
+
+impl Sink for Builder {
+    fn cell(&mut self, line: usize, text: &str) -> Result<(), TableError> {
+        let column = self.cells.len() + 1;
+        if column > self.limits.max_columns {
+            return Err(TableError::TooManyColumns {
+                line,
+                limit: self.limits.max_columns,
+            });
+        }
+        if text.chars().count() > self.limits.max_cell_chars {
+            return Err(TableError::CellTooLong {
+                line,
+                column,
+                limit: self.limits.max_cell_chars,
+            });
+        }
+        self.cells.push(text.to_owned());
+        Ok(())
+    }
+
+    fn end_row(&mut self, line: usize) -> Result<(), TableError> {
+        let cells = std::mem::take(&mut self.cells);
+        if is_blank(&cells) {
+            return Ok(());
+        }
+        if self.rows.len() == self.limits.max_rows {
+            return Err(TableError::TooManyRows {
+                line,
+                limit: self.limits.max_rows,
+            });
+        }
+        self.rows.push(Row { line, cells });
+        Ok(())
+    }
+}
+
+fn is_blank(cells: &[String]) -> bool {
+    cells.iter().all(|cell| cell.trim().is_empty())
+}
+
+/// Counts how many rows with text have each length, for detection.
+#[derive(Default)]
+struct Counter {
+    cells: usize,
+    blank: bool,
+    lengths: HashMap<usize, usize>,
+}
+
+impl Sink for Counter {
+    fn cell(&mut self, _line: usize, text: &str) -> Result<(), TableError> {
+        if self.cells == 0 {
+            self.blank = true;
+        }
+        self.cells += 1;
+        self.blank &= text.trim().is_empty();
+        Ok(())
+    }
+
+    fn end_row(&mut self, _line: usize) -> Result<(), TableError> {
+        if !self.blank {
+            *self.lengths.entry(self.cells).or_default() += 1;
+        }
+        self.cells = 0;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// Before the first character of a cell.
+    CellStart,
+    /// Inside a cell that didn't start with a quote.
+    Unquoted,
+    /// Inside a quoted cell.
+    Quoted,
+    /// Right after the quote that closed a quoted cell.
+    AfterQuote,
+}
+
+/// Walks the text once and hands each cell and record end to `sink`.
+fn scan(text: &str, delimiter: Option<char>, sink: &mut impl Sink) -> Result<(), TableError> {
+    let mut chars = text.chars().peekable();
+    let mut state = State::CellStart;
+    let mut cell = String::new();
+    let mut cells_in_record = 0_usize;
+    let mut line = 1;
+    let mut record_line = 1;
+    let mut quote_line = 1;
+    loop {
+        let next = chars.next();
+        if next == Some('\0') {
+            return Err(TableError::Nul { line });
+        }
+        let is_break = matches!(next, Some('\n' | '\r'));
+        if next == Some('\r') && chars.peek() == Some(&'\n') {
+            chars.next();
+        }
+        match (state, next) {
+            (State::Quoted, None) => return Err(TableError::UnclosedQuote { line: quote_line }),
+            (State::Quoted, Some('"')) => {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    cell.push('"');
+                } else {
+                    state = State::AfterQuote;
+                }
+            }
+            (State::Quoted, Some(_)) if is_break => {
+                line += 1;
+                cell.push('\n');
+            }
+            (State::Quoted, Some(c)) => cell.push(c),
+            (State::CellStart, Some('"')) => {
+                state = State::Quoted;
+                quote_line = line;
+            }
+            (State::CellStart, None) if cells_in_record == 0 => return Ok(()),
+            (_, None) => {
+                sink.cell(record_line, &cell)?;
+                return sink.end_row(record_line);
+            }
+            (_, Some(c)) if Some(c) == delimiter => {
+                sink.cell(record_line, &cell)?;
+                cell.clear();
+                cells_in_record += 1;
+                state = State::CellStart;
+            }
+            (_, Some(_)) if is_break => {
+                sink.cell(record_line, &cell)?;
+                sink.end_row(record_line)?;
+                cell.clear();
+                cells_in_record = 0;
+                line += 1;
+                record_line = line;
+                state = State::CellStart;
+            }
+            (State::AfterQuote, Some(_)) => return Err(TableError::TextAfterQuote { line }),
+            (State::CellStart | State::Unquoted, Some(c)) => {
+                cell.push(c);
+                state = State::Unquoted;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(table: &Table) -> Vec<(usize, Vec<&str>)> {
+        table
+            .rows
+            .iter()
+            .map(|row| (row.line, row.cells.iter().map(String::as_str).collect()))
+            .collect()
+    }
+
+    fn paste(text: &str) -> Result<Table, TableError> {
+        parse(text, Limits::PASTE)
+    }
+
+    const SMALL: Limits = Limits {
+        max_bytes: 100,
+        max_rows: 3,
+        max_columns: 3,
+        max_cell_chars: 5,
+    };
+
+    #[test]
+    fn reads_tab_separated_text_from_a_spreadsheet() {
+        // As Excel and LibreOffice Calc put a copied range on the
+        // clipboard: CRLF or LF line ends, a final line break, German
+        // amounts with commas.
+        let text = "Datum\tBetrag\tText\r\n15.03.2026\t1.234,50\tHonorar, März\r\n16.03.2026\t-12,00\tPorto\r\n";
+        let table = paste(text).unwrap();
+        assert_eq!(table.delimiter, Some(Delimiter::Tab));
+        assert_eq!(
+            rows(&table),
+            [
+                (1, vec!["Datum", "Betrag", "Text"]),
+                (2, vec!["15.03.2026", "1.234,50", "Honorar, März"]),
+                (3, vec!["16.03.2026", "-12,00", "Porto"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_a_german_bank_export_with_account_details_above_the_header() {
+        let text = "\u{FEFF}Konto;DE00 0000 0000 0000 0000 00\n\
+                    Zeitraum;01.01.2026 - 31.12.2026\n\
+                    \n\
+                    Buchungstag;Valuta;Verwendungszweck;Betrag\n\
+                    02.01.2026;02.01.2026;\"Miete; Januar\";-500,00\n\
+                    05.01.2026;05.01.2026;Honorar Projekt A, Teil 1;2.000,00\n\
+                    07.01.2026;07.01.2026;Bürobedarf;-19,99\n";
+        let text = decode(text.as_bytes(), Limits::FILE).unwrap();
+        let table = parse(text, Limits::FILE).unwrap();
+        assert_eq!(table.delimiter, Some(Delimiter::Semicolon));
+        assert_eq!(table.rows.len(), 6);
+        assert_eq!(
+            table.rows[0].cells,
+            ["Konto", "DE00 0000 0000 0000 0000 00"]
+        );
+        assert_eq!(table.rows[2].line, 4, "the blank line keeps its number");
+        assert_eq!(
+            table.rows[3].cells,
+            ["02.01.2026", "02.01.2026", "Miete; Januar", "-500,00"]
+        );
+    }
+
+    #[test]
+    fn reads_an_english_comma_separated_export() {
+        let text = "Date,Amount,Description\n2026-03-15,1234.50,\"Fee, March\"\n2026-03-16,-12.00,Postage\n";
+        let table = paste(text).unwrap();
+        assert_eq!(table.delimiter, Some(Delimiter::Comma));
+        assert_eq!(table.rows[1].cells, ["2026-03-15", "1234.50", "Fee, March"]);
+    }
+
+    #[test]
+    fn german_amounts_do_not_turn_a_semicolon_file_into_a_comma_file() {
+        // Every row splits evenly at commas as well; the tie goes to the
+        // semicolon.
+        let table = paste("01.01.2026;12,50;Porto\n02.01.2026;7,00;Papier\n").unwrap();
+        assert_eq!(table.delimiter, Some(Delimiter::Semicolon));
+        let table = paste("01.01.2026\t12,50\n02.01.2026\t7,00\n").unwrap();
+        assert_eq!(table.delimiter, Some(Delimiter::Tab));
+    }
+
+    #[test]
+    fn a_comma_in_some_descriptions_does_not_win_over_a_steady_delimiter() {
+        let text = "a;b;c\nPorto, Brief;1;x\nPapier;2;y\nMiete;3;z, Januar\n";
+        assert_eq!(paste(text).unwrap().delimiter, Some(Delimiter::Semicolon));
+    }
+
+    #[test]
+    fn text_without_any_delimiter_is_one_cell_per_row() {
+        let table = paste("Porto\nPapier\n").unwrap();
+        assert_eq!(table.delimiter, None);
+        assert_eq!(rows(&table), [(1, vec!["Porto"]), (2, vec!["Papier"])]);
+    }
+
+    #[test]
+    fn a_chosen_delimiter_overrides_detection() {
+        let table = parse_with("12,50\n7,00\n", None, Limits::PASTE).unwrap();
+        assert_eq!(rows(&table), [(1, vec!["12,50"]), (2, vec!["7,00"])]);
+        let table = parse_with("a;b,c\n", Some(Delimiter::Comma), Limits::PASTE).unwrap();
+        assert_eq!(table.rows[0].cells, ["a;b", "c"]);
+    }
+
+    #[test]
+    fn quoted_cells_hold_delimiters_line_breaks_and_quotes() {
+        let text = "\"a\tb\"\t\"zwei\r\nZeilen\"\t\"sagt \"\"Hallo\"\"\"\nnext\t\"\"\tx\n";
+        let table = parse_with(text, Some(Delimiter::Tab), Limits::PASTE).unwrap();
+        assert_eq!(
+            rows(&table),
+            [
+                (1, vec!["a\tb", "zwei\nZeilen", "sagt \"Hallo\""]),
+                (3, vec!["next", "", "x"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_quote_inside_an_unquoted_cell_is_literal() {
+        let table = paste("5\" Rohr;3\n").unwrap();
+        assert_eq!(table.rows[0].cells, ["5\" Rohr", "3"]);
+    }
+
+    #[test]
+    fn every_line_ending_ends_a_line() {
+        let table = paste("a;1\rb;2\nc;3\r\nd;4").unwrap();
+        assert_eq!(
+            rows(&table)
+                .iter()
+                .map(|(line, cells)| (*line, cells[0]))
+                .collect::<Vec<_>>(),
+            [(1, "a"), (2, "b"), (3, "c"), (4, "d")]
+        );
+    }
+
+    #[test]
+    fn empty_cells_and_trailing_delimiters_are_kept() {
+        let table = paste("a;;c;\n;;x;\n").unwrap();
+        assert_eq!(table.rows[0].cells, ["a", "", "c", ""]);
+        assert_eq!(table.rows[1].cells, ["", "", "x", ""]);
+    }
+
+    #[test]
+    fn rows_of_empty_or_blank_cells_are_skipped() {
+        let table = paste("a;1\n;;\n \t \n\"\";\n\nb;2\n").unwrap();
+        assert_eq!(rows(&table), [(1, vec!["a", "1"]), (6, vec!["b", "2"])]);
+    }
+
+    #[test]
+    fn nothing_but_blank_lines_is_empty() {
+        assert_eq!(paste(""), Err(TableError::Empty));
+        assert_eq!(paste("\n\r\n  \n\t\t\t\n"), Err(TableError::Empty));
+    }
+
+    #[test]
+    fn broken_quoting_is_refused_with_its_line() {
+        assert_eq!(
+            paste("a;b\nc;\"offen\nd;e\n"),
+            Err(TableError::UnclosedQuote { line: 2 })
+        );
+        assert_eq!(
+            paste("a;b\n\"zu\"x;c\n"),
+            Err(TableError::TextAfterQuote { line: 2 })
+        );
+        assert_eq!(
+            paste("a;\"zwei\nZeilen\" danach;c\n"),
+            Err(TableError::TextAfterQuote { line: 2 })
+        );
+    }
+
+    #[test]
+    fn a_nul_character_is_refused() {
+        assert_eq!(paste("a;b\nc\0;d\n"), Err(TableError::Nul { line: 2 }));
+        assert_eq!(paste("\"a\0\""), Err(TableError::Nul { line: 1 }));
+    }
+
+    #[test]
+    fn each_bound_holds_exactly_at_its_limit() {
+        let at_limit = "12345;b;c\nx;y;z\n1;2;3\n";
+        assert_eq!(parse(at_limit, SMALL).unwrap().rows.len(), 3);
+        assert_eq!(
+            parse("123456;b\n", SMALL),
+            Err(TableError::CellTooLong {
+                line: 1,
+                column: 1,
+                limit: 5
+            })
+        );
+        // Characters count, not bytes.
+        assert!(parse("äöüßé;x\n", SMALL).is_ok());
+        assert_eq!(
+            parse("a;b\nc;\"äöüß\nx\";d\n", SMALL),
+            Err(TableError::CellTooLong {
+                line: 2,
+                column: 2,
+                limit: 5
+            })
+        );
+        assert_eq!(
+            parse("a;b;c;d\n", SMALL),
+            Err(TableError::TooManyColumns { line: 1, limit: 3 })
+        );
+        assert_eq!(
+            parse(&format!("{at_limit}\n\n4;5;6\n"), SMALL),
+            Err(TableError::TooManyRows { line: 6, limit: 3 })
+        );
+        assert_eq!(
+            parse(&"x".repeat(101), SMALL),
+            Err(TableError::TooLarge { limit: 100 })
+        );
+        assert!(
+            parse(&format!("{}\n", "\n".repeat(99)), SMALL).is_err_and(|e| e == TableError::Empty)
+        );
+    }
+
+    #[test]
+    fn blank_lines_do_not_count_as_rows() {
+        let text = format!("a;1\n{}b;2\n", "\n".repeat(90));
+        assert_eq!(parse(&text, SMALL).unwrap().rows[1].line, 92);
+    }
+
+    #[test]
+    fn the_proposed_limits_are_the_documented_ones() {
+        assert_eq!(Limits::PASTE.max_bytes, 1_048_576);
+        assert_eq!(Limits::FILE.max_bytes, 10_485_760);
+        for limits in [Limits::PASTE, Limits::FILE] {
+            assert_eq!(limits.max_rows, 5_000);
+            assert_eq!(limits.max_columns, 50);
+            assert_eq!(limits.max_cell_chars, 1_000);
+        }
+    }
+
+    /// Hostile input fills the whole paste limit.
+    const FULL: usize = Limits::PASTE.max_bytes;
+
+    #[test]
+    fn a_quote_that_never_closes_is_refused_at_full_size() {
+        let text = format!("\"{}", "a".repeat(FULL - 1));
+        assert_eq!(paste(&text), Err(TableError::UnclosedQuote { line: 1 }));
+        // Nothing but quotes: escaped quotes inside one huge cell, closed
+        // or not.
+        assert_eq!(
+            paste(&"\"".repeat(FULL - 1)),
+            Err(TableError::UnclosedQuote { line: 1 })
+        );
+        assert_eq!(
+            paste(&"\"".repeat(FULL - 2)),
+            Err(TableError::CellTooLong {
+                line: 1,
+                column: 1,
+                limit: 1_000
+            })
+        );
+        let text = format!("\"{}\"", "\n".repeat(FULL - 2));
+        assert!(matches!(paste(&text), Err(TableError::CellTooLong { .. })));
+    }
+
+    #[test]
+    fn a_line_full_of_delimiters_is_refused() {
+        for delimiter in Delimiter::ALL {
+            let text = delimiter.char().to_string().repeat(FULL);
+            assert!(paste(&text).is_err());
+            assert!(matches!(
+                parse_with(&text, Some(delimiter), Limits::PASTE),
+                Err(TableError::TooManyColumns { line: 1, .. })
+            ));
+            let text = format!("a{}", delimiter.char()).repeat(FULL / 2);
+            assert!(matches!(
+                paste(&text),
+                Err(TableError::TooManyColumns { line: 1, .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn line_breaks_and_rows_at_full_size_are_refused() {
+        assert_eq!(paste(&"\n".repeat(FULL)), Err(TableError::Empty));
+        assert_eq!(paste(&"\r".repeat(FULL)), Err(TableError::Empty));
+        assert_eq!(
+            paste(&"1\n".repeat(FULL / 2)),
+            Err(TableError::TooManyRows {
+                line: 5_001,
+                limit: 5_000
+            })
+        );
+    }
+
+    #[test]
+    fn files_must_be_utf8() {
+        assert_eq!(decode(b"a;b\n", Limits::FILE), Ok("a;b\n"));
+        assert_eq!(decode(b"\xEF\xBB\xBFa;b", Limits::FILE), Ok("a;b"));
+        assert_eq!(decode(b"\xFF\xFEa\0", Limits::FILE), Err(TableError::Utf16));
+        assert_eq!(decode(b"\xFE\xFF\0a", Limits::FILE), Err(TableError::Utf16));
+        // "Bürobedarf" in Windows-1252 on the third line.
+        assert_eq!(
+            decode(b"a;b\nc;d\nB\xFCrobedarf;1\n", Limits::FILE),
+            Err(TableError::NotUtf8 { line: 3 })
+        );
+        assert_eq!(
+            decode(&[b'a'; 101], SMALL),
+            Err(TableError::TooLarge { limit: 100 })
+        );
+    }
+
+    #[test]
+    fn errors_read_as_english_sentences_for_logs() {
+        assert_eq!(
+            TableError::CellTooLong {
+                line: 4,
+                column: 2,
+                limit: 1_000
+            }
+            .to_string(),
+            "line 4, column 2: more than 1000 characters"
+        );
+    }
+}

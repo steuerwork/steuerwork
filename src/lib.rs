@@ -4,6 +4,7 @@
 //! nothing.
 
 pub mod domain;
+pub mod import;
 pub mod persistence;
 pub mod tax;
 pub mod web;
