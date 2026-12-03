@@ -111,6 +111,7 @@
     <table class="entries">
       <thead>
         <tr>
+          <th scope="col">Beleg-Nr.</th>
           <th scope="col">Zahlungsdatum</th>
           <th scope="col">Art</th>
           <th scope="col">Beschreibung</th>
@@ -121,6 +122,7 @@
       <tbody>
         {% for row in rows %}
         <tr{% if row.cancelled %} class="cancelled"{% endif %}>
+          <td class="reference">{{ row.reference }}</td>
           <td>{{ row.date }}</td>
           <td>{{ row.kind }}</td>
           <td class="description"><a href="{{ row.url }}">{{ row.description }}</a></td>

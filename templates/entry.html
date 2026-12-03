@@ -39,6 +39,7 @@
         <tr>
           <th scope="col">Fassung</th>
           <th scope="col">Änderung</th>
+          <th scope="col">Beleg-Nr.</th>
           <th scope="col">Art</th>
           <th scope="col">Zahlungsdatum</th>
           <th scope="col" class="numeric">Betrag</th>
@@ -50,6 +51,7 @@
         <tr{% if row.number == number %} aria-current="true"{% endif %}>
           <td>{{ row.number }}{% if row.number == number %} (aktuell){% endif %}</td>
           <td>{{ row.change }}</td>
+          <td>{% if let Some(reference) = row.shown.reference %}{{ reference }}{% endif %}</td>
           <td>{{ row.shown.kind }}</td>
           <td>{{ row.shown.date }}</td>
           <td class="numeric amount">{{ row.shown.amount }}</td>

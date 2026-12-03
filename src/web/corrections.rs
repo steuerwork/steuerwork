@@ -16,7 +16,7 @@ use super::entries::{EntryFields, FieldErrors, kind_label, list_url};
 use super::{
     AppState, Nav, Shell, Theme, database_error, load_case, not_found, render, render_with_status,
 };
-use crate::domain::entry::{Description, Entry};
+use crate::domain::entry::{Description, Entry, Reference};
 use crate::domain::period::TaxYear;
 use crate::german;
 use crate::persistence::cases::Case;
@@ -51,6 +51,7 @@ fn latest(versions: &[Version]) -> &Version {
 
 /// An entry's values formatted for display.
 struct Shown {
+    reference: Option<String>,
     kind: &'static str,
     date: String,
     amount: String,
@@ -60,6 +61,10 @@ struct Shown {
 impl Shown {
     fn of(entry: &Entry) -> Self {
         Self {
+            reference: entry
+                .reference
+                .as_ref()
+                .map(|reference| reference.as_str().to_owned()),
             kind: kind_label(entry.kind),
             date: german::format_date(entry.paid_on),
             amount: german::format_amount(entry.amount.get()),

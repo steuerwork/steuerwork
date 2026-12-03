@@ -54,6 +54,7 @@ impl TableRow {
 
     fn fields(&self) -> EntryFields {
         EntryFields {
+            reference: String::new(),
             kind: (!self.kind.is_empty()).then(|| self.kind.clone()),
             date: self.date.clone(),
             amount: self.amount.clone(),

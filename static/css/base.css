@@ -921,6 +921,12 @@ table.entries .description {
   overflow-wrap: anywhere;
 }
 
+/* Document numbers have no spaces to break at. */
+table.entries .reference {
+  max-inline-size: 10rem;
+  overflow-wrap: anywhere;
+}
+
 /* Import: settings in groups, a short note where a choice needs
    checking, and rows that can't be taken over marked in text. */
 .settings,

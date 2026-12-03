@@ -590,7 +590,7 @@ async fn a_correction_is_visible_and_counted_once(pool: PgPool) {
     );
     assert_eq!(
         history_rows(&page.body),
-        ["1 (aktuell) | Erfasst | Einnahme | 15.03.2026 | 30.000,00\u{a0}€ | Honorar Projekt A"]
+        ["1 (aktuell) | Erfasst |  | Einnahme | 15.03.2026 | 30.000,00\u{a0}€ | Honorar Projekt A"]
     );
 
     // The form starts with the stored values, based on version 1.
@@ -609,7 +609,10 @@ async fn a_correction_is_visible_and_counted_once(pool: PgPool) {
     let reply = post(
         &pool,
         &format!("{entry}/correct"),
-        &correction(1, "receipt", "16.03.2026", "29.000,00", "Honorar Projekt A"),
+        &format!(
+            "{}&reference=+RE-2026-014+",
+            correction(1, "receipt", "16.03.2026", "29.000,00", "Honorar Projekt A")
+        ),
     )
     .await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
@@ -619,11 +622,13 @@ async fn a_correction_is_visible_and_counted_once(pool: PgPool) {
     assert_eq!(
         history_rows(&page.body),
         [
-            "1 | Erfasst | Einnahme | 15.03.2026 | 30.000,00\u{a0}€ | Honorar Projekt A",
-            "2 (aktuell) | Korrigiert | Einnahme | 16.03.2026 | 29.000,00\u{a0}€ | Honorar Projekt A",
+            "1 | Erfasst |  | Einnahme | 15.03.2026 | 30.000,00\u{a0}€ | Honorar Projekt A",
+            "2 (aktuell) | Korrigiert | RE-2026-014 | Einnahme | 16.03.2026 | 29.000,00\u{a0}€ | Honorar Projekt A",
         ]
     );
+    assert!(page.body.contains("<dt>Beleg-Nr.</dt><dd>RE-2026-014</dd>"));
     let body = get(&pool, &list).await.body;
+    assert!(body.contains(r#"<td class="reference">RE-2026-014</td>"#));
     assert_eq!(body.matches("Honorar Projekt A</a>").count(), 1);
     assert!(body.contains("<td>Korrigiert</td>"));
     assert!(body.contains("29.000,00\u{a0}€</span> aus 1 Eintrag"));
@@ -731,8 +736,8 @@ async fn a_cancelled_entry_stays_visible_and_stops_counting(pool: PgPool) {
     assert_eq!(
         history_rows(&page),
         [
-            "1 | Erfasst | Einnahme | 15.03.2026 | 500,00\u{a0}€ | Vortrag",
-            "2 (aktuell) | Storniert | Einnahme | 15.03.2026 | 500,00\u{a0}€ | Vortrag",
+            "1 | Erfasst |  | Einnahme | 15.03.2026 | 500,00\u{a0}€ | Vortrag",
+            "2 (aktuell) | Storniert |  | Einnahme | 15.03.2026 | 500,00\u{a0}€ | Vortrag",
         ]
     );
     let body = get(&pool, &list).await.body;
@@ -797,4 +802,32 @@ async fn entries_of_other_cases_are_not_found(pool: PgPool) {
         assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
     }
     assert_eq!(history_rows(&get(&pool, &entry).await.body).len(), 1);
+}
+
+#[sqlx::test]
+async fn a_too_long_reference_is_explained(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "expense", "02.01.2026", "49,90", "Fachbuch").await;
+    let entry = only_entry(&pool, &list).await;
+    let reply = post(
+        &pool,
+        &format!("{entry}/correct"),
+        &format!(
+            "{}&reference={}",
+            correction(1, "expense", "02.01.2026", "49,90", "Fachbuch"),
+            "x".repeat(51)
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        reply
+            .body
+            .contains(r##"<a href="#reference">Beleg-Nr. auf höchstens 50 Zeichen kürzen.</a>"##)
+    );
+    assert!(
+        reply
+            .body
+            .contains(r#"aria-describedby="reference-help reference-error" aria-invalid="true""#)
+    );
 }

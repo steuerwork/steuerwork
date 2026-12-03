@@ -16,7 +16,8 @@ use super::entry_table::{self, Action, Checked, EntryTable};
 use super::{AppState, Nav, Shell, Theme, database_error, internal_error, render_with_status};
 use crate::domain::eligibility::{self, Status};
 use crate::domain::entry::{
-    Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError, Totals,
+    Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError, Reference,
+    ReferenceError, Totals,
 };
 use crate::domain::period::TaxYear;
 use crate::german::{self, AmountError, DateError};
@@ -37,6 +38,7 @@ pub(super) fn kind_label(kind: EntryKind) -> &'static str {
 
 struct Row {
     url: String,
+    reference: String,
     date: String,
     kind: &'static str,
     description: String,
@@ -128,6 +130,10 @@ async fn list_page(
             let cancelled = current.version.cancelled;
             Row {
                 url: format!("{}/{}", list_url(case.id), current.id),
+                reference: entry
+                    .reference
+                    .as_ref()
+                    .map_or_else(String::new, |reference| reference.as_str().to_owned()),
                 date: german::format_date(entry.paid_on),
                 kind: kind_label(entry.kind),
                 description: entry.description.as_str().to_owned(),
@@ -177,6 +183,9 @@ pub(super) fn counted(current: &[entries::Current]) -> Vec<Entry> {
 /// The fields of an entry as entered, kept after an error.
 #[derive(Default, Deserialize)]
 pub(super) struct EntryFields {
+    /// The document reference; empty when there is none.
+    #[serde(default)]
+    pub(super) reference: String,
     /// `einnahme` or `ausgabe`; absent when neither was chosen.
     pub(super) kind: Option<String>,
     pub(super) date: String,
@@ -187,6 +196,7 @@ pub(super) struct EntryFields {
 /// What is wrong with each field, if anything.
 #[derive(Default)]
 pub(super) struct FieldErrors {
+    pub(super) reference: Option<&'static str>,
     pub(super) kind: Option<&'static str>,
     pub(super) date: Option<String>,
     pub(super) amount: Option<&'static str>,
@@ -195,7 +205,8 @@ pub(super) struct FieldErrors {
 
 impl FieldErrors {
     pub(super) fn any(&self) -> bool {
-        self.kind.is_some()
+        self.reference.is_some()
+            || self.kind.is_some()
             || self.date.is_some()
             || self.amount.is_some()
             || self.description.is_some()
@@ -206,6 +217,10 @@ impl EntryFields {
     /// The fields showing a stored entry, ready for editing.
     pub(super) fn of(entry: &Entry) -> Self {
         Self {
+            reference: entry
+                .reference
+                .as_ref()
+                .map_or_else(String::new, |reference| reference.as_str().to_owned()),
             kind: Some(
                 match entry.kind {
                     EntryKind::Receipt => "receipt",
@@ -238,15 +253,17 @@ impl EntryFields {
             .map_err(amount_message)
             .and_then(|amount| PaymentAmount::new(amount).map_err(payment_amount_message));
         let description = Description::parse(&self.description).map_err(description_message);
-        match (kind, paid_on, amount, description) {
-            (Ok(kind), Ok(paid_on), Ok(amount), Ok(description)) => Ok(Entry {
-                reference: None,
+        let reference = Reference::parse_optional(&self.reference).map_err(reference_message);
+        match (reference, kind, paid_on, amount, description) {
+            (Ok(reference), Ok(kind), Ok(paid_on), Ok(amount), Ok(description)) => Ok(Entry {
+                reference,
                 kind,
                 paid_on,
                 amount,
                 description,
             }),
-            (kind, paid_on, amount, description) => Err(FieldErrors {
+            (reference, kind, paid_on, amount, description) => Err(FieldErrors {
+                reference: reference.err(),
                 kind: kind.err(),
                 date: paid_on.err(),
                 amount: amount.err(),
@@ -283,6 +300,13 @@ fn payment_amount_message(err: PaymentAmountError) -> &'static str {
     match err {
         PaymentAmountError::NotPositive => "Einen Betrag über 0,00 € eingeben.",
         PaymentAmountError::TooLarge => TOO_LARGE,
+    }
+}
+
+fn reference_message(err: ReferenceError) -> &'static str {
+    match err {
+        ReferenceError::TooLong => "Beleg-Nr. auf höchstens 50 Zeichen kürzen.",
+        ReferenceError::Control => "Beleg-Nr. ohne Tabulator oder Zeilenumbruch eingeben.",
     }
 }
 
@@ -377,6 +401,7 @@ mod tests {
 
     fn fields(kind: Option<&str>, date: &str, amount: &str, description: &str) -> EntryFields {
         EntryFields {
+            reference: String::new(),
             kind: kind.map(str::to_owned),
             date: date.to_owned(),
             amount: amount.to_owned(),
@@ -438,6 +463,8 @@ mod tests {
         assert!(
             TOO_LARGE.contains(&german::format_amount(PaymentAmount::MAX).replace('\u{a0}', " "))
         );
+        let text = reference_message(ReferenceError::TooLong);
+        assert!(text.contains(&format!("höchstens {} Zeichen", Reference::MAX_CHARS)));
         let text = description_message(DescriptionError::TooLong);
         assert!(text.contains(&format!("höchstens {} Zeichen", Description::MAX_CHARS)));
     }

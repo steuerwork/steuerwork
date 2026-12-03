@@ -7,6 +7,7 @@
 <div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
   <h2 id="errors-title">Korrektur nicht gespeichert</h2>
   <ul>
+    {% if let Some(error) = errors.reference %}<li><a href="#reference">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = errors.kind %}<li><a href="#kind-receipt">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = errors.date %}<li><a href="#date">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = errors.amount %}<li><a href="#amount">{{ error }}</a></li>{% endif %}
