@@ -203,6 +203,16 @@ test.describe("the table as a grid", () => {
     expect(Math.abs((await width("Zahlungsdatum")) - dragged)).toBeLessThanOrEqual(2);
   });
 
+  test("the column lines don't make the table scroll", async ({ page }) => {
+    await openNewCase(page);
+    await expect(page.locator(".col-separator")).toHaveCount(3);
+    const [scrollHeight, clientHeight, scrollWidth, clientWidth] = await page
+      .locator(".sheet-scroll")
+      .evaluate((element) => [element.scrollHeight, element.clientHeight, element.scrollWidth, element.clientWidth]);
+    expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+
   test("a focused column line moves with the arrow keys", async ({ page }) => {
     await openNewCase(page);
     const line = page.getByRole("separator", { name: "Grenze zwischen Beleg-Nr. und Zahlungsdatum" });

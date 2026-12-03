@@ -42,13 +42,18 @@ function enhance(table) {
     const separators = [];
     const render = () => {
         shares.forEach((share, index) => columns[index]?.setAttribute("width", percent(share)));
-        const height = `${table.getBoundingClientRect().height}px`;
+        // From the top of the header to the bottom of the table, not the
+        // table's full height: the header starts inside the table's border,
+        // and a separator reaching below the table would make its scroll
+        // area scroll vertically.
+        const bottom = table.getBoundingClientRect().bottom;
         separators.forEach((separator, index) => {
+            const top = separator.parentElement?.getBoundingClientRect().top ?? bottom;
+            separator.style.blockSize = `${Math.max(0, bottom - top)}px`;
             const left = index + 1;
             const right = left + 1;
             const leftShare = shares[left] ?? 0;
             const rightShare = shares[right] ?? 0;
-            separator.style.blockSize = height;
             separator.setAttribute("aria-valuemin", String(Math.ceil(min / 10)));
             separator.setAttribute("aria-valuemax", String(Math.floor((leftShare + rightShare - min) / 10)));
             separator.setAttribute("aria-valuenow", String(Math.round(leftShare / 10)));
