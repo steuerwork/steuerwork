@@ -26,6 +26,9 @@ const COOKIE: &str = "entry-column-widths";
 /// The width of the row number column.
 pub(super) const ROW_NUMBER: u16 = 56;
 
+/// The width of the Storno column, which isn't movable.
+pub(super) const STORNO: u16 = 88;
+
 /// The least width of any data column. The script that moves the column
 /// lines reads it from the table.
 pub(super) const MIN: u16 = 64;
@@ -45,10 +48,10 @@ pub(super) struct EntryColumns {
 }
 
 impl EntryColumns {
-    /// Wide enough for a typical invoice number, a date and a large
-    /// amount with its sign.
+    /// Wide enough for a typical invoice number, a date with its column
+    /// heading, and a large amount with its sign.
     pub(super) const DEFAULT: Self = Self {
-        fixed: [136, 120, 136],
+        fixed: [136, 136, 136],
         description: None,
     };
 

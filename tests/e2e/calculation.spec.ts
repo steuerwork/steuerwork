@@ -32,11 +32,13 @@ async function answerFitting(page: Page) {
 }
 
 async function addEntry(page: Page, kind: "Einnahme" | "Ausgabe", date: string, amount: string, description: string) {
-  await page.getByRole("textbox", { name: "Zahlungsdatum, Zeile 1", exact: true }).fill(date);
-  await page.getByRole("textbox", { name: "Betrag in Euro, Zeile 1", exact: true }).fill(kind === "Ausgabe" ? `-${amount}` : amount);
-  await page.getByRole("textbox", { name: "Beschreibung, Zeile 1", exact: true }).fill(description);
+  // The first empty row comes after the saved payments.
+  const row = (await page.locator("table.entry-table tbody tr:has(th a)").count()) + 1;
+  await page.getByRole("textbox", { name: `Zahlungsdatum, Zeile ${row}`, exact: true }).fill(date);
+  await page.getByRole("textbox", { name: `Betrag in Euro, Zeile ${row}`, exact: true }).fill(kind === "Ausgabe" ? `-${amount}` : amount);
+  await page.getByRole("textbox", { name: `Beschreibung, Zeile ${row}`, exact: true }).fill(description);
   await page.getByRole("button", { name: "Zahlungen speichern" }).click();
-  await expect(page.getByRole("heading", { name: "1 Zahlung gespeichert" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "1 neue Zahlung gespeichert" })).toBeVisible();
 }
 
 /** An eligible case with 30,000 € received and 6,000 € paid, on its calculation page. */

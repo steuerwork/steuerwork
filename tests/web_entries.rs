@@ -74,11 +74,31 @@ fn row_ids(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// The entry id of the first row of a fresh table.
+/// The ids of the rows for new payments, which have no version.
+fn new_row_ids(body: &str) -> Vec<String> {
+    let marker = r#"name="entry" value=""#;
+    body.match_indices(marker)
+        .filter_map(|(start, _)| {
+            let id = &body[start + marker.len()..start + marker.len() + 36];
+            let rest = &body[start + marker.len() + 36..];
+            let version = &rest[rest.find(r#"name="version" value=""#)? + 22..];
+            version.starts_with('"').then(|| id.to_owned())
+        })
+        .collect()
+}
+
+/// The entry id of the first row for a new payment.
 async fn new_form_id(pool: &PgPool, list: &str) -> String {
     let reply = get(pool, list).await;
     assert_eq!(reply.status, StatusCode::OK);
-    row_ids(&reply.body).remove(0)
+    new_row_ids(&reply.body).remove(0)
+}
+
+/// Where the table leads after storing.
+fn stored(list: &str, new: usize, corrected: usize, cancelled: usize) -> Option<String> {
+    Some(format!(
+        "{list}?saved={new}&corrected={corrected}&cancelled={cancelled}"
+    ))
 }
 
 fn form(id: &str, kind: &str, date: &str, amount: &str, description: &str) -> String {
@@ -104,7 +124,7 @@ fn form(id: &str, kind: &str, date: &str, amount: &str, description: &str) -> St
 fn row(id: &str, reference: &str, date: &str, amount: &str, description: &str) -> String {
     form(id, "", date, amount, description).replacen(
         "kind=&",
-        &format!("reference={}&", encode(reference)),
+        &format!("version=&reference={}&", encode(reference)),
         1,
     )
 }
@@ -128,7 +148,7 @@ async fn add(pool: &PgPool, list: &str, kind: &str, date: &str, amount: &str, de
     };
     let reply = post(pool, list, &row(&id, "", date, &signed, description)).await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
-    assert_eq!(reply.location, Some(format!("{list}?saved=1")));
+    assert_eq!(reply.location, stored(list, 1, 0, 0));
 }
 
 #[sqlx::test]
@@ -137,16 +157,12 @@ async fn a_new_case_has_no_entries(pool: PgPool) {
     let reply = get(&pool, &list).await;
     assert_eq!(reply.status, StatusCode::OK);
     assert!(reply.body.contains("<h1>Einnahmen und Ausgaben</h1>"));
-    assert!(
-        reply
-            .body
-            .contains("Noch keine Einnahmen oder Ausgaben erfasst.")
-    );
+    assert!(reply.body.contains("Noch keine Zahlung gespeichert."));
     assert!(reply.body.contains("0,00\u{a0}€</span> aus 0 Einträgen"));
     assert!(
         reply
             .body
-            .contains(r#"<h2 id="new-title">Neue Zahlungen</h2>"#)
+            .contains(r#"<h2 id="payments-title">Zahlungen</h2>"#)
     );
     assert!(reply.body.contains(&format!(
         r#"<a href="{list}" aria-current="page">Einnahmen und Ausgaben</a>"#
@@ -194,12 +210,15 @@ async fn filled_rows_are_stored_together_and_empty_ones_left_out(pool: PgPool) {
     .join("&");
     let reply = post(&pool, &list, &table).await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
-    assert_eq!(reply.location, Some(format!("{list}?saved=2")));
-    let page = get(&pool, &format!("{list}?saved=2")).await.body;
-    assert!(page.contains("2 Zahlungen gespeichert"));
+    assert_eq!(reply.location, stored(&list, 2, 0, 0));
+    let page = get(&pool, reply.location.as_deref().unwrap()).await.body;
+    assert!(page.contains("2 neue Zahlungen gespeichert"));
     assert!(page.contains("1.200,00\u{a0}€</span> aus 1 Eintrag"));
     assert!(page.contains("49,90\u{a0}€</span> aus 1 Eintrag"));
-    assert!(page.contains(r#"<td class="reference">RE-1</td>"#));
+    assert!(
+        page.contains(r#"value="RE-1""#),
+        "saved rows are rows of the grid"
+    );
     assert!(!get(&pool, &list).await.body.contains("gespeichert</h2>"));
 }
 
@@ -235,7 +254,7 @@ async fn one_wrong_row_keeps_the_whole_table(pool: PgPool) {
         get(&pool, &list)
             .await
             .body
-            .contains("Noch keine Einnahmen oder Ausgaben erfasst.")
+            .contains("Noch keine Zahlung gespeichert.")
     );
 }
 
@@ -255,7 +274,7 @@ async fn short_dates_are_completed_and_shown_before_storing(pool: PgPool) {
         get(&pool, &list)
             .await
             .body
-            .contains("Noch keine Einnahmen")
+            .contains("Noch keine Zahlung gespeichert.")
     );
 
     let reply = post(
@@ -282,7 +301,7 @@ async fn more_rows_keep_what_was_typed(pool: PgPool) {
         get(&pool, &list)
             .await
             .body
-            .contains("Noch keine Einnahmen")
+            .contains("Noch keine Zahlung gespeichert.")
     );
 }
 
@@ -295,7 +314,7 @@ async fn a_table_without_filled_rows_is_explained(pool: PgPool) {
     assert!(
         reply
             .body
-            .contains(r##"<a href="#date-1">Keine Zahlung eingetragen."##)
+            .contains(r##"<a href="#payments-title">Nichts zu speichern"##)
     );
 }
 
@@ -327,11 +346,11 @@ async fn two_entries_are_listed_with_their_totals(pool: PgPool) {
     let expense = body.find("Software-Abonnement").unwrap();
     let receipt = body.find("Honorar Projekt A").unwrap();
     assert!(expense < receipt, "listed by payment date");
-    assert!(body.contains("<td>01.02.2026</td>"));
-    assert!(body.contains("<td>15.03.2026</td>"));
+    assert!(body.contains(r#"value="01.02.2026""#));
+    assert!(body.contains(r#"value="15.03.2026""#));
     assert!(body.contains("30.000,00\u{a0}€</span> aus 1 Eintrag"));
     assert!(body.contains("6.000,00\u{a0}€</span> aus 1 Eintrag"));
-    assert!(!body.contains("Noch keine Einnahmen"));
+    assert!(!body.contains("Noch keine Zahlung gespeichert."));
 }
 
 #[sqlx::test]
@@ -344,7 +363,7 @@ async fn sending_the_same_form_twice_stores_one_entry(pool: PgPool) {
         assert_eq!(reply.status, StatusCode::SEE_OTHER);
     }
     let body = get(&pool, &list).await.body;
-    assert_eq!(body.matches("Honorar</a>").count(), 1);
+    assert_eq!(body.matches(r#"value="Honorar""#).count(), 1);
     assert!(body.contains("100,00\u{a0}€</span> aus 1 Eintrag"));
 
     // The same table changed and sent again is refused, not stored twice.
@@ -368,7 +387,7 @@ async fn invalid_input_is_shown_again_with_every_error(pool: PgPool) {
     let reply = post(
         &pool,
         &list,
-        &format!("entry={id}&reference=&date=31.04.2026&amount=12,505&description=+Rest+"),
+        &format!("entry={id}&version=&reference=&date=31.04.2026&amount=12,505&description=+Rest+"),
     )
     .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -394,7 +413,7 @@ async fn invalid_input_is_shown_again_with_every_error(pool: PgPool) {
     assert_eq!(body.matches(r#"aria-invalid="true""#).count(), 2);
 
     let body = get(&pool, &list).await.body;
-    assert!(body.contains("Noch keine Einnahmen oder Ausgaben erfasst."));
+    assert!(body.contains("Noch keine Zahlung gespeichert."));
 }
 
 #[sqlx::test]
@@ -644,9 +663,9 @@ async fn a_correction_is_visible_and_counted_once(pool: PgPool) {
     );
     assert!(page.body.contains("<dt>Beleg-Nr.</dt><dd>RE-2026-014</dd>"));
     let body = get(&pool, &list).await.body;
-    assert!(body.contains(r#"<td class="reference">RE-2026-014</td>"#));
-    assert_eq!(body.matches("Honorar Projekt A</a>").count(), 1);
-    assert!(body.contains("<td>Korrigiert</td>"));
+    assert!(body.contains(r#"value="RE-2026-014""#));
+    assert_eq!(body.matches(r#"value="Honorar Projekt A""#).count(), 1);
+    assert!(body.contains(r#"name="version" value="2""#));
     assert!(body.contains("29.000,00\u{a0}€</span> aus 1 Eintrag"));
     assert!(!body.contains("30.000,00"));
 }
@@ -757,8 +776,8 @@ async fn a_cancelled_entry_stays_visible_and_stops_counting(pool: PgPool) {
         ]
     );
     let body = get(&pool, &list).await.body;
-    assert!(body.contains(r#"<tr class="cancelled">"#));
-    assert!(body.contains("<td>Storniert</td>"));
+    assert!(body.contains("row-cancelled"));
+    assert!(body.contains(r#"<td class="cell cell-storno">storniert</td>"#));
     assert!(body.contains("0,00\u{a0}€</span> aus 0 Einträgen"));
 
     // Neither correcting nor cancelling again changes anything.
@@ -872,7 +891,7 @@ async fn a_beleg_nr_may_stand_in_for_the_description(pool: PgPool) {
     let reply = post(&pool, &list, &table).await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
     let body = get(&pool, &list).await.body;
-    assert!(body.contains(">Beleg RE-2026-014</a>"));
+    assert!(body.contains(r#"value="RE-2026-014""#));
     let entry = format!("{list}/{}", ids[0]);
     let page = get(&pool, &entry).await.body;
     assert!(page.contains("<h1>Einnahme: Beleg RE-2026-014</h1>"));
@@ -898,7 +917,7 @@ async fn column_widths_come_from_their_cookie_or_the_default(pool: PgPool) {
             .collect()
     };
     let default = get(&pool, &list).await.body;
-    assert_eq!(widths(&default), ["56", "136", "120", "136"]);
+    assert_eq!(widths(&default), ["56", "136", "136", "136", "88"]);
     assert!(default.contains("<col>"), "Beschreibung takes the rest");
     assert!(!default.contains("is-wide"));
 
@@ -907,10 +926,13 @@ async fn column_widths_come_from_their_cookie_or_the_default(pool: PgPool) {
         with_cookie("theme=dark; entry-column-widths=200.96.150"),
     )
     .await;
-    assert_eq!(widths(&set.body), ["56", "200", "96", "150"]);
+    assert_eq!(widths(&set.body), ["56", "200", "96", "150", "88"]);
 
     let wide = send(&pool, with_cookie("entry-column-widths=136.120.136.2400")).await;
-    assert_eq!(widths(&wide.body), ["56", "136", "120", "136", "2400"]);
+    assert_eq!(
+        widths(&wide.body),
+        ["56", "136", "120", "136", "2400", "88"]
+    );
     assert!(wide.body.contains(r#"class="sheet-scroll is-wide""#));
 
     // An earlier version's cookie held shares of the table; read as
@@ -922,4 +944,148 @@ async fn column_widths_come_from_their_cookie_or_the_default(pool: PgPool) {
     // Widths out of bounds are ignored.
     let broken = send(&pool, with_cookie("entry-column-widths=20.20.20")).await;
     assert_eq!(widths(&broken.body), widths(&default));
+}
+
+/// The rows of the grid on `body` as a browser sends them: entry,
+/// version, Beleg-Nr., date, amount and description, in order.
+fn grid_rows(body: &str) -> Vec<[String; 6]> {
+    let value_after = |from: usize, name: &str| -> (String, usize) {
+        let at = from + body[from..].find(&format!(r#"name="{name}""#)).unwrap();
+        let start = at + body[at..].find(r#"value=""#).unwrap() + r#"value=""#.len();
+        let end = start + body[start..].find('"').unwrap();
+        (body[start..end].to_owned(), end)
+    };
+    let mut rows = Vec::new();
+    let mut position = 0;
+    while let Some(found) = body[position..].find(r#"name="entry""#) {
+        let mut at = position + found;
+        let mut row: [String; 6] = Default::default();
+        for (slot, name) in row.iter_mut().zip([
+            "entry",
+            "version",
+            "reference",
+            "date",
+            "amount",
+            "description",
+        ]) {
+            let (value, end) = value_after(at, name);
+            *slot = value;
+            at = end;
+        }
+        rows.push(row);
+        position = at;
+    }
+    rows
+}
+
+/// The grid as a form body, with `change` applied to its rows and the
+/// Storno boxes of the rows numbered in `cancel` ticked.
+fn grid_form(rows: &[[String; 6]], cancel: &[usize]) -> String {
+    let mut fields: Vec<String> = Vec::new();
+    for row in rows {
+        for (name, value) in [
+            "entry",
+            "version",
+            "reference",
+            "date",
+            "amount",
+            "description",
+        ]
+        .iter()
+        .zip(row)
+        {
+            fields.push(format!("{name}={}", encode(value)));
+        }
+    }
+    for &number in cancel {
+        fields.push(format!("cancel={}", rows[number - 1][0]));
+    }
+    fields.join("&")
+}
+
+#[sqlx::test]
+async fn saved_rows_are_corrected_and_cancelled_in_the_grid(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "receipt", "15.03.2026", "1.000", "Honorar").await;
+    add(&pool, &list, "expense", "01.02.2026", "49,90", "Software").await;
+
+    let page = get(&pool, &list).await.body;
+    let mut rows = grid_rows(&page);
+    // Saved first, by payment date, each with its version and a link to
+    // its history; then the empty rows.
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[0][1], "1");
+    assert_eq!(rows[0][4], "-49,90");
+    assert_eq!(rows[1][5], "Honorar");
+    assert_eq!(rows[2][1], "");
+    assert!(page.contains(&format!(
+        r#"<a href="{list}/{}"><span class="sheet-row-prefix">Zeile </span>1"#,
+        rows[0][0]
+    )));
+    assert!(page.contains(r#"aria-label="Stornieren, Zeile 1""#));
+    assert!(
+        !page.contains(r#"aria-label="Stornieren, Zeile 3""#),
+        "new rows have no Storno box"
+    );
+
+    rows[1][4] = "1.100".to_owned();
+    let reply = post(&pool, &list, &grid_form(&rows, &[1])).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    assert_eq!(reply.location, stored(&list, 0, 1, 1));
+    let page = get(&pool, reply.location.as_deref().unwrap()).await.body;
+    assert!(page.contains("1 Korrektur und 1 Stornierung gespeichert"));
+    assert!(page.contains("1.100,00\u{a0}€</span> aus 1 Eintrag"));
+    assert!(page.contains("0,00\u{a0}€</span> aus 0 Einträgen"));
+    assert!(page.contains("row-cancelled"));
+    let rows_after = grid_rows(&page);
+    assert_eq!(rows_after[1][1], "2");
+
+    // The same grid sent again stores nothing more.
+    let again = post(&pool, &list, &grid_form(&rows, &[1])).await;
+    assert_eq!(again.status, StatusCode::SEE_OTHER, "{}", again.body);
+    let body = get(&pool, &list).await.body;
+    assert!(body.contains(r#"name="version" value="2""#));
+    assert!(!body.contains(r#"name="version" value="3""#));
+}
+
+#[sqlx::test]
+async fn a_row_changed_and_ticked_for_storno_is_refused(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "expense", "01.02.2026", "49,90", "Software").await;
+    let mut rows = grid_rows(&get(&pool, &list).await.body);
+    rows[0][4] = "-59,90".to_owned();
+    let reply = post(&pool, &list, &grid_form(&rows, &[1])).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains(r##"<a href="#reference-1">Zeile 1: Entweder die Angaben ändern oder die Zahlung stornieren"##));
+}
+
+#[sqlx::test]
+async fn a_row_changed_elsewhere_is_not_overwritten(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    add(&pool, &list, "expense", "01.02.2026", "49,90", "Software").await;
+    let mut rows = grid_rows(&get(&pool, &list).await.body);
+    // Another tab corrects it meanwhile.
+    let entry = format!("{list}/{}", rows[0][0]);
+    let corrected = post(
+        &pool,
+        &format!("{entry}/correct"),
+        &correction(1, "expense", "01.02.2026", "39,90", "Software"),
+    )
+    .await;
+    assert_eq!(corrected.status, StatusCode::SEE_OTHER);
+
+    rows[0][4] = "-59,90".to_owned();
+    let reply = post(&pool, &list, &grid_form(&rows, &[])).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains("inzwischen an anderer Stelle geändert"));
+    assert!(
+        reply
+            .body
+            .contains("Eingegeben war: 01.02.2026 | -59,90 | Software.")
+    );
+    let shown = grid_rows(&reply.body);
+    assert_eq!(shown[0][4], "-39,90");
+    assert_eq!(shown[0][1], "2");
+    let body = get(&pool, &list).await.body;
+    assert!(body.contains(r#"value="-39,90""#));
 }

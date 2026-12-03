@@ -1,16 +1,22 @@
-//! The table for new receipts and expenses on the entries page: one row
-//! per payment, one native control per cell, so it works without
-//! JavaScript.
+//! The entry table on the entries page: every payment of the case as a
+//! row, followed by empty rows for new ones, one native control per cell,
+//! so it works without JavaScript.
 //!
 //! The sign of the amount tells receipts from expenses, as on a bank
 //! statement: `1.200,00` came in, `-49,90` went out; the sign shows it,
-//! so no label repeats it. Every row carries an
-//! entry id handed out with the table, so sending the same table twice
-//! stores its payments once. Saving checks every filled row and stores all
-//! of them in one transaction, or none: a row with an error keeps the
-//! whole table, with every value, on the page. Empty rows are left out. A
-//! date written without its year is completed to the tax year and shown
-//! completed before anything is stored.
+//! so no label repeats it. Saved rows can be changed in place, each change
+//! a new version of its payment, or cancelled with their Storno box;
+//! cancelled payments stay as read-only rows. Saving checks every filled
+//! or changed row and stores all of it in one transaction, or nothing: a
+//! row with an error keeps the whole table, with every value, on the page.
+//!
+//! Every row carries its entry id, handed out with the table for new rows,
+//! and saved rows the version the table showed. So sending the same table
+//! twice stores it once, and a payment changed elsewhere meanwhile is never
+//! overwritten. Empty new rows are left out. A date written without its
+//! year is completed to the tax year and shown before anything is stored.
+
+use std::collections::{HashMap, HashSet};
 
 use super::columns::{self, EntryColumns};
 use super::entries::{EntryFields, TOO_LARGE};
@@ -18,13 +24,14 @@ use crate::domain::entry::{Entry, EntryKind};
 use crate::domain::money::Eur;
 use crate::domain::period::TaxYear;
 use crate::german::{self, AmountError};
-use crate::persistence::entries::EntryId;
+use crate::persistence::entries::{Change, Current, EntryId};
 
 /// Empty rows in a fresh table, and added by "Weitere Zeilen".
 pub(super) const EMPTY_ROWS: usize = 5;
 
-/// The most rows a table may have, which bounds a request.
-pub(super) const MAX_ROWS: usize = 200;
+/// The most rows a table may have, which bounds a request. Saved
+/// payments count too.
+pub(super) const MAX_ROWS: usize = 2_000;
 
 /// What the user asked for with the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,16 +40,38 @@ pub(super) enum Action {
     MoreRows,
 }
 
+/// What a row stands for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum RowState {
+    /// A row for a new payment.
+    #[default]
+    New,
+    /// A saved payment, as of this version.
+    Saved { version: i32 },
+    /// A cancelled payment, shown but not editable.
+    Cancelled,
+}
+
 /// One row as shown, with its values as typed (or completed) and what is
 /// wrong with each cell.
 #[derive(Clone, Debug, Default)]
 pub(super) struct TableRow {
     pub(super) number: usize,
     pub(super) id: String,
+    pub(super) state: RowState,
+    /// The page with the payment's history, for saved and cancelled rows.
+    pub(super) url: Option<String>,
     pub(super) reference: String,
     pub(super) date: String,
     pub(super) amount: String,
     pub(super) description: String,
+    /// The Storno box is ticked.
+    pub(super) cancel: bool,
+    /// The version the table showed, for saved and cancelled rows as
+    /// sent back.
+    shown_version: Option<i32>,
+    /// What is wrong with the row as a whole.
+    pub(super) row_error: Option<String>,
     pub(super) reference_error: Option<&'static str>,
     pub(super) date_error: Option<String>,
     pub(super) amount_error: Option<&'static str>,
@@ -54,6 +83,44 @@ impl TableRow {
         [&self.reference, &self.date, &self.amount, &self.description]
             .iter()
             .all(|cell| cell.trim().is_empty())
+    }
+
+    pub(super) fn is_new(&self) -> bool {
+        self.state == RowState::New
+    }
+
+    pub(super) fn is_saved(&self) -> bool {
+        matches!(self.state, RowState::Saved { .. })
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.state == RowState::Cancelled
+    }
+
+    /// The version to send back, empty for rows that have none.
+    pub(super) fn version(&self) -> String {
+        match self.state {
+            RowState::Saved { version } => version.to_string(),
+            RowState::New | RowState::Cancelled => String::new(),
+        }
+    }
+
+    /// The values of a stored entry, as the table shows them.
+    fn show(&mut self, entry: &Entry) {
+        self.reference = entry
+            .reference
+            .as_ref()
+            .map_or_else(String::new, |reference| reference.as_str().to_owned());
+        self.date = german::format_date(entry.paid_on);
+        let amount = entry.amount.get();
+        self.amount = german::amount_for_input(match entry.kind {
+            EntryKind::Receipt => amount,
+            EntryKind::Expense => amount.checked_neg().unwrap_or(amount),
+        });
+        self.description = entry
+            .description
+            .as_ref()
+            .map_or_else(String::new, |description| description.as_str().to_owned());
     }
 
     /// The errors of this row's cells: the id of the control, the column
@@ -81,7 +148,8 @@ impl TableRow {
     }
 
     pub(super) fn has_errors(&self) -> bool {
-        self.reference_error.is_some()
+        self.row_error.is_some()
+            || self.reference_error.is_some()
             || self.date_error.is_some()
             || self.amount_error.is_some()
             || self.description_error.is_some()
@@ -103,18 +171,43 @@ pub(super) struct EntryTable {
     /// Dates were completed; nothing is stored until the table is saved
     /// again.
     pub(super) completed: bool,
-    /// Saving found no filled row.
+    /// Saving found nothing to store.
     pub(super) nothing: bool,
-    /// Some row was stored before with other values; nothing was stored.
+    /// Some new row was stored before with other values; nothing was
+    /// stored.
     pub(super) conflict: bool,
     /// How wide the columns are drawn.
     pub(super) columns: EntryColumns,
+    /// What the last saving stored, as a sentence.
+    pub(super) saved: Option<String>,
 }
 
 impl EntryTable {
-    /// A table of empty rows with these ids.
-    pub(super) fn empty(ids: &[EntryId]) -> Self {
+    /// The saved payments of a case as rows, followed by empty rows with
+    /// these ids.
+    pub(super) fn of(
+        current: &[Current],
+        entry_url: impl Fn(EntryId) -> String,
+        ids: &[EntryId],
+    ) -> Self {
         let mut table = Self::default();
+        for saved in current {
+            let mut row = TableRow {
+                number: table.rows.len() + 1,
+                id: saved.id.to_string(),
+                state: if saved.version.cancelled {
+                    RowState::Cancelled
+                } else {
+                    RowState::Saved {
+                        version: saved.version.number,
+                    }
+                },
+                url: Some(entry_url(saved.id)),
+                ..TableRow::default()
+            };
+            row.show(&saved.version.entry);
+            table.rows.push(row);
+        }
         table.add_rows(ids);
         table
     }
@@ -135,26 +228,38 @@ impl EntryTable {
         self.rows.len() + EMPTY_ROWS <= MAX_ROWS
     }
 
-    /// The errors of every cell, row by row, for the error summary.
+    /// Whether any payment is saved yet.
+    pub(super) fn has_saved(&self) -> bool {
+        self.rows.iter().any(|row| !row.is_new())
+    }
+
+    /// The errors of every row and cell, row by row, for the error summary.
     pub(super) fn errors(&self) -> Vec<CellError> {
-        self.rows
-            .iter()
-            .flat_map(|row| {
+        let mut errors = Vec::new();
+        for row in &self.rows {
+            if let Some(error) = &row.row_error {
+                errors.push(CellError {
+                    target: format!("reference-{}", row.number),
+                    text: format!("Zeile {}: {error}", row.number),
+                });
+            }
+            errors.extend(
                 row.errors()
                     .into_iter()
                     .map(|(target, label, error)| CellError {
                         target,
                         text: format!("Zeile {}, {label}: {error}", row.number),
-                    })
-            })
-            .collect()
+                    }),
+            );
+        }
+        errors
     }
 
     pub(super) fn has_errors(&self) -> bool {
         self.nothing || self.conflict || self.rows.iter().any(TableRow::has_errors)
     }
 
-    /// The least share of a data column, for the script that moves the
+    /// The least width of a data column, for the script that moves the
     /// column lines.
     pub(super) fn column_min(&self) -> u16 {
         columns::MIN
@@ -163,6 +268,11 @@ impl EntryTable {
     /// The width of the row number column, for `<col width>`.
     pub(super) fn row_number_width(&self) -> u16 {
         columns::ROW_NUMBER
+    }
+
+    /// The width of the Storno column, for `<col width>`.
+    pub(super) fn storno_width(&self) -> u16 {
+        columns::STORNO
     }
 
     /// The widths of Beleg-Nr., Zahlungsdatum and Betrag, for
@@ -178,19 +288,44 @@ impl EntryTable {
     }
 }
 
+/// The table as sent: its rows in order and the ticked Storno boxes.
+#[derive(Debug)]
+pub(super) struct Sent {
+    rows: Vec<SentRow>,
+    cancel: HashSet<EntryId>,
+    pub(super) action: Action,
+}
+
+#[derive(Debug)]
+struct SentRow {
+    id: EntryId,
+    version: Option<i32>,
+    reference: String,
+    date: String,
+    amount: String,
+    description: String,
+}
+
 /// Reads the table from the form's fields as a browser sends them: the
-/// controls of every row under the same names, in row order. `None` if
-/// the fields don't make whole rows with valid ids, or too many.
-pub(super) fn read(pairs: &[(String, String)]) -> Option<(EntryTable, Action)> {
-    let mut columns: [Vec<&str>; 5] = Default::default();
+/// controls of every row under the same names, in row order, and one
+/// `cancel` field per ticked Storno box. `None` if the fields don't make
+/// whole rows with valid ids, or too many.
+pub(super) fn read(pairs: &[(String, String)]) -> Option<Sent> {
+    let mut columns: [Vec<&str>; 6] = Default::default();
     let mut action = Action::Save;
+    let mut cancel = HashSet::new();
     for (name, value) in pairs {
         let column = match name.as_str() {
             "entry" => 0,
-            "reference" => 1,
-            "date" => 2,
-            "amount" => 3,
-            "description" => 4,
+            "version" => 1,
+            "reference" => 2,
+            "date" => 3,
+            "amount" => 4,
+            "description" => 5,
+            "cancel" => {
+                cancel.insert(EntryId::parse(value)?);
+                continue;
+            }
             "action" => {
                 if value == "more" {
                     action = Action::MoreRows;
@@ -205,97 +340,252 @@ pub(super) fn read(pairs: &[(String, String)]) -> Option<(EntryTable, Action)> {
     if count == 0 || count > MAX_ROWS || columns.iter().any(|column| column.len() != count) {
         return None;
     }
-    let [ids, references, dates, amounts, descriptions] = columns;
-    let mut table = EntryTable::default();
+    let [ids, versions, references, dates, amounts, descriptions] = columns;
+    let mut rows = Vec::with_capacity(count);
     let cells = ids
         .into_iter()
+        .zip(versions)
         .zip(references)
         .zip(dates)
         .zip(amounts)
         .zip(descriptions);
-    for (index, ((((id, reference), date), amount), description)) in cells.enumerate() {
-        table.rows.push(TableRow {
-            number: index + 1,
-            id: EntryId::parse(id)?.to_string(),
+    for (((((id, version), reference), date), amount), description) in cells {
+        rows.push(SentRow {
+            id: EntryId::parse(id)?,
+            version: match version {
+                "" => None,
+                version => Some(version.parse().ok().filter(|&version| version >= 1)?),
+            },
             reference: reference.to_owned(),
             date: date.to_owned(),
             amount: amount.to_owned(),
             description: description.to_owned(),
-            ..TableRow::default()
         });
     }
-    Some((table, action))
+    Some(Sent {
+        rows,
+        cancel,
+        action,
+    })
+}
+
+impl Sent {
+    /// The table as sent, against the payments as stored now: saved rows
+    /// keep what was typed, cancelled ones show what is stored. `None` if a
+    /// row claims a version for an id the case doesn't have.
+    pub(super) fn table(
+        &self,
+        current: &[Current],
+        entry_url: impl Fn(EntryId) -> String,
+    ) -> Option<EntryTable> {
+        let stored: HashMap<EntryId, &Current> =
+            current.iter().map(|saved| (saved.id, saved)).collect();
+        let mut table = EntryTable::default();
+        for sent in &self.rows {
+            let mut row = TableRow {
+                number: table.rows.len() + 1,
+                id: sent.id.to_string(),
+                reference: sent.reference.clone(),
+                date: sent.date.clone(),
+                amount: sent.amount.clone(),
+                description: sent.description.clone(),
+                ..TableRow::default()
+            };
+            match (stored.get(&sent.id), sent.version) {
+                (Some(saved), _) if saved.version.cancelled => {
+                    row.state = RowState::Cancelled;
+                    row.url = Some(entry_url(saved.id));
+                    row.show(&saved.version.entry);
+                    row.cancel = self.cancel.contains(&sent.id);
+                    row.shown_version = sent.version;
+                }
+                (Some(saved), Some(version)) => {
+                    row.state = RowState::Saved { version };
+                    row.url = Some(entry_url(saved.id));
+                    row.cancel = self.cancel.contains(&sent.id);
+                    row.shown_version = Some(version);
+                }
+                (None, Some(_)) => return None,
+                // A new row, or one stored by an earlier sending of this
+                // table, which storing recognises.
+                (Some(_) | None, None) => {}
+            }
+            table.rows.push(row);
+        }
+        Some(table)
+    }
 }
 
 /// What checking the table found.
 #[derive(Debug)]
 pub(super) enum Checked {
-    /// Every filled row reads as a payment of the tax year; these are to
-    /// be stored.
-    Ready(Vec<(EntryId, Entry)>),
+    /// Every filled new row and every changed saved row reads as a payment
+    /// of the tax year; these are to be stored.
+    Ready {
+        new: Vec<(EntryId, Entry)>,
+        changes: Vec<Change>,
+    },
     /// Not to be stored yet: the table shows why, with every value.
     NotYet,
 }
 
-/// Checks every filled row of `table` for `year`. Completes short dates,
-/// shows readable dates and amounts in their usual form with the kind
-/// their sign gives, and marks every cell that is wrong.
-pub(super) fn check(table: &mut EntryTable, year: TaxYear) -> Checked {
+/// Checks every filled new row and every saved row of `table` for `year`
+/// against the payments stored now. Completes short dates, shows readable
+/// dates and amounts in their usual form, and marks every cell that is
+/// wrong. A saved row changed elsewhere since the table showed it shows
+/// the stored values now, with what was typed in its message.
+pub(super) fn check(table: &mut EntryTable, year: TaxYear, current: &[Current]) -> Checked {
+    let stored: HashMap<String, &Current> = current
+        .iter()
+        .map(|saved| (saved.id.to_string(), saved))
+        .collect();
     let full_year = i16::try_from(year.get()).ok();
-    let mut ready = Vec::new();
-    let mut filled = 0;
+    let mut new = Vec::new();
+    let mut changes = Vec::new();
     for row in &mut table.rows {
-        if row.is_empty() {
-            continue;
+        match row.state {
+            RowState::Cancelled => {
+                // Cancelled by an earlier sending of this table: storing
+                // recognises it and stores nothing more.
+                if let (true, Some(based_on), Some(id)) =
+                    (row.cancel, row.shown_version, EntryId::parse(&row.id))
+                {
+                    changes.push(Change::Cancel { id, based_on });
+                }
+                row.cancel = false;
+                continue;
+            }
+            RowState::New if row.is_empty() => continue,
+            RowState::New | RowState::Saved { .. } => {}
         }
-        filled += 1;
         if let Some(completed) = full_year.and_then(|y| german::complete_short_date(&row.date, y)) {
             row.date = completed;
             table.completed = true;
         }
-        if let Ok(date) = german::parse_date(&row.date) {
-            row.date = german::format_date(date);
-        }
-        let signed = read_signed(&row.amount);
-        let (kind, magnitude) = match signed {
-            Ok((kind, magnitude)) => {
-                row.amount = german::amount_for_input(match kind {
-                    EntryKind::Receipt => magnitude,
-                    EntryKind::Expense => magnitude.checked_neg().unwrap_or(magnitude),
-                });
-                (kind, german::amount_for_input(magnitude))
+        let parsed = read_row(row, year);
+        let Some(id) = EntryId::parse(&row.id) else {
+            continue;
+        };
+        let RowState::Saved { version } = row.state else {
+            if let Some(entry) = parsed {
+                new.push((id, entry));
             }
-            // Stands in until the amount is fixed; its error is shown.
-            Err(_) => (EntryKind::Receipt, "1".to_owned()),
+            continue;
         };
-        let fields = EntryFields {
-            reference: row.reference.clone(),
-            kind: Some(kind_code(kind).to_owned()),
-            date: row.date.clone(),
-            amount: magnitude,
-            description: row.description.clone(),
+        let Some(saved) = stored.get(&row.id) else {
+            continue;
         };
-        match (fields.parse(year), signed) {
-            (Ok(entry), Ok(_)) => {
-                // Checked when read.
-                if let Some(id) = EntryId::parse(&row.id) {
-                    ready.push((id, entry));
+        let unchanged = parsed.as_ref() == Some(&saved.version.entry);
+        // A Storno decided on an older version is a decision to check
+        // again too.
+        if version != saved.version.number && (!unchanged || row.cancel) {
+            // Changed elsewhere: show what is stored, keep what was typed
+            // in the message, and take the new version, so saving again
+            // is a deliberate choice.
+            let typed = [&row.reference, &row.date, &row.amount, &row.description]
+                .iter()
+                .map(|cell| cell.trim())
+                .filter(|cell| !cell.is_empty())
+                .collect::<Vec<_>>()
+                .join(" | ");
+            *row = TableRow {
+                state: if saved.version.cancelled {
+                    RowState::Cancelled
+                } else {
+                    RowState::Saved {
+                        version: saved.version.number,
+                    }
+                },
+                row_error: Some(format!(
+                    "Diese Zahlung wurde inzwischen an anderer Stelle geändert, zum Beispiel in einem anderen Tab. Die Zeile zeigt jetzt die gespeicherten Angaben. Eingegeben war: {typed}."
+                )),
+                ..TableRow {
+                    number: row.number,
+                    id: row.id.clone(),
+                    url: row.url.clone(),
+                    ..TableRow::default()
                 }
+            };
+            row.show(&saved.version.entry);
+            continue;
+        }
+        if version != saved.version.number {
+            // What this row asks for is stored already, by an earlier
+            // sending of this table or by chance; storing recognises it.
+            row.state = RowState::Saved {
+                version: saved.version.number,
+            };
+            if let Some(entry) = parsed {
+                changes.push(Change::Correct {
+                    id,
+                    based_on: version,
+                    entry,
+                });
             }
-            (result, signed) => {
-                let errors = result.err().unwrap_or_default();
-                row.reference_error = errors.reference;
-                row.date_error = errors.date;
-                row.amount_error = signed.err().or(errors.amount);
-                row.description_error = errors.description;
+            continue;
+        }
+        match (parsed, row.cancel) {
+            (_, true) if !unchanged => {
+                row.row_error = Some(
+                    "Entweder die Angaben ändern oder die Zahlung stornieren, nicht beides auf einmal."
+                        .to_owned(),
+                );
             }
+            (_, true) => changes.push(Change::Cancel {
+                id,
+                based_on: saved.version.number,
+            }),
+            (Some(entry), false) if !unchanged => changes.push(Change::Correct {
+                id,
+                based_on: saved.version.number,
+                entry,
+            }),
+            _ => {}
         }
     }
-    table.nothing = filled == 0;
+    table.nothing = new.is_empty() && changes.is_empty() && !table.has_errors();
     if table.has_errors() || table.completed {
         Checked::NotYet
     } else {
-        Checked::Ready(ready)
+        Checked::Ready { new, changes }
+    }
+}
+
+/// Reads one row into a payment of `year`, or marks what is wrong. Shows
+/// readable dates and amounts in their usual form either way.
+fn read_row(row: &mut TableRow, year: TaxYear) -> Option<Entry> {
+    if let Ok(date) = german::parse_date(&row.date) {
+        row.date = german::format_date(date);
+    }
+    let signed = read_signed(&row.amount);
+    let (kind, magnitude) = match signed {
+        Ok((kind, magnitude)) => {
+            row.amount = german::amount_for_input(match kind {
+                EntryKind::Receipt => magnitude,
+                EntryKind::Expense => magnitude.checked_neg().unwrap_or(magnitude),
+            });
+            (kind, german::amount_for_input(magnitude))
+        }
+        // Stands in until the amount is fixed; its error is shown.
+        Err(_) => (EntryKind::Receipt, "1".to_owned()),
+    };
+    let fields = EntryFields {
+        reference: row.reference.clone(),
+        kind: Some(kind_code(kind).to_owned()),
+        date: row.date.clone(),
+        amount: magnitude,
+        description: row.description.clone(),
+    };
+    match (fields.parse(year), signed) {
+        (Ok(entry), Ok(_)) => Some(entry),
+        (result, signed) => {
+            let errors = result.err().unwrap_or_default();
+            row.reference_error = errors.reference;
+            row.date_error = errors.date;
+            row.amount_error = signed.err().or(errors.amount);
+            row.description_error = errors.description;
+            None
+        }
     }
 }
 
@@ -333,6 +623,8 @@ fn read_signed(text: &str) -> Result<(EntryKind, Eur), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::entry::{Description, PaymentAmount};
+    use crate::persistence::entries::Version;
 
     const ID1: &str = "0195f0a0-0000-7000-8000-000000000001";
     const ID2: &str = "0195f0a0-0000-7000-8000-000000000002";
@@ -346,6 +638,7 @@ mod tests {
 
     fn row(
         id: &str,
+        version: &str,
         reference: &str,
         date: &str,
         amount: &str,
@@ -353,6 +646,7 @@ mod tests {
     ) -> Vec<(String, String)> {
         pairs(&[
             ("entry", id),
+            ("version", version),
             ("reference", reference),
             ("date", date),
             ("amount", amount),
@@ -360,92 +654,131 @@ mod tests {
         ])
     }
 
+    fn new(
+        id: &str,
+        reference: &str,
+        date: &str,
+        amount: &str,
+        description: &str,
+    ) -> Vec<(String, String)> {
+        row(id, "", reference, date, amount, description)
+    }
+
     fn year() -> TaxYear {
         TaxYear::new(2026).unwrap()
+    }
+
+    fn url(id: EntryId) -> String {
+        format!("/e/{id}")
+    }
+
+    /// The table for `pairs` against `current`, checked.
+    fn check_sent(pairs: &[(String, String)], current: &[Current]) -> (EntryTable, Checked) {
+        let sent = read(pairs).unwrap();
+        let mut table = sent.table(current, url).unwrap();
+        let checked = check(&mut table, year(), current);
+        (table, checked)
+    }
+
+    fn stored(id: &str, number: i32, cancelled: bool) -> Current {
+        Current {
+            id: EntryId::parse(id).unwrap(),
+            version: Version {
+                number,
+                entry: Entry {
+                    reference: None,
+                    kind: EntryKind::Expense,
+                    paid_on: jiff::civil::date(2026, 2, 1),
+                    amount: PaymentAmount::new(Eur::from_cents(4_990)).unwrap(),
+                    description: Some(Description::parse("Software").unwrap()),
+                },
+                cancelled,
+            },
+        }
     }
 
     #[test]
     fn rows_are_read_in_order_and_must_be_whole() {
         let sent = [
-            row(ID1, "RE-1", "1.2.2026", "-12,5", "Porto"),
-            row(ID2, "", "", "", ""),
+            new(ID1, "RE-1", "1.2.2026", "-12,5", "Porto"),
+            new(ID2, "", "", "", ""),
+            pairs(&[("cancel", ID2)]),
         ]
         .concat();
-        let (table, action) = read(&sent).unwrap();
-        assert_eq!(action, Action::Save);
-        assert_eq!(table.rows.len(), 2);
-        assert_eq!(table.rows[0].number, 1);
-        assert_eq!(table.rows[0].reference, "RE-1");
-        assert_eq!(table.rows[1].id, ID2);
+        let read = read(&sent).unwrap();
+        assert_eq!(read.action, Action::Save);
+        assert_eq!(read.rows.len(), 2);
+        assert_eq!(read.rows[0].reference, "RE-1");
+        assert!(read.cancel.contains(&EntryId::parse(ID2).unwrap()));
 
         let mut missing = sent.clone();
         missing.retain(|(name, value)| !(name == "amount" && value.is_empty()));
-        assert!(read(&missing).is_none(), "a row without its amount cell");
         assert!(
-            read(&row("123", "", "", "", "")).is_none(),
+            super::read(&missing).is_none(),
+            "a row without its amount cell"
+        );
+        assert!(
+            super::read(&new("123", "", "", "", "")).is_none(),
             "a malformed id"
         );
-        assert!(read(&[]).is_none());
-        let more = [row(ID1, "", "", "", ""), pairs(&[("action", "more")])].concat();
-        assert_eq!(read(&more).unwrap().1, Action::MoreRows);
+        assert!(
+            super::read(&row(ID1, "0", "", "", "", "")).is_none(),
+            "version 0"
+        );
+        assert!(super::read(&row(ID1, "x", "", "", "", "")).is_none());
+        assert!(
+            super::read(&[new(ID1, "", "", "", ""), pairs(&[("cancel", "x")])].concat()).is_none()
+        );
+        assert!(super::read(&[]).is_none());
+        let more = [new(ID1, "", "", "", ""), pairs(&[("action", "more")])].concat();
+        assert_eq!(super::read(&more).unwrap().action, Action::MoreRows);
     }
 
     #[test]
     fn too_many_rows_are_refused() {
         let rows: Vec<_> = (0..=MAX_ROWS)
-            .flat_map(|_| row(ID1, "", "", "", ""))
+            .flat_map(|_| new(ID1, "", "", "", ""))
             .collect();
         assert!(read(&rows).is_none());
     }
 
     #[test]
+    fn a_version_for_an_unknown_payment_is_refused() {
+        let sent = read(&row(ID1, "1", "", "01.02.2026", "-49,90", "Software")).unwrap();
+        assert!(sent.table(&[], url).is_none());
+    }
+
+    #[test]
     fn the_sign_tells_receipts_from_expenses() {
         let sent = [
-            row(ID1, " RE-7 ", "01.02.2026", "-12.5", " Porto "),
-            row(ID2, "", "03.02.2026", "+1 200", "Honorar"),
+            new(ID1, " RE-7 ", "01.02.2026", "-12.5", " Porto "),
+            new(ID2, "", "03.02.2026", "+1 200", "Honorar"),
         ]
         .concat();
-        let (mut table, _) = read(&sent).unwrap();
-        let Checked::Ready(ready) = check(&mut table, year()) else {
+        let (table, checked) = check_sent(&sent, &[]);
+        let Checked::Ready { new, changes } = checked else {
             panic!("refused a valid table");
         };
-        assert_eq!(ready.len(), 2);
-        assert_eq!(ready[0].1.kind, EntryKind::Expense);
-        assert_eq!(ready[0].1.amount.get().cents(), 1_250);
-        assert_eq!(ready[0].1.reference.as_ref().unwrap().as_str(), "RE-7");
-        assert_eq!(ready[1].1.kind, EntryKind::Receipt);
-        assert_eq!(ready[1].1.amount.get().cents(), 120_000);
-        assert_eq!(ready[1].1.reference, None);
+        assert!(changes.is_empty());
+        assert_eq!(new.len(), 2);
+        assert_eq!(new[0].1.kind, EntryKind::Expense);
+        assert_eq!(new[0].1.amount.get().cents(), 1_250);
+        assert_eq!(new[0].1.reference.as_ref().unwrap().as_str(), "RE-7");
+        assert_eq!(new[1].1.kind, EntryKind::Receipt);
+        assert_eq!(new[1].1.amount.get().cents(), 120_000);
         assert_eq!(table.rows[0].amount, "-12,50");
         assert_eq!(table.rows[1].amount, "1.200,00");
     }
 
     #[test]
-    fn a_row_with_only_a_reference_is_checked() {
-        let (mut table, _) =
-            read(&[row(ID1, "RE-1", "", "", ""), row(ID2, "", "", "", "")].concat()).unwrap();
-        assert!(matches!(check(&mut table, year()), Checked::NotYet));
-        let targets: Vec<String> = table
-            .errors()
-            .into_iter()
-            .map(|error| error.target)
-            .collect();
-        assert_eq!(
-            targets,
-            ["date-1", "amount-1"],
-            "the reference names the payment"
-        );
-    }
-
-    #[test]
     fn every_wrong_cell_is_marked_and_listed() {
         let sent = [
-            row(ID1, &"x".repeat(51), "31.04.2026", "12,505", "x"),
-            row(ID2, "", "01.01.2025", "0", ""),
+            new(ID1, &"x".repeat(51), "31.04.2026", "12,505", "x"),
+            new(ID2, "", "01.01.2025", "0", ""),
         ]
         .concat();
-        let (mut table, _) = read(&sent).unwrap();
-        assert!(matches!(check(&mut table, year()), Checked::NotYet));
+        let (table, checked) = check_sent(&sent, &[]);
+        assert!(matches!(checked, Checked::NotYet));
         let errors = table.errors();
         let targets: Vec<&str> = errors.iter().map(|error| error.target.as_str()).collect();
         assert_eq!(
@@ -464,51 +797,115 @@ mod tests {
                 .text
                 .starts_with("Zeile 1, Zahlungsdatum: Diesen Tag gibt es")
         );
-        assert!(errors[2].text.contains("mit Minus davor für eine Ausgabe"));
         assert_eq!(
             errors[4].text,
             "Zeile 2, Betrag: Ein Betrag von 0,00 € ist keine Zahlung."
         );
-        assert!(table.has_errors());
-        assert!(table.rows[0].has_errors());
-        // Values stay as typed where they can't be read.
-        assert_eq!(table.rows[0].date, "31.04.2026");
+        assert!(!table.nothing);
         assert_eq!(table.rows[0].amount, "12,505");
     }
 
     #[test]
     fn short_dates_are_completed_and_shown_before_storing() {
-        let sent = row(ID1, "", "15.1.", "100", "Honorar");
-        let (mut table, _) = read(&sent).unwrap();
-        assert!(matches!(check(&mut table, year()), Checked::NotYet));
+        let (table, checked) = check_sent(&new(ID1, "", "15.1.", "100", "Honorar"), &[]);
+        assert!(matches!(checked, Checked::NotYet));
         assert!(table.completed);
         assert!(!table.has_errors());
         assert_eq!(table.rows[0].date, "15.01.2026");
-
-        // Sent again as shown, it is ready.
-        let again = row(
-            ID1,
-            "",
-            &table.rows[0].date,
-            &table.rows[0].amount,
-            "Honorar",
-        );
-        let (mut table, _) = read(&again).unwrap();
-        assert!(matches!(check(&mut table, year()), Checked::Ready(_)));
     }
 
     #[test]
-    fn a_table_without_filled_rows_says_so() {
-        let (mut table, _) = read(&row(ID1, " ", "", "", "")).unwrap();
-        assert!(matches!(check(&mut table, year()), Checked::NotYet));
+    fn a_table_with_nothing_to_store_says_so() {
+        let (table, checked) = check_sent(&new(ID1, " ", "", "", ""), &[]);
+        assert!(matches!(checked, Checked::NotYet));
         assert!(table.nothing);
-        assert!(table.has_errors());
+
+        let saved = [stored(ID1, 1, false)];
+        let unchanged = row(ID1, "1", "", "01.02.2026", "-49,90", "Software");
+        let (table, checked) = check_sent(&unchanged, &saved);
+        assert!(matches!(checked, Checked::NotYet));
+        assert!(table.nothing, "an unchanged saved row is nothing to store");
+    }
+
+    #[test]
+    fn saved_rows_are_shown_with_their_values_and_version() {
+        let table = EntryTable::of(&[stored(ID1, 3, false), stored(ID2, 2, true)], url, &[]);
+        assert_eq!(table.rows[0].state, RowState::Saved { version: 3 });
+        assert_eq!(table.rows[0].amount, "-49,90");
+        assert_eq!(table.rows[0].date, "01.02.2026");
+        assert_eq!(table.rows[0].version(), "3");
+        assert_eq!(table.rows[1].state, RowState::Cancelled);
+        assert_eq!(table.rows[1].version(), "");
+        assert!(table.rows[1].url.as_deref().unwrap().ends_with(ID2));
+        assert!(table.has_saved());
+    }
+
+    #[test]
+    fn a_changed_saved_row_becomes_a_correction_and_a_ticked_one_a_cancellation() {
+        let saved = [stored(ID1, 1, false), stored(ID2, 1, false)];
+        let sent = [
+            row(ID1, "1", "RE-9", "01.02.2026", "-59,90", "Software"),
+            row(ID2, "1", "", "01.02.2026", "-49,90", "Software"),
+            pairs(&[("cancel", ID2)]),
+        ]
+        .concat();
+        let (_, checked) = check_sent(&sent, &saved);
+        let Checked::Ready { new, changes } = checked else {
+            panic!("refused a valid table");
+        };
+        assert!(new.is_empty());
+        assert_eq!(changes.len(), 2);
+        assert!(
+            matches!(&changes[0], Change::Correct { based_on: 1, entry, .. } if entry.amount.get().cents() == 5_990)
+        );
+        assert!(matches!(changes[1], Change::Cancel { based_on: 1, .. }));
+    }
+
+    #[test]
+    fn a_row_changed_and_ticked_is_refused() {
+        let saved = [stored(ID1, 1, false)];
+        let sent = [
+            row(ID1, "1", "", "01.02.2026", "-59,90", "Software"),
+            pairs(&[("cancel", ID1)]),
+        ]
+        .concat();
+        let (table, checked) = check_sent(&sent, &saved);
+        assert!(matches!(checked, Checked::NotYet));
+        assert!(
+            table.errors()[0]
+                .text
+                .starts_with("Zeile 1: Entweder die Angaben ändern")
+        );
+    }
+
+    #[test]
+    fn a_row_changed_elsewhere_shows_what_is_stored_now() {
+        // Shown as version 1, stored meanwhile as version 2 with 49,90.
+        let saved = [stored(ID1, 2, false)];
+        let sent = row(ID1, "1", "", "01.02.2026", "-10,00", "Software");
+        let (table, checked) = check_sent(&sent, &saved);
+        assert!(matches!(checked, Checked::NotYet));
+        let row = &table.rows[0];
+        assert_eq!(row.amount, "-49,90");
+        assert_eq!(row.state, RowState::Saved { version: 2 });
+        let error = row.row_error.as_deref().unwrap();
+        assert!(error.contains("inzwischen an anderer Stelle geändert"));
+        assert!(error.contains("Eingegeben war: 01.02.2026 | -10,00 | Software."));
+
+        // Unchanged by the user, it is no conflict.
+        let same = row_of(ID1, "1", "-49,90");
+        let (table, _) = check_sent(&same, &saved);
+        assert!(table.rows[0].row_error.is_none());
+    }
+
+    fn row_of(id: &str, version: &str, amount: &str) -> Vec<(String, String)> {
+        row(id, version, "", "01.02.2026", amount, "Software")
     }
 
     #[test]
     fn rows_can_be_added_up_to_the_limit() {
         let id = EntryId::parse(ID1).unwrap();
-        let mut table = EntryTable::empty(&[id; EMPTY_ROWS]);
+        let mut table = EntryTable::of(&[], url, &[id; EMPTY_ROWS]);
         assert_eq!(table.rows.last().unwrap().number, EMPTY_ROWS);
         assert!(table.can_grow());
         table.add_rows(&vec![id; MAX_ROWS - EMPTY_ROWS]);

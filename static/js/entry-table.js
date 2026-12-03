@@ -33,9 +33,13 @@ function enhance(table) {
     const min = Number(table.dataset["columnMin"]);
     const columns = Array.from(table.querySelectorAll("colgroup > col"));
     const headers = Array.from(table.querySelectorAll("thead th"));
-    if (!area || !Number.isInteger(min) || columns.length !== LAST + 1 || headers.length !== columns.length) {
+    if (!area || !Number.isInteger(min) || columns.length <= LAST || headers.length !== columns.length) {
         return;
     }
+    // Columns after Beschreibung, such as Storno, keep their widths.
+    const trailing = columns
+        .slice(LAST + 1)
+        .reduce((sum, column) => sum + (Number(column.getAttribute("width")) || 0), 0);
     // Widths of the row number and the three fixed data columns, and
     // Beschreibung's own width if it has one.
     const widths = columns.slice(0, LAST).map((column) => Number(column.getAttribute("width")));
@@ -47,7 +51,7 @@ function enhance(table) {
     const names = headers.map((header) => header.textContent?.trim() ?? "");
     const rtl = getComputedStyle(table).direction === "rtl";
     /** What Beschreibung gets when it takes the rest of the content. */
-    const rest = () => area.clientWidth - widths.reduce((sum, width) => sum + width, 0) - 1;
+    const rest = () => area.clientWidth - widths.reduce((sum, width) => sum + width, 0) - trailing - 1;
     const descriptionWidth = () => description ?? Math.max(rest(), min);
     const separators = [];
     const placeHeader = () => {

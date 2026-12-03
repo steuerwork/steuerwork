@@ -9,14 +9,14 @@
   <h2 id="errors-title">Nichts gespeichert</h2>
   {% if table.conflict %}
   <p>
-    Einige dieser Zeilen wurden schon einmal gespeichert, mit anderen Angaben. Damit
-    keine Zahlung doppelt zählt, ist nichts gespeichert. Die gespeicherten Zahlungen
-    stehen in der Liste; für weitere Zahlungen die Seite neu öffnen.
+    Einige neue Zeilen wurden schon einmal gespeichert, mit anderen Angaben. Damit
+    keine Zahlung doppelt zählt, ist nichts gespeichert. Für weitere Zahlungen die
+    Seite neu öffnen.
   </p>
   {% else if table.nothing %}
-  <ul><li><a href="#date-1">Keine Zahlung eingetragen. Mindestens eine Zeile ausfüllen.</a></li></ul>
+  <ul><li><a href="#payments-title">Nichts zu speichern: keine neue Zeile ausgefüllt, keine Zahlung geändert oder storniert.</a></li></ul>
   {% else %}
-  <p>Gespeichert wird erst, wenn alle ausgefüllten Zeilen stimmen. Alle Angaben stehen noch in der Tabelle.</p>
+  <p>Gespeichert wird erst, wenn alle ausgefüllten und geänderten Zeilen stimmen. Alle Angaben stehen noch in der Tabelle.</p>
   <ul>
     {% for error in table.errors() %}<li><a href="#{{ error.target }}">{{ error.text }}</a></li>{% endfor %}
   </ul>
@@ -28,16 +28,16 @@
   <h2 id="completed-title">{% include "status_icon.html" %} Daten ergänzt, noch nichts gespeichert</h2>
   <p>
     Daten ohne Jahr sind um das Steuerjahr {{ year.unwrap() }} ergänzt. Die ergänzten
-    Zahlungsdaten in der <a href="#new-title">Tabelle</a> prüfen und erneut speichern.
+    Zahlungsdaten in der <a href="#payments-title">Tabelle</a> prüfen und erneut speichern.
   </p>
 </section>
 {% endif %}
-{% endif %}
-{% if let Some(count) = saved %}
+{% if let Some(saved) = table.saved %}
 {% let tone = "success" %}
 <section class="status-panel status-success" role="status" aria-labelledby="saved-title">
-  <h2 id="saved-title">{% include "status_icon.html" %} {% if *count == 1 %}1 Zahlung{% else %}{{ count }} Zahlungen{% endif %} gespeichert</h2>
+  <h2 id="saved-title">{% include "status_icon.html" %} {{ saved }}</h2>
 </section>
+{% endif %}
 {% endif %}
 
 <h1>Einnahmen und Ausgaben</h1>
@@ -72,7 +72,7 @@
 
 {% if year.is_some() %}
 <p class="actions">
-  <a class="button" href="#new-title">Zahlungen eintragen</a>
+  <a class="button" href="#payments-title">Zahlungen eintragen</a>
   <a class="button button-secondary" href="{{ import_url }}">Aus Tabelle einfügen</a>
 </p>
 {% else %}
@@ -102,47 +102,16 @@
   </p>
 </section>
 
-<section class="card" aria-labelledby="entries-title">
-  <h2 id="entries-title">Erfasste Zahlungen</h2>
-  {% if rows.is_empty() %}
-  <p>Noch keine Einnahmen oder Ausgaben erfasst.</p>
-  {% else %}
-  <div class="table-scroll" role="region" aria-labelledby="entries-title" tabindex="0">
-    <table class="entries">
-      <thead>
-        <tr>
-          <th scope="col">Beleg-Nr.</th>
-          <th scope="col">Zahlungsdatum</th>
-          <th scope="col">Art</th>
-          <th scope="col">Beschreibung</th>
-          <th scope="col" class="numeric">Betrag</th>
-          <th scope="col">Stand</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in rows %}
-        <tr{% if row.cancelled %} class="cancelled"{% endif %}>
-          <td class="reference">{{ row.reference }}</td>
-          <td>{{ row.date }}</td>
-          <td>{{ row.kind }}</td>
-          <td class="description"><a href="{{ row.url }}">{{ row.description }}</a></td>
-          <td class="numeric amount">{{ row.amount }}</td>
-          <td>{% if let Some(state) = row.state %}{{ state }}{% endif %}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
-</section>
-
 {% if let Some(table) = table %}
 {% let year = year.unwrap() %}
-<section class="card entry-sheet" aria-labelledby="new-title">
-  <h2 id="new-title">Neue Zahlungen</h2>
+<section class="card entry-sheet" aria-labelledby="payments-title">
+  <h2 id="payments-title">Zahlungen</h2>
   <p>
-    Eine Zeile je Zahlung. Leere Zeilen bleiben außen vor. Gespeichert wird erst,
-    wenn alle ausgefüllten Zeilen stimmen, dann alle zusammen.
+    Eine Zeile je Zahlung, nach Zahlungsdatum.
+    {% if table.has_saved() %}Gespeicherte Zahlungen lassen sich hier ändern oder stornieren;
+    darunter{% else %}Noch keine Zahlung gespeichert. Hier{% endif %} stehen leere Zeilen für neue.
+    Gespeichert wird erst, wenn alle ausgefüllten und geänderten Zeilen stimmen, dann
+    alles zusammen.
   </p>
   <div class="sheet-layout">
     <aside class="column-help" aria-labelledby="columns-title">
@@ -171,12 +140,17 @@
           Wofür, zum Beispiel Leistung und Kunde, höchstens
           {{ Description::MAX_CHARS }} Zeichen. Nötig, wenn keine Beleg-Nr. angegeben ist.
         </dd>
+        <dt>Storno</dt>
+        <dd id="help-storno">
+          Ankreuzen, um eine gespeicherte Zahlung zu stornieren. Sie bleibt mit ihrem
+          Verlauf sichtbar, zählt aber nicht mehr. Die Zeilennummer führt zum Verlauf.
+        </dd>
       </dl>
     </aside>
     <form class="sheet" id="entry-table" method="post" action="{{ list_url }}" novalidate>
-      <div class="sheet-scroll{% if table.columns.widened() %} is-wide{% endif %}" role="region" aria-labelledby="new-title">
+      <div class="sheet-scroll{% if table.columns.widened() %} is-wide{% endif %}" role="region" aria-labelledby="payments-title">
         <table class="entry-table" data-column-min="{{ table.column_min() }}">
-          <caption class="visually-hidden">Neue Zahlungen, eine Zeile je Zahlung</caption>
+          <caption class="visually-hidden">Zahlungen, eine Zeile je Zahlung</caption>
           {% let [reference_width, date_width, amount_width] = table.column_widths() %}
           <colgroup>
             <col width="{{ table.row_number_width() }}">
@@ -184,6 +158,7 @@
             <col width="{{ date_width }}">
             <col width="{{ amount_width }}">
             <col{% if let Some(width) = table.description_width() %} width="{{ width }}"{% endif %}>
+            <col width="{{ table.storno_width() }}">
           </colgroup>
           <thead>
             <tr>
@@ -192,20 +167,34 @@
               <th scope="col"><a href="#help-date">Zahlungsdatum</a></th>
               <th scope="col" class="numeric"><a href="#help-amount">Betrag</a></th>
               <th scope="col"><a href="#help-description">Beschreibung</a></th>
+              <th scope="col"><a href="#help-storno">Storno</a></th>
             </tr>
           </thead>
           <tbody>
             {% for row in table.rows %}
             {% let n = row.number %}
-            <tr id="row-{{ n }}"{% if n + 2 > table.rows.len() %} class="near-end"{% endif %}>
-              <th scope="row">
+            <tr id="row-{{ n }}" class="{% if n + 2 > table.rows.len() %}near-end{% endif %}{% if row.is_cancelled() %} row-cancelled{% endif %}">
+              <th scope="row"{% if row.row_error.is_some() %} class="cell-invalid"{% endif %}>
+                {% if let Some(url) = row.url %}
+                <a href="{{ url }}"><span class="sheet-row-prefix">Zeile </span>{{ n }}<span class="visually-hidden">, Verlauf</span></a>
+                {% else %}
                 <span class="sheet-row-prefix">Zeile </span>{{ n }}
+                {% endif %}
                 <input type="hidden" name="entry" value="{{ row.id }}">
+                <input type="hidden" name="version" value="{{ row.version() }}">
+                {% if let Some(error) = row.row_error %}<span class="cell-error" id="row-{{ n }}-error">{{ error }}</span>{% endif %}
               </th>
+              {% if row.is_cancelled() %}
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Beleg-Nr.</span>{{ row.reference }}<input type="hidden" name="reference" value="{{ row.reference }}"></td>
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Zahlungsdatum</span>{{ row.date }}<input type="hidden" name="date" value="{{ row.date }}"></td>
+              <td class="cell cell-text numeric"><span class="cell-label" aria-hidden="true">Betrag in Euro</span>{{ row.amount }}<input type="hidden" name="amount" value="{{ row.amount }}"></td>
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Beschreibung</span>{{ row.description }}<input type="hidden" name="description" value="{{ row.description }}"></td>
+              <td class="cell cell-storno">storniert</td>
+              {% else %}
               <td class="cell{% if row.reference_error.is_some() %} cell-invalid{% endif %}">
                 <span class="cell-label" aria-hidden="true">Beleg-Nr.</span>
                 <input type="text" id="reference-{{ n }}" name="reference" size="1" aria-label="Beleg-Nr., Zeile {{ n }}" value="{{ row.reference }}" autocomplete="off"
-                  aria-describedby="help-reference{% if row.reference_error.is_some() %} reference-{{ n }}-error{% endif %}"
+                  aria-describedby="help-reference{% if row.row_error.is_some() %} row-{{ n }}-error{% endif %}{% if row.reference_error.is_some() %} reference-{{ n }}-error{% endif %}"
                   {%- if row.reference_error.is_some() %} aria-invalid="true"{% endif %}>
                 {% if let Some(error) = row.reference_error %}<span class="cell-error" id="reference-{{ n }}-error">{{ error }}</span>{% endif %}
               </td>
@@ -230,6 +219,16 @@
                   {%- if row.description_error.is_some() %} aria-invalid="true"{% endif %}>
                 {% if let Some(error) = row.description_error %}<span class="cell-error" id="description-{{ n }}-error">{{ error }}</span>{% endif %}
               </td>
+              <td class="cell cell-storno">
+                {% if row.is_saved() %}
+                <label class="storno">
+                  <input type="checkbox" id="cancel-{{ n }}" name="cancel" value="{{ row.id }}" aria-label="Stornieren, Zeile {{ n }}" aria-describedby="help-storno"
+                    {%- if row.cancel %} checked{% endif %}>
+                  <span class="storno-label" aria-hidden="true">Stornieren</span>
+                </label>
+                {% endif %}
+              </td>
+              {% endif %}
             </tr>
             {% endfor %}
           </tbody>

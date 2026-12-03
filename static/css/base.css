@@ -1205,11 +1205,69 @@ table.calculation tfoot td {
   font-variant-numeric: tabular-nums;
 }
 
-.entry-table .cell {
+/* The row number of a saved payment leads to its history; the link fills
+   the cell, so all of it is the target. */
+.entry-table tbody th > a {
+  display: block;
+  min-block-size: var(--sw-target-min);
+  line-height: var(--sw-target-min);
+}
+
+/* Whatever scrolls into view, such as a cell reached with Tab, stops
+   below the sticky header row rather than behind it. */
+html:has(.entry-table) {
+  scroll-padding-block-start: 4rem;
+}
+
+.entry-table .cell,
+.entry-table tbody th {
   position: relative;
 }
 
-.entry-table .cell input {
+/* A cancelled payment: its values as text, struck through, and the word
+   "storniert" in its Storno cell, so the state isn't shown by style
+   alone. */
+.entry-table .cell-text {
+  padding-inline: var(--sw-space-8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--sw-target-min);
+}
+
+.entry-table .row-cancelled :is(td, th) {
+  color: var(--sw-text-muted);
+}
+
+.entry-table .row-cancelled .cell-text {
+  text-decoration: line-through;
+}
+
+.entry-table .cell-storno {
+  text-align: center;
+  vertical-align: middle;
+}
+
+.entry-table .storno {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--sw-target-min);
+  min-inline-size: var(--sw-target-min);
+  cursor: pointer;
+}
+
+.entry-table .storno input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+}
+
+.storno-label {
+  display: none;
+}
+
+.entry-table .cell input[type="text"] {
   display: block;
   inline-size: 100%;
   min-inline-size: 0;
@@ -1220,7 +1278,7 @@ table.calculation tfoot td {
   background: transparent;
 }
 
-.entry-table .cell input:focus-visible {
+.entry-table .cell input[type="text"]:focus-visible {
   outline-offset: calc(-1 * var(--sw-focus-ring-width));
 }
 
@@ -1233,12 +1291,12 @@ table.calculation tfoot td {
    as spreadsheets mark a comment. Its message is in the cell too, shown
    as a bubble over the cells below while the cell has focus or the
    pointer; otherwise only screen readers and the summary carry it. */
-.entry-table .cell-invalid input {
+.entry-table .cell-invalid input[type="text"] {
   outline: 2px solid var(--sw-danger);
   outline-offset: -2px;
 }
 
-.entry-table .cell-invalid input:focus-visible {
+.entry-table .cell-invalid input[type="text"]:focus-visible {
   outline: var(--sw-focus-ring-width) solid var(--sw-focus);
   outline-offset: calc(-1 * var(--sw-focus-ring-width));
 }
@@ -1341,7 +1399,7 @@ table.calculation tfoot td {
     text-align: start;
   }
 
-  .entry-table .cell input {
+  .entry-table .cell input[type="text"] {
     border: 1px solid var(--sw-control-border);
     border-radius: var(--sw-radius-control);
     background: var(--sw-surface);
@@ -1373,6 +1431,25 @@ table.calculation tfoot td {
     display: block;
     margin-block-end: var(--sw-space-4);
     font-weight: var(--sw-font-weight-semibold);
+  }
+
+  .entry-table .cell-text {
+    padding-inline: 0;
+    line-height: inherit;
+    white-space: normal;
+  }
+
+  .entry-table :is(.cell-storno, td.numeric) {
+    text-align: start;
+  }
+
+  .entry-table .storno {
+    gap: var(--sw-space-8);
+    justify-content: start;
+  }
+
+  .storno-label {
+    display: inline;
   }
 
   .entry-table .cell-error {

@@ -60,19 +60,6 @@ pub enum Created {
     AlreadyExists,
 }
 
-/// Whether new entries were stored together.
-#[derive(Debug, PartialEq, Eq)]
-pub enum CreatedAll {
-    /// All of them, this many.
-    Yes(usize),
-    /// Every one of them exists already in this case with exactly these
-    /// values, because the same table was sent twice. Nothing was written.
-    AlreadyStored,
-    /// Some id exists already, with other values or in another case.
-    /// Nothing was written.
-    Conflict,
-}
-
 /// Whether a change to an entry was stored.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Saved {
@@ -190,35 +177,191 @@ pub async fn create(
     Ok(Created::Yes)
 }
 
-/// Stores new entries all together or not at all, each under an id from
-/// [`new_ids`]. If any id exists already, nothing is stored; if they all
-/// exist in this case with these values as their first version, the same
-/// entries were sent twice and the result says so.
-pub async fn create_all(
+/// A change to a saved entry from the entry table, based on the version
+/// the table showed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// New values for the entry.
+    Correct {
+        id: EntryId,
+        based_on: i32,
+        entry: Entry,
+    },
+    /// Cancels the entry, keeping its values.
+    Cancel { id: EntryId, based_on: i32 },
+}
+
+impl Change {
+    fn id(&self) -> EntryId {
+        match self {
+            Self::Correct { id, .. } | Self::Cancel { id, .. } => *id,
+        }
+    }
+
+    fn based_on(&self) -> i32 {
+        match self {
+            Self::Correct { based_on, .. } | Self::Cancel { based_on, .. } => *based_on,
+        }
+    }
+}
+
+/// Whether the entry table was stored.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TableSaved {
+    /// Everything is stored now; what an earlier sending of the same table
+    /// stored already was not stored again.
+    Yes,
+    /// These saved entries were changed elsewhere since the table showed
+    /// them, to something else than this table asks for. Nothing was
+    /// written.
+    Changed(Vec<EntryId>),
+    /// A new row's id exists already with other values or in another
+    /// case. Nothing was written.
+    Taken,
+}
+
+/// Stores what the entry table asks for, all together or not at all: new
+/// entries, each under an id from [`new_ids`], and changes to saved ones,
+/// each only if the entry is still at the version the table showed.
+///
+/// Sending the same table twice stores it once: a new entry that exists
+/// with the same first version, and a change that the entry shows
+/// already, are left as they are.
+pub async fn save_table(
     pool: &PgPool,
     tenant: TenantId,
     case: CaseId,
     new: &[(EntryId, Entry)],
-) -> Result<CreatedAll, sqlx::Error> {
-    if new.is_empty() {
-        return Ok(CreatedAll::Yes(0));
-    }
-    let ids: Vec<Uuid> = new.iter().map(|(id, _)| id.0).collect();
+    changes: &[Change],
+) -> Result<TableSaved, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let inserted = sqlx::query(
+    // One table at a time per case, so two tabs can't interleave.
+    sqlx::query("SELECT 1 FROM tax_case WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(tenant.0)
+        .bind(case.uuid())
+        .fetch_one(&mut *tx)
+        .await?;
+
+    let mut changed = Vec::new();
+    let mut to_apply = Vec::new();
+    for change in changes {
+        let Some(latest) = latest_version(&mut tx, tenant, case, change.id()).await? else {
+            changed.push(change.id());
+            continue;
+        };
+        let applied_already = match change {
+            Change::Correct { entry, .. } => !latest.cancelled && latest.entry == *entry,
+            Change::Cancel { .. } => latest.cancelled,
+        };
+        if latest.number == change.based_on() && !applied_already {
+            to_apply.push((change, latest));
+        } else if !applied_already {
+            changed.push(change.id());
+        }
+    }
+    if !changed.is_empty() {
+        return Ok(TableSaved::Changed(changed));
+    }
+
+    let ids: Vec<Uuid> = new.iter().map(|(id, _)| id.0).collect();
+    let distinct: std::collections::HashSet<&Uuid> = ids.iter().collect();
+    if distinct.len() != ids.len() {
+        return Ok(TableSaved::Taken);
+    }
+    let inserted: Vec<Uuid> = sqlx::query_scalar(
         "INSERT INTO entry (tenant_id, case_id, id) \
-         SELECT $1, $2, id FROM unnest($3::uuid[]) AS id ON CONFLICT DO NOTHING",
+         SELECT $1, $2, id FROM unnest($3::uuid[]) AS id ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(tenant.0)
     .bind(case.uuid())
     .bind(&ids)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if usize::try_from(inserted).ok() != Some(new.len()) {
-        tx.rollback().await?;
-        return already_stored(pool, tenant, case, new).await;
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut fresh = Vec::with_capacity(inserted.len());
+    for (id, entry) in new {
+        if inserted.contains(&id.0) {
+            fresh.push((*id, entry));
+            continue;
+        }
+        // Not inserted: stored before, by this table if with these values.
+        let first: Option<Row> = sqlx::query_as(
+            "SELECT v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
+                 v.amount_cents, v.description, v.cancelled, v.reference \
+             FROM entry e JOIN entry_version v \
+                 ON v.tenant_id = e.tenant_id AND v.entry_id = e.id AND v.version = 1 \
+             WHERE e.tenant_id = $1 AND e.case_id = $2 AND e.id = $3",
+        )
+        .bind(tenant.0)
+        .bind(case.uuid())
+        .bind(id.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match first.map(decode).transpose()? {
+            Some(version) if version.entry == *entry => {}
+            _ => return Ok(TableSaved::Taken),
+        }
     }
+    insert_first_versions(&mut tx, tenant, &fresh).await?;
+    for (change, latest) in to_apply {
+        let (entry, cancelled) = match change {
+            Change::Correct { entry, .. } => (entry, false),
+            Change::Cancel { .. } => (&latest.entry, true),
+        };
+        insert_version(
+            &mut tx,
+            tenant,
+            change.id(),
+            latest.number + 1,
+            entry,
+            cancelled,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(TableSaved::Yes)
+}
+
+/// The latest version of an entry of the case, locking the entry until
+/// the transaction ends.
+async fn latest_version(
+    tx: &mut sqlx::PgConnection,
+    tenant: TenantId,
+    case: CaseId,
+    id: EntryId,
+) -> Result<Option<Version>, sqlx::Error> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM entry WHERE tenant_id = $1 AND case_id = $2 AND id = $3 FOR UPDATE",
+    )
+    .bind(tenant.0)
+    .bind(case.uuid())
+    .bind(id.0)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if locked.is_none() {
+        return Ok(None);
+    }
+    let row: Row = sqlx::query_as(
+        "SELECT entry_id, version, kind, to_char(paid_on, 'YYYY-MM-DD'), amount_cents, \
+             description, cancelled, reference \
+         FROM entry_version WHERE tenant_id = $1 AND entry_id = $2 \
+         ORDER BY version DESC LIMIT 1",
+    )
+    .bind(tenant.0)
+    .bind(id.0)
+    .fetch_one(&mut *tx)
+    .await?;
+    decode(row).map(Some)
+}
+
+async fn insert_first_versions(
+    tx: &mut sqlx::PgConnection,
+    tenant: TenantId,
+    new: &[(EntryId, &Entry)],
+) -> Result<(), sqlx::Error> {
+    if new.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = new.iter().map(|(id, _)| id.0).collect();
     let kinds: Vec<&str> = new.iter().map(|(_, entry)| kind_code(entry.kind)).collect();
     let days: Vec<String> = new
         .iter()
@@ -250,45 +393,9 @@ pub async fn create_all(
     .bind(cents)
     .bind(descriptions)
     .bind(references)
-    .execute(&mut *tx)
+    .execute(tx)
     .await?;
-    tx.commit().await?;
-    Ok(CreatedAll::Yes(new.len()))
-}
-
-/// Whether every one of `new` is stored in this case with these values as
-/// its first version.
-async fn already_stored(
-    pool: &PgPool,
-    tenant: TenantId,
-    case: CaseId,
-    new: &[(EntryId, Entry)],
-) -> Result<CreatedAll, sqlx::Error> {
-    let ids: Vec<Uuid> = new.iter().map(|(id, _)| id.0).collect();
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
-             v.amount_cents, v.description, v.cancelled, v.reference \
-         FROM entry e JOIN entry_version v \
-             ON v.tenant_id = e.tenant_id AND v.entry_id = e.id AND v.version = 1 \
-         WHERE e.tenant_id = $1 AND e.case_id = $2 AND e.id = ANY($3)",
-    )
-    .bind(tenant.0)
-    .bind(case.uuid())
-    .bind(&ids)
-    .fetch_all(pool)
-    .await?;
-    let mut stored = std::collections::HashMap::new();
-    for row in rows {
-        let id = EntryId(row.0);
-        stored.insert(id, decode(row)?.entry);
-    }
-    let same =
-        stored.len() == new.len() && new.iter().all(|(id, entry)| stored.get(id) == Some(entry));
-    Ok(if same {
-        CreatedAll::AlreadyStored
-    } else {
-        CreatedAll::Conflict
-    })
+    Ok(())
 }
 
 /// Stores `entry` as the next version, if `based_on` is still the latest

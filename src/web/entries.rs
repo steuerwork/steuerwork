@@ -24,7 +24,7 @@ use crate::domain::period::TaxYear;
 use crate::german::{self, AmountError, DateError};
 use crate::persistence::cases::{Case, CaseId};
 use crate::persistence::eligibility::Answers;
-use crate::persistence::entries::{self, CreatedAll};
+use crate::persistence::entries::{self, Change, Current, EntryId, TableSaved};
 
 pub(super) fn list_url(case: CaseId) -> String {
     format!("/cases/{case}/entries")
@@ -48,18 +48,6 @@ pub(super) fn kind_label(kind: EntryKind) -> &'static str {
     }
 }
 
-struct Row {
-    url: String,
-    reference: String,
-    date: String,
-    kind: &'static str,
-    description: String,
-    amount: String,
-    /// "Korrigiert" or "Storniert", if either applies.
-    state: Option<&'static str>,
-    cancelled: bool,
-}
-
 #[derive(Template)]
 #[template(path = "entries.html")]
 struct ListPage {
@@ -71,21 +59,22 @@ struct ListPage {
     list_url: String,
     import_url: String,
     calculation_url: String,
-    rows: Vec<Row>,
     receipts: String,
     expenses: String,
     receipt_count: usize,
     expense_count: usize,
-    /// The table for new payments, if the case has a tax year.
+    /// The table of payments, if the case has a tax year.
     table: Option<EntryTable>,
-    /// Payments just stored from the table.
-    saved: Option<usize>,
 }
 
 impl ListPage {
     fn has_errors(&self) -> bool {
         self.table.as_ref().is_some_and(EntryTable::has_errors)
     }
+}
+
+fn entry_url(case: CaseId, entry: EntryId) -> String {
+    format!("{}/{entry}", list_url(case))
 }
 
 pub(super) async fn list(
@@ -99,72 +88,67 @@ pub(super) async fn list(
         Ok(loaded) => loaded,
         Err(response) => return response,
     };
+    let current = match entries::list(&state.pool, state.tenant, case.id).await {
+        Ok(current) => current,
+        Err(err) => return database_error(&err),
+    };
     let table = match case.tax_year {
         Some(_) => match entries::new_ids(&state.pool, entry_table::EMPTY_ROWS).await {
             Ok(ids) => Some(EntryTable {
                 columns,
-                ..EntryTable::empty(&ids)
+                // Set by the redirect after storing; only counts.
+                saved: saved_message(uri.query().unwrap_or_default()),
+                ..EntryTable::of(&current, |id| entry_url(case.id, id), &ids)
             }),
             Err(err) => return database_error(&err),
         },
         None => None,
     };
-    // Set by the redirect after storing; only a count, so harmless.
-    let saved = uri.query().and_then(|query| {
-        query
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("saved="))
-            .and_then(|count| count.parse().ok())
-    });
     let shell = Shell::new(Nav::Entries, theme, &uri);
-    list_page(&state, shell, &case, &answers, table, saved, StatusCode::OK).await
+    list_page(shell, &case, &answers, &current, table, StatusCode::OK)
 }
 
-/// The entries page with `table` below the list.
-async fn list_page(
-    state: &AppState,
+/// "2 neue Zahlungen und 1 Korrektur gespeichert" from the counts the
+/// redirect after storing carries.
+fn saved_message(query: &str) -> Option<String> {
+    let count = |name: &str| -> usize {
+        query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(0)
+    };
+    let parts: Vec<String> = [
+        (count("saved"), "neue Zahlung", "neue Zahlungen"),
+        (count("corrected"), "Korrektur", "Korrekturen"),
+        (count("cancelled"), "Stornierung", "Stornierungen"),
+    ]
+    .into_iter()
+    .filter(|(count, _, _)| *count > 0)
+    .map(|(count, one, more)| format!("{count} {}", if count == 1 { one } else { more }))
+    .collect();
+    let (last, rest) = parts.split_last()?;
+    if rest.is_empty() {
+        Some(format!("{last} gespeichert"))
+    } else {
+        Some(format!("{} und {last} gespeichert", rest.join(", ")))
+    }
+}
+
+/// The entries page with its totals and `table`.
+fn list_page(
     shell: Shell,
     case: &Case,
     answers: &Answers,
+    current: &[Current],
     table: Option<EntryTable>,
-    saved: Option<usize>,
     status: StatusCode,
 ) -> Response {
-    let current = match entries::list(&state.pool, state.tenant, case.id).await {
-        Ok(current) => current,
-        Err(err) => return database_error(&err),
-    };
-    let counted = counted(&current);
+    let counted = counted(current);
     let Ok(totals) = Totals::of(&counted) else {
         return internal_error();
     };
     let count = |kind| counted.iter().filter(|entry| entry.kind == kind).count();
-    let rows = current
-        .iter()
-        .map(|current| {
-            let entry = &current.version.entry;
-            let cancelled = current.version.cancelled;
-            Row {
-                url: format!("{}/{}", list_url(case.id), current.id),
-                reference: entry
-                    .reference
-                    .as_ref()
-                    .map_or_else(String::new, |reference| reference.as_str().to_owned()),
-                date: german::format_date(entry.paid_on),
-                kind: kind_label(entry.kind),
-                description: entry_title(entry),
-                amount: german::format_amount(entry.amount.get()),
-                state: if cancelled {
-                    Some("Storniert")
-                } else if current.version.number > 1 {
-                    Some("Korrigiert")
-                } else {
-                    None
-                },
-                cancelled,
-            }
-        })
-        .collect();
     render_with_status(
         status,
         &ListPage {
@@ -175,13 +159,11 @@ async fn list_page(
             list_url: list_url(case.id),
             import_url: super::import::url(case.id),
             calculation_url: super::calculation::url(case.id),
-            rows,
             receipts: german::format_amount(totals.receipts),
             expenses: german::format_amount(totals.expenses),
             receipt_count: count(EntryKind::Receipt),
             expense_count: count(EntryKind::Expense),
             table,
-            saved,
         },
     )
 }
@@ -363,63 +345,95 @@ pub(super) async fn create(
     let Some(year) = case.tax_year else {
         return Redirect::to(&list_url(case.id)).into_response();
     };
-    let Some((mut table, action)) = entry_table::read(&pairs) else {
-        return (StatusCode::BAD_REQUEST, "Ungültige Anfrage.").into_response();
+    let Some(sent) = entry_table::read(&pairs) else {
+        return bad_request();
     };
-    table.columns = columns;
     let shell = Shell::new(Nav::Entries, theme, &uri);
-    if action == Action::MoreRows {
-        if table.can_grow() {
-            match entries::new_ids(&state.pool, entry_table::EMPTY_ROWS).await {
-                Ok(ids) => table.add_rows(&ids),
-                Err(err) => return database_error(&err),
+    // At most twice: once more if a saved row changed between reading the
+    // payments and storing, to show what changed.
+    let mut changed_meanwhile = false;
+    loop {
+        let current = match entries::list(&state.pool, state.tenant, case.id).await {
+            Ok(current) => current,
+            Err(err) => return database_error(&err),
+        };
+        let Some(mut table) = sent.table(&current, |id| entry_url(case.id, id)) else {
+            return bad_request();
+        };
+        table.columns = columns;
+        if sent.action == Action::MoreRows {
+            if table.can_grow() {
+                match entries::new_ids(&state.pool, entry_table::EMPTY_ROWS).await {
+                    Ok(ids) => table.add_rows(&ids),
+                    Err(err) => return database_error(&err),
+                }
             }
-        }
-        return list_page(
-            &state,
-            shell,
-            &case,
-            &answers,
-            Some(table),
-            None,
-            StatusCode::OK,
-        )
-        .await;
-    }
-    let ready = match entry_table::check(&mut table, year) {
-        Checked::Ready(ready) => ready,
-        Checked::NotYet => {
-            let status = if table.has_errors() {
-                StatusCode::UNPROCESSABLE_ENTITY
-            } else {
-                StatusCode::OK
-            };
-            return list_page(&state, shell, &case, &answers, Some(table), None, status).await;
-        }
-    };
-    match entries::create_all(&state.pool, state.tenant, case.id, &ready).await {
-        // See other: reloading the list must not send the table again.
-        Ok(CreatedAll::Yes(count)) => {
-            Redirect::to(&format!("{}?saved={count}", list_url(case.id))).into_response()
-        }
-        Ok(CreatedAll::AlreadyStored) => {
-            Redirect::to(&format!("{}?saved={}", list_url(case.id), ready.len())).into_response()
-        }
-        Ok(CreatedAll::Conflict) => {
-            table.conflict = true;
-            list_page(
-                &state,
+            return list_page(
                 shell,
                 &case,
                 &answers,
+                &current,
                 Some(table),
-                None,
-                StatusCode::CONFLICT,
-            )
-            .await
+                StatusCode::OK,
+            );
         }
-        Err(err) => database_error(&err),
+        let (new, changes) = match entry_table::check(&mut table, year, &current) {
+            Checked::Ready { new, changes } if !changed_meanwhile => (new, changes),
+            Checked::Ready { .. } | Checked::NotYet => {
+                let status = if changed_meanwhile {
+                    StatusCode::CONFLICT
+                } else if table.has_errors() {
+                    StatusCode::UNPROCESSABLE_ENTITY
+                } else {
+                    StatusCode::OK
+                };
+                return list_page(shell, &case, &answers, &current, Some(table), status);
+            }
+        };
+        match entries::save_table(&state.pool, state.tenant, case.id, &new, &changes).await {
+            Ok(TableSaved::Yes) => {
+                let corrected = changes
+                    .iter()
+                    .filter(|change| matches!(change, Change::Correct { .. }))
+                    .count();
+                // See other: reloading the list must not send the table again.
+                return Redirect::to(&format!(
+                    "{}?saved={}&corrected={corrected}&cancelled={}",
+                    list_url(case.id),
+                    new.len(),
+                    changes.len() - corrected
+                ))
+                .into_response();
+            }
+            Ok(TableSaved::Taken) => {
+                table.conflict = true;
+                return list_page(
+                    shell,
+                    &case,
+                    &answers,
+                    &current,
+                    Some(table),
+                    StatusCode::CONFLICT,
+                );
+            }
+            Ok(TableSaved::Changed(_)) if !changed_meanwhile => changed_meanwhile = true,
+            Ok(TableSaved::Changed(_)) => {
+                return list_page(
+                    shell,
+                    &case,
+                    &answers,
+                    &current,
+                    Some(table),
+                    StatusCode::CONFLICT,
+                );
+            }
+            Err(err) => return database_error(&err),
+        }
     }
+}
+
+fn bad_request() -> Response {
+    (StatusCode::BAD_REQUEST, "Ungültige Anfrage.").into_response()
 }
 
 #[cfg(test)]

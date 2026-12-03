@@ -31,11 +31,21 @@ async function fillEntry(page: Page, kind: Kind, date: string, amount: string, d
   await cell(page, "Beschreibung", row).fill(description);
 }
 
-/** Saves one payment through the first row of the table. */
+/** The rows of saved and cancelled payments, which link to their history. */
+const savedRows = (page: Page) => page.locator("table.entry-table tbody tr:has(th a)");
+
+/** The number of the first row for a new payment. */
+const firstNewRow = async (page: Page) => (await savedRows(page).count()) + 1;
+
+/** The link to the history of the saved payment with this description. */
+const historyLink = (page: Page, description: string) =>
+  savedRows(page).filter({ has: page.locator(`input[value="${description}"]`) }).getByRole("link");
+
+/** Saves one payment through the first empty row of the table. */
 async function addEntry(page: Page, kind: Kind, date: string, amount: string, description: string) {
-  await fillEntry(page, kind, date, amount, description);
+  await fillEntry(page, kind, date, amount, description, await firstNewRow(page));
   await page.getByRole("button", { name: "Zahlungen speichern" }).click();
-  await expect(page.getByRole("heading", { name: "1 Zahlung gespeichert" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "1 neue Zahlung gespeichert" })).toBeVisible();
 }
 
 /** The sum shown for "Einnahmen" or "Ausgaben". */
@@ -50,7 +60,7 @@ test.describe("without JavaScript", () => {
     await addEntry(page, "Einnahme", "15.03.2026", "30.000", "Honorar Projekt A");
     await addEntry(page, "Ausgabe", "01.02.2026", "6.000", "Software-Abonnement");
 
-    await page.getByRole("link", { name: "Honorar Projekt A" }).click();
+    await historyLink(page, "Honorar Projekt A").click();
     await page.getByRole("link", { name: "Korrigieren" }).click();
     await expect(page.getByRole("textbox", { name: "Betrag in Euro" })).toHaveValue("30.000,00");
     await page.getByRole("textbox", { name: "Betrag in Euro" }).fill("29.000");
@@ -63,38 +73,38 @@ test.describe("without JavaScript", () => {
     await expect(history.nth(1)).toContainText("29.000,00 €");
 
     await page.getByRole("link", { name: "Zurück zu Einnahmen und Ausgaben" }).click();
-    await expect(page.locator("table.entries tbody tr")).toHaveCount(2);
+    await expect(savedRows(page)).toHaveCount(2);
     await expect(total(page, "Einnahmen")).toHaveText("29.000,00 € aus 1 Eintrag");
-    await expect(page.locator("table.entries")).toContainText("Korrigiert");
+    await expect(cell(page, "Betrag in Euro", 2)).toHaveValue("29.000,00");
   });
 
   test("a cancelled entry stays listed but no longer counts", async ({ page }) => {
     await openNewCase(page);
     await addEntry(page, "Ausgabe", "02.01.2026", "49,90", "Fachbuch");
-    await page.getByRole("link", { name: "Fachbuch" }).click();
+    await historyLink(page, "Fachbuch").click();
     await page.getByRole("link", { name: "Stornieren" }).click();
     await page.getByRole("button", { name: "Eintrag stornieren" }).click();
 
     await expect(page.getByRole("heading", { name: "Storniert" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Korrigieren" })).toHaveCount(0);
     await page.getByRole("link", { name: "Zurück zu Einnahmen und Ausgaben" }).click();
-    await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
-    await expect(page.locator("table.entries")).toContainText("Storniert");
+    await expect(savedRows(page)).toHaveCount(1);
+    await expect(page.locator(".row-cancelled")).toContainText("storniert");
     await expect(total(page, "Ausgaben")).toHaveText("0,00 € aus 0 Einträgen");
   });
 
   test("two entries are saved and added up", async ({ page }) => {
     await openNewCase(page);
-    await expect(page.getByText("Noch keine Einnahmen oder Ausgaben erfasst.")).toBeVisible();
+    await expect(page.getByText("Noch keine Zahlung gespeichert.")).toBeVisible();
 
     await addEntry(page, "Einnahme", "15.03.2026", "30.000", "Honorar Projekt A");
     await addEntry(page, "Ausgabe", "01.02.2026", "6.000,00", "Software-Abonnement");
 
-    const rows = page.locator("table.entries tbody tr");
-    await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0)).toContainText("01.02.2026");
-    await expect(rows.nth(0)).toContainText("6.000,00 €");
-    await expect(rows.nth(1)).toContainText("Honorar Projekt A");
+    await expect(savedRows(page)).toHaveCount(2);
+    // Saved rows by payment date.
+    await expect(cell(page, "Zahlungsdatum", 1)).toHaveValue("01.02.2026");
+    await expect(cell(page, "Betrag in Euro", 1)).toHaveValue("-6.000,00");
+    await expect(cell(page, "Beschreibung", 2)).toHaveValue("Honorar Projekt A");
     await expect(total(page, "Einnahmen")).toHaveText("30.000,00 € aus 1 Eintrag");
     await expect(total(page, "Ausgaben")).toHaveText("6.000,00 € aus 1 Eintrag");
   });
@@ -109,7 +119,7 @@ test.describe("the table without JavaScript", () => {
     await fillEntry(page, "Ausgabe", "1.2.2025", "49,90", "Software", 3);
     await page.getByRole("button", { name: "Zahlungen speichern" }).click();
     await expect(page.locator(".error-summary")).toContainText("Zeile 3, Zahlungsdatum: Ein Zahlungsdatum im Jahr 2026 eingeben.");
-    await expect(page.getByText("Noch keine Einnahmen oder Ausgaben erfasst.")).toBeVisible();
+    await expect(page.getByText("Noch keine Zahlung gespeichert.")).toBeVisible();
     await expect(cell(page, "Betrag in Euro", 1)).toHaveValue("1.200,00");
 
     await cell(page, "Zahlungsdatum", 3).fill("1.2.");
@@ -117,11 +127,11 @@ test.describe("the table without JavaScript", () => {
     await expect(page.getByRole("heading", { name: "Daten ergänzt, noch nichts gespeichert" })).toBeVisible();
     await expect(cell(page, "Zahlungsdatum", 3)).toHaveValue("01.02.2026");
     await page.getByRole("button", { name: "Zahlungen speichern" }).click();
-    await expect(page.getByRole("heading", { name: "2 Zahlungen gespeichert" })).toBeVisible();
-    await expect(page.locator("table.entries tbody tr")).toHaveCount(2);
+    await expect(page.getByRole("heading", { name: "2 neue Zahlungen gespeichert" })).toBeVisible();
+    await expect(savedRows(page)).toHaveCount(2);
     await expect(total(page, "Ausgaben")).toHaveText("49,90 € aus 1 Eintrag");
-    await expect(cell(page, "Beschreibung", 1)).toHaveValue("");
-    await expect(page.locator("table.entries")).toContainText("Ausgabe");
+    await expect(cell(page, "Betrag in Euro", 1)).toHaveValue("-49,90");
+    await expect(cell(page, "Beschreibung", 3)).toHaveValue("");
   });
 
   test("more rows keep what was typed", async ({ page }) => {
@@ -132,7 +142,7 @@ test.describe("the table without JavaScript", () => {
     await expect(cell(page, "Beschreibung", 5)).toHaveValue("Porto");
     await fillEntry(page, "Einnahme", "03.01.2026", "10", "Erstattung", 10);
     await page.getByRole("button", { name: "Zahlungen speichern" }).click();
-    await expect(page.getByRole("heading", { name: "2 Zahlungen gespeichert" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "2 neue Zahlungen gespeichert" })).toBeVisible();
   });
 });
 
@@ -170,7 +180,7 @@ test.describe("the table as a grid", () => {
     };
     await spans();
     const date = cell(page, "Zahlungsdatum", 1);
-    expect(Math.abs((await date.boundingBox())!.width - 120)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await date.boundingBox())!.width - 136)).toBeLessThanOrEqual(2);
 
     await context.addCookies([{ name: "entry-column-widths", value: "136.240.136", url: baseURL! }]);
     await page.reload();
@@ -275,11 +285,11 @@ test.describe("the table as a grid", () => {
     await line.focus();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
-    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 152 Pixel, Zahlungsdatum 104 Pixel breit");
+    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 152 Pixel, Zahlungsdatum 120 Pixel breit");
     await page.keyboard.press("Home");
     await expect(line).toHaveAttribute("aria-valuenow", "64");
     await page.keyboard.press("End");
-    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 192 Pixel, Zahlungsdatum 64 Pixel breit");
+    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 208 Pixel, Zahlungsdatum 64 Pixel breit");
 
     const edge = page.getByRole("separator", { name: "Rechter Rand von Beschreibung" });
     const before = Number(await edge.getAttribute("aria-valuenow"));
@@ -306,7 +316,7 @@ for (const scheme of ["light", "dark"] as const) {
     test("entry page, correction and cancellation pass axe", async ({ page }) => {
       await openNewCase(page);
       await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
-      await page.getByRole("link", { name: "Honorar" }).click();
+      await historyLink(page, "Honorar").click();
       await expectNoAxeViolations(page);
 
       await page.getByRole("link", { name: "Korrigieren" }).click();
@@ -351,7 +361,7 @@ for (const scheme of ["light", "dark"] as const) {
 
       await fillEntry(page, "Einnahme", "15.03.2026", "12,50", "Honorar", 2);
       await page.getByRole("button", { name: "Zahlungen speichern" }).click();
-      await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
+      await expect(savedRows(page)).toHaveCount(1);
       await expectNoAxeViolations(page);
     });
   });
@@ -361,8 +371,8 @@ test("a double click on save stores the entry once", async ({ page }) => {
   await openNewCase(page);
   await fillEntry(page, "Ausgabe", "02.01.2026", "49,90", "Fachbuch");
   await page.getByRole("button", { name: "Zahlungen speichern" }).dblclick();
-  await expect(page.getByRole("heading", { name: "1 Zahlung gespeichert" })).toBeVisible();
-  await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "1 neue Zahlung gespeichert" })).toBeVisible();
+  await expect(savedRows(page)).toHaveCount(1);
   await expect(total(page, "Ausgaben")).toHaveText("49,90 € aus 1 Eintrag");
 });
 
@@ -370,7 +380,7 @@ test("the keyboard alone adds an entry", async ({ page }) => {
   await openNewCase(page);
   await page.getByRole("link", { name: "Zahlungen eintragen" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#new-title$/);
+  await expect(page).toHaveURL(/#payments-title$/);
   await cell(page, "Beleg-Nr.", 1).focus();
   await page.keyboard.type("RE-7");
   await page.keyboard.press("Tab");
@@ -385,7 +395,7 @@ test("the keyboard alone adds an entry", async ({ page }) => {
   // Enter in a field saves, as with any form.
   await cell(page, "Beschreibung", 1).focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
+  await expect(savedRows(page)).toHaveCount(1);
 });
 
 test.describe("on a 320 px wide screen", () => {
@@ -399,22 +409,22 @@ test.describe("on a 320 px wide screen", () => {
 
       await fillEntry(page, "Ausgabe", "01.02.2026", "1.234.567,89", "Eine recht lange Beschreibung einer Zahlung");
       await page.getByRole("button", { name: "Zahlungen speichern" }).click();
-      await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
+      await expect(savedRows(page)).toHaveCount(1);
       expect(await width()).toBeLessThanOrEqual(320);
 
       // The longest description, with a reference too long for any line,
       // wraps inside the table instead of widening it.
       const reference = "SVWZ+" + "RE2026014KUNDENNUMMER4711".repeat(4);
       const longest = (reference + " " + "Leistungszeitraum Januar bis März ".repeat(10)).slice(0, 300).trim();
-      await fillEntry(page, "Einnahme", "02.02.2026", "1,00", longest);
+      await fillEntry(page, "Einnahme", "02.02.2026", "1,00", longest, 2);
       await page.getByRole("button", { name: "Zahlungen speichern" }).click();
-      await expect(page.locator("table.entries tbody tr")).toHaveCount(2);
+      await expect(savedRows(page)).toHaveCount(2);
       expect(await width()).toBeLessThanOrEqual(320);
-      const cell = page.locator("table.entries td.description").filter({ hasText: "SVWZ+" });
-      expect((await cell.boundingBox())!.width).toBeLessThanOrEqual(320);
+      const long = page.locator(`input[value="${longest}"]`);
+      expect((await long.boundingBox())!.width).toBeLessThanOrEqual(320);
 
       // Measure only once the next page has loaded with its styles.
-      await page.getByRole("link", { name: "Eine recht lange Beschreibung" }).click();
+      await historyLink(page, "Eine recht lange Beschreibung einer Zahlung").click();
       await page.waitForURL(/\/entries\/[0-9a-f-]+$/);
       expect(await width()).toBeLessThanOrEqual(320);
       await page.getByRole("link", { name: "Korrigieren" }).click();

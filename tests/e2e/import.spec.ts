@@ -80,7 +80,7 @@ test.describe("without JavaScript", () => {
 
     // Nothing was stored.
     await page.getByRole("link", { name: "Zurück zur Liste" }).click();
-    await expect(page.getByText("Noch keine Einnahmen oder Ausgaben erfasst.")).toBeVisible();
+    await expect(page.getByText("Noch keine Zahlung gespeichert.")).toBeVisible();
   });
 
   test("previewed payments are taken over, and a second paste only when ticked", async ({ page }) => {
@@ -88,7 +88,7 @@ test.describe("without JavaScript", () => {
     await takeOverExpenses(page);
     await expect(page.locator(".totals")).toContainText("51,50 €");
     await page.getByRole("link", { name: "Zur Liste" }).click();
-    await expect(page.getByRole("cell", { name: "Fachbuch" })).toBeVisible();
+    await expect(page.locator('table.entry-table input[value="Fachbuch"]')).toBeVisible();
 
     await page.getByRole("link", { name: "Aus Tabelle einfügen" }).click();
     await table(page).fill(EXPENSES);
@@ -118,7 +118,7 @@ test.describe("a CSV file without JavaScript", () => {
     await expect(page.getByRole("heading", { name: "2 Zahlungen übernommen" })).toBeVisible();
     await expect(page.getByText(`Aus der Datei „${BANK_1252.name}“.`)).toBeVisible();
     await page.getByRole("link", { name: "Zur Liste" }).click();
-    await expect(page.getByRole("cell", { name: "Honorar Müller" })).toBeVisible();
+    await expect(page.locator('table.entry-table input[value="Honorar Müller"]')).toBeVisible();
   });
 
   test("an ODS file is refused with what to do instead", async ({ page }) => {

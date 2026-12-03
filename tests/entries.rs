@@ -8,7 +8,7 @@ use steuerwork::domain::entry::{Description, Entry, EntryKind, PaymentAmount, Re
 use steuerwork::domain::money::Eur;
 use steuerwork::domain::period::TaxYear;
 use steuerwork::persistence::cases::{self, CaseId};
-use steuerwork::persistence::entries::{self, Created, CreatedAll, Current, Saved};
+use steuerwork::persistence::entries::{self, Change, Created, Current, Saved, TableSaved};
 use steuerwork::persistence::{self, TenantId};
 
 fn entry(kind: EntryKind, paid_on: Date, cents: i64, description: &str) -> Entry {
@@ -344,41 +344,36 @@ async fn entries_of_a_table_are_stored_together_or_not_at_all(pool: PgPool) {
     assert!(ids[0] != ids[1] && ids[1] != ids[2]);
     let new = vec![(ids[0], receipt()), (ids[1], expense())];
 
-    let stored = entries::create_all(&pool, tenant, case, &new)
+    let stored = entries::save_table(&pool, tenant, case, &new, &[])
         .await
         .unwrap();
-    assert_eq!(stored, CreatedAll::Yes(2));
+    assert_eq!(stored, TableSaved::Yes);
     let list = entries::list(&pool, tenant, case).await.unwrap();
     assert_eq!(list.len(), 2);
     assert!(list.iter().all(|current| current.version.number == 1));
 
     // The same table again stores nothing and says so.
-    let again = entries::create_all(&pool, tenant, case, &new)
+    let again = entries::save_table(&pool, tenant, case, &new, &[])
         .await
         .unwrap();
-    assert_eq!(again, CreatedAll::AlreadyStored);
+    assert_eq!(again, TableSaved::Yes);
 
     // One row stored before, with other values: nothing of the table is
     // stored, not even the new row.
     let changed = vec![(ids[1], receipt()), (ids[2], expense())];
-    let conflict = entries::create_all(&pool, tenant, case, &changed)
+    let conflict = entries::save_table(&pool, tenant, case, &changed, &[])
         .await
         .unwrap();
-    assert_eq!(conflict, CreatedAll::Conflict);
-    let partly = vec![(ids[0], receipt()), (ids[2], expense())];
-    let conflict = entries::create_all(&pool, tenant, case, &partly)
-        .await
-        .unwrap();
-    assert_eq!(conflict, CreatedAll::Conflict);
+    assert_eq!(conflict, TableSaved::Taken);
     assert_eq!(entries::list(&pool, tenant, case).await.unwrap().len(), 2);
 
     // An id twice in one table is refused as a whole.
     let fresh = entries::new_ids(&pool, 1).await.unwrap()[0];
     let twice = vec![(fresh, receipt()), (fresh, receipt())];
-    let conflict = entries::create_all(&pool, tenant, case, &twice)
+    let conflict = entries::save_table(&pool, tenant, case, &twice, &[])
         .await
         .unwrap();
-    assert_eq!(conflict, CreatedAll::Conflict);
+    assert_eq!(conflict, TableSaved::Taken);
     assert_eq!(entries::list(&pool, tenant, case).await.unwrap().len(), 2);
 }
 
@@ -389,14 +384,14 @@ async fn table_entries_never_land_in_another_case_or_tenant(pool: PgPool) {
     let other_case = new_case(&pool, tenant).await;
     let ids = entries::new_ids(&pool, 1).await.unwrap();
     let new = vec![(ids[0], receipt())];
-    let stored = entries::create_all(&pool, tenant, case, &new)
+    let stored = entries::save_table(&pool, tenant, case, &new, &[])
         .await
         .unwrap();
-    assert_eq!(stored, CreatedAll::Yes(1));
-    let elsewhere = entries::create_all(&pool, tenant, other_case, &new)
+    assert_eq!(stored, TableSaved::Yes);
+    let elsewhere = entries::save_table(&pool, tenant, other_case, &new, &[])
         .await
         .unwrap();
-    assert_eq!(elsewhere, CreatedAll::Conflict);
+    assert_eq!(elsewhere, TableSaved::Taken);
     assert!(
         entries::list(&pool, tenant, other_case)
             .await
@@ -408,10 +403,10 @@ async fn table_entries_never_land_in_another_case_or_tenant(pool: PgPool) {
     let foreign_case = new_case(&pool, other).await;
     let fresh = entries::new_ids(&pool, 1).await.unwrap();
     let foreign = vec![(fresh[0], expense())];
-    let stored = entries::create_all(&pool, other, foreign_case, &foreign)
+    let stored = entries::save_table(&pool, other, foreign_case, &foreign, &[])
         .await
         .unwrap();
-    assert_eq!(stored, CreatedAll::Yes(1));
+    assert_eq!(stored, TableSaved::Yes);
     assert_eq!(entries::list(&pool, tenant, case).await.unwrap().len(), 1);
 }
 
@@ -442,14 +437,14 @@ async fn a_reference_is_kept_with_its_version(pool: PgPool) {
 
     let ids = entries::new_ids(&pool, 2).await.unwrap();
     let table = vec![(ids[0], with_reference.clone()), (ids[1], expense())];
-    let stored = entries::create_all(&pool, tenant, case, &table)
+    let stored = entries::save_table(&pool, tenant, case, &table, &[])
         .await
         .unwrap();
-    assert_eq!(stored, CreatedAll::Yes(2));
-    let again = entries::create_all(&pool, tenant, case, &table)
+    assert_eq!(stored, TableSaved::Yes);
+    let again = entries::save_table(&pool, tenant, case, &table, &[])
         .await
         .unwrap();
-    assert_eq!(again, CreatedAll::AlreadyStored);
+    assert_eq!(again, TableSaved::Yes);
     let list = entries::list(&pool, tenant, case).await.unwrap();
     assert_eq!(
         list.iter()
@@ -494,10 +489,10 @@ async fn a_reference_may_stand_in_for_the_description(pool: PgPool) {
     };
     assert!(by_document.is_traceable());
     let table = vec![(ids[0], by_document.clone())];
-    let stored = entries::create_all(&pool, tenant, case, &table)
+    let stored = entries::save_table(&pool, tenant, case, &table, &[])
         .await
         .unwrap();
-    assert_eq!(stored, CreatedAll::Yes(1));
+    assert_eq!(stored, TableSaved::Yes);
     let list = entries::list(&pool, tenant, case).await.unwrap();
     assert_eq!(list[0].version.entry, by_document);
 
@@ -511,4 +506,84 @@ async fn a_reference_may_stand_in_for_the_description(pool: PgPool) {
     let id = entries::new_id(&pool).await.unwrap();
     let refused = entries::create(&pool, tenant, case, id, &untraceable).await;
     assert!(refused.is_err());
+}
+
+#[sqlx::test]
+async fn a_table_corrects_and_cancels_saved_entries_with_its_new_rows(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let ids = entries::new_ids(&pool, 3).await.unwrap();
+    let first = vec![(ids[0], receipt()), (ids[1], expense())];
+    let stored = entries::save_table(&pool, tenant, case, &first, &[]).await;
+    assert_eq!(stored.unwrap(), TableSaved::Yes);
+
+    let corrected = Entry {
+        amount: PaymentAmount::new(Eur::from_cents(2_900_000)).unwrap(),
+        ..receipt()
+    };
+    let changes = vec![
+        Change::Correct {
+            id: ids[0],
+            based_on: 1,
+            entry: corrected.clone(),
+        },
+        Change::Cancel {
+            id: ids[1],
+            based_on: 1,
+        },
+    ];
+    let new = vec![(ids[2], expense())];
+    let saved = entries::save_table(&pool, tenant, case, &new, &changes).await;
+    assert_eq!(saved.unwrap(), TableSaved::Yes);
+
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    let find = |id| list.iter().find(|current| current.id == id).unwrap();
+    assert_eq!(find(ids[0]).version.number, 2);
+    assert_eq!(find(ids[0]).version.entry, corrected);
+    assert!(find(ids[1]).version.cancelled);
+    assert_eq!(
+        find(ids[1]).version.entry,
+        expense(),
+        "a cancellation keeps the values"
+    );
+    assert_eq!(find(ids[2]).version.number, 1);
+
+    // The same table sent again stores nothing more.
+    let again = entries::save_table(&pool, tenant, case, &new, &changes).await;
+    assert_eq!(again.unwrap(), TableSaved::Yes);
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list.len(), 3);
+    assert!(list.iter().all(|current| current.version.number <= 2));
+}
+
+#[sqlx::test]
+async fn an_entry_changed_elsewhere_stops_the_whole_table(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let ids = entries::new_ids(&pool, 2).await.unwrap();
+    let stored = entries::save_table(&pool, tenant, case, &[(ids[0], receipt())], &[]).await;
+    assert_eq!(stored.unwrap(), TableSaved::Yes);
+    // Another tab corrects it meanwhile.
+    let elsewhere = Entry {
+        amount: PaymentAmount::new(Eur::from_cents(100)).unwrap(),
+        ..receipt()
+    };
+    let saved = entries::correct(&pool, tenant, case, ids[0], 1, &elsewhere).await;
+    assert_eq!(saved.unwrap(), Saved::Yes);
+
+    let changes = vec![Change::Cancel {
+        id: ids[0],
+        based_on: 1,
+    }];
+    let new = vec![(ids[1], expense())];
+    let refused = entries::save_table(&pool, tenant, case, &new, &changes).await;
+    assert_eq!(refused.unwrap(), TableSaved::Changed(vec![ids[0]]));
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list.len(), 1, "the new row isn't stored either");
+    assert!(!list[0].version.cancelled);
+
+    // An entry of another case can't be changed through this one.
+    let other = new_case(&pool, tenant).await;
+    let foreign = entries::save_table(&pool, tenant, other, &[], &changes).await;
+    assert_eq!(foreign.unwrap(), TableSaved::Changed(vec![ids[0]]));
 }
