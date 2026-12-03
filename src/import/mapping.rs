@@ -26,8 +26,9 @@ pub type Column = usize;
 pub enum KindSource {
     /// From the amount's sign: negative is an expense, positive a receipt.
     Sign,
-    /// From a column such as "Soll/Haben" (see [`read_kind`]).
-    Column(Column),
+    /// From a column such as "Soll/Haben" (see [`read_kind`]), with
+    /// Soll/Haben read the other way round if `reversed`.
+    Column { column: Column, reversed: bool },
     /// The same for every row, as in a list of expenses.
     Fixed(EntryKind),
 }
@@ -74,6 +75,11 @@ pub struct Suggestion {
     pub currency: Option<Column>,
     /// German unless the amounts read only as English.
     pub format: NumberFormat,
+    /// Whether the kind column is suggested reversed, or the debit and
+    /// credit columns swapped, because every signed amount contradicted
+    /// the bank-statement reading of Soll and Haben. The mapping step says
+    /// so, as the user has to confirm it.
+    pub reversed_by_sign: bool,
 }
 
 impl Suggestion {
@@ -220,15 +226,26 @@ fn recognise(header: &str) -> Option<(Role, u8)> {
 ///
 /// Soll/Haben, S/H, Debit/Credit and D/C are read as a bank statement
 /// writes them, from the account's side: Soll (debit) is money going out
-/// of the account, Haben (credit) money coming in. A spreadsheet that
-/// books the bank account the other way round reads reversed, so the
-/// preview shows the kind of every row before anything is saved.
-pub fn read_kind(text: &str) -> Option<EntryKind> {
+/// of the account, Haben (credit) money coming in. A ledger that books the
+/// bank account as an asset writes them the other way round; `reversed`
+/// reads them so. Words that mean the same from both sides, such as
+/// Einnahme, Lastschrift or the bank codes DBIT and CRDT, are never
+/// reversed.
+pub fn read_kind(text: &str, reversed: bool) -> Option<EntryKind> {
+    let (kind, reversible) = classify_kind(text)?;
+    Some(match (reversed && reversible, kind) {
+        (false, kind) => kind,
+        (true, EntryKind::Expense) => EntryKind::Receipt,
+        (true, EntryKind::Receipt) => EntryKind::Expense,
+    })
+}
+
+/// The bank-statement reading of a kind cell, and whether it depends on
+/// whose side the books are kept from.
+fn classify_kind(text: &str) -> Option<(EntryKind, bool)> {
+    const SIDED_EXPENSE: &[&str] = &["s", "soll", "d", "debit"];
+    const SIDED_RECEIPT: &[&str] = &["h", "haben", "c", "credit"];
     const EXPENSE: &[&str] = &[
-        "s",
-        "soll",
-        "d",
-        "debit",
         "dbit",
         "ausgabe",
         "ausgaben",
@@ -236,25 +253,18 @@ pub fn read_kind(text: &str) -> Option<EntryKind> {
         "lastschrift",
         "auszahlung",
     ];
-    const RECEIPT: &[&str] = &[
-        "h",
-        "haben",
-        "c",
-        "credit",
-        "crdt",
-        "einnahme",
-        "einnahmen",
-        "gutschrift",
-        "einzahlung",
-    ];
+    const RECEIPT: &[&str] = &["crdt", "einnahme", "einnahmen", "gutschrift", "einzahlung"];
     let value = normalise(text);
-    if EXPENSE.contains(&value.as_str()) {
-        Some(EntryKind::Expense)
-    } else if RECEIPT.contains(&value.as_str()) {
-        Some(EntryKind::Receipt)
-    } else {
-        None
-    }
+    let value = value.as_str();
+    [
+        (SIDED_EXPENSE, EntryKind::Expense, true),
+        (SIDED_RECEIPT, EntryKind::Receipt, true),
+        (EXPENSE, EntryKind::Expense, false),
+        (RECEIPT, EntryKind::Receipt, false),
+    ]
+    .into_iter()
+    .find(|(words, _, _)| words.contains(&value))
+    .map(|(_, kind, reversible)| (kind, reversible))
 }
 
 fn cell(row: &Row, column: Column) -> &str {
@@ -297,10 +307,14 @@ pub fn suggest(table: &Table) -> Suggestion {
         date: found(Role::Date),
         amount: found(Role::Amount),
         debit_credit: None,
-        kind: found(Role::Kind).map(KindSource::Column),
+        kind: found(Role::Kind).map(|column| KindSource::Column {
+            column,
+            reversed: false,
+        }),
         description: found(Role::Description),
         currency: found(Role::Currency),
         format: NumberFormat::German,
+        reversed_by_sign: false,
     };
     if suggestion.amount.is_none() {
         suggestion.debit_credit = found(Role::Debit).zip(found(Role::Credit));
@@ -339,8 +353,11 @@ pub fn suggest(table: &Table) -> Suggestion {
     if let (Some(amount), None) = (suggestion.amount, suggestion.kind) {
         suggestion.kind = (0..columns)
             .filter(|c| !taken.contains(c))
-            .find(|&c| all_cells(c, &|text| read_kind(text).is_some()))
-            .map(KindSource::Column)
+            .find(|&c| all_cells(c, &|text| read_kind(text, false).is_some()))
+            .map(|column| KindSource::Column {
+                column,
+                reversed: false,
+            })
             .or_else(|| {
                 data.iter()
                     .filter_map(|row| {
@@ -349,10 +366,11 @@ pub fn suggest(table: &Table) -> Suggestion {
                     .any(Eur::is_negative)
                     .then_some(KindSource::Sign)
             });
-        if let Some(KindSource::Column(column)) = suggestion.kind {
+        if let Some(KindSource::Column { column, .. }) = suggestion.kind {
             taken.insert(column);
         }
     }
+    reverse_if_every_sign_contradicts(&mut suggestion, data);
     if suggestion.description.is_none() {
         suggestion.description = (0..columns)
             .filter(|c| !taken.contains(c))
@@ -367,6 +385,56 @@ pub fn suggest(table: &Table) -> Suggestion {
             .map(|(_, c)| c);
     }
     suggestion
+}
+
+/// Reverses the suggested reading of Soll and Haben when amounts carry a
+/// sign and every signed row contradicts the bank-statement reading: the
+/// file then comes from books kept from the other side. Debit and credit
+/// columns are swapped when all negative amounts stand in the credit
+/// column.
+fn reverse_if_every_sign_contradicts(suggestion: &mut Suggestion, data: &[Row]) {
+    let read = |row, column| amount::read_amount(cell(row, column), suggestion.format);
+    match (suggestion.amount, suggestion.kind, suggestion.debit_credit) {
+        (Some(amount), Some(KindSource::Column { column, .. }), _) => {
+            let mut agree = false;
+            let mut contradict = false;
+            for row in data {
+                if let (Ok(value), Some((kind, true))) =
+                    (read(row, amount), classify_kind(cell(row, column)))
+                    && value != Eur::ZERO
+                {
+                    let expected = if value.is_negative() {
+                        EntryKind::Expense
+                    } else {
+                        EntryKind::Receipt
+                    };
+                    agree |= kind == expected;
+                    contradict |= kind != expected;
+                }
+            }
+            let signed = data
+                .iter()
+                .any(|row| read(row, amount).is_ok_and(Eur::is_negative));
+            if signed && contradict && !agree {
+                suggestion.kind = Some(KindSource::Column {
+                    column,
+                    reversed: true,
+                });
+                suggestion.reversed_by_sign = true;
+            }
+        }
+        (None, _, Some((debit, credit))) => {
+            let negative_in = |column| {
+                data.iter()
+                    .any(|row| read(row, column).is_ok_and(Eur::is_negative))
+            };
+            if negative_in(credit) && !negative_in(debit) {
+                suggestion.debit_credit = Some((credit, debit));
+                suggestion.reversed_by_sign = true;
+            }
+        }
+        _ => {}
+    }
 }
 
 fn is_header(row: &Row) -> bool {
@@ -551,8 +619,8 @@ fn read_payment(
                     Ok(_) => Ok(EntryKind::Receipt),
                     Err(problem) => return Err(vec![problem]),
                 },
-                KindSource::Column(column) => {
-                    read_kind(cell(row, column)).ok_or(Problem::UnknownKind)
+                KindSource::Column { column, reversed } => {
+                    read_kind(cell(row, column), reversed).ok_or(Problem::UnknownKind)
                 }
                 KindSource::Fixed(kind) => Ok(kind),
             };
@@ -671,6 +739,7 @@ mod tests {
                 description: Some(1),
                 currency: None,
                 format: NumberFormat::German,
+                reversed_by_sign: false,
             }
         );
         let mapping = suggestion.mapping().expect("complete");
@@ -737,10 +806,14 @@ mod tests {
                 date: Some(0),
                 amount: Some(6),
                 debit_credit: None,
-                kind: Some(KindSource::Column(7)),
+                kind: Some(KindSource::Column {
+                    column: 7,
+                    reversed: false
+                }),
                 description: Some(4),
                 currency: Some(5),
                 format: NumberFormat::German,
+                reversed_by_sign: false,
             },
             "booking day over value date, purpose over booking text, S/H column found by its cells"
         );
@@ -940,7 +1013,14 @@ mod tests {
              01.02.2026\tD\tabc\t\n\
              01.02.2026\tE\t5,00\tS\n",
         );
-        let readings = read(&table, &mapping(KindSource::Column(3))).unwrap();
+        let readings = read(
+            &table,
+            &mapping(KindSource::Column {
+                column: 3,
+                reversed: false,
+            }),
+        )
+        .unwrap();
         assert_eq!(
             problems(&readings),
             [
@@ -978,7 +1058,7 @@ mod tests {
     #[test]
     fn reads_kinds_as_a_bank_statement_writes_them() {
         for text in ["S", "soll", "Debit", "DBIT", "Ausgabe", "Lastschrift", "d"] {
-            assert_eq!(read_kind(text), Some(Expense), "{text}");
+            assert_eq!(read_kind(text, false), Some(Expense), "{text}");
         }
         for text in [
             "H",
@@ -989,11 +1069,108 @@ mod tests {
             "Gutschrift",
             "C",
         ] {
-            assert_eq!(read_kind(text), Some(Receipt), "{text}");
+            assert_eq!(read_kind(text, false), Some(Receipt), "{text}");
         }
         for text in ["", "-", "+", "Überweisung", "SH", "ja"] {
-            assert_eq!(read_kind(text), None, "{text}");
+            assert_eq!(read_kind(text, false), None, "{text}");
         }
+    }
+
+    #[test]
+    fn reverses_only_the_words_that_depend_on_the_side() {
+        for (text, reversed) in [
+            ("S", Receipt),
+            ("Soll", Receipt),
+            ("Debit", Receipt),
+            ("d", Receipt),
+            ("H", Expense),
+            ("Haben", Expense),
+            ("Credit", Expense),
+            ("c", Expense),
+            ("DBIT", Expense),
+            ("Lastschrift", Expense),
+            ("Ausgabe", Expense),
+            ("CRDT", Receipt),
+            ("Gutschrift", Receipt),
+            ("Einnahme", Receipt),
+        ] {
+            assert_eq!(read_kind(text, true), Some(reversed), "{text}");
+        }
+    }
+
+    #[test]
+    fn suggests_reversing_soll_haben_when_every_sign_contradicts_it() {
+        let ledger = table(
+            "Datum;Text;Betrag;S/H\n\
+             01.02.2026;Rechnung 1;1.000,00;S\n\
+             03.02.2026;Miete;-500,00;H\n\
+             04.02.2026;Gutschrift ohne Seite;0,00;H\n",
+        );
+        let suggestion = suggest(&ledger);
+        assert!(suggestion.reversed_by_sign);
+        assert_eq!(
+            suggestion.kind,
+            Some(KindSource::Column {
+                column: 3,
+                reversed: true
+            })
+        );
+        let readings = read(&ledger, &suggestion.mapping().unwrap()).unwrap();
+        assert_eq!(readings[0].result.as_ref().unwrap().kind, Receipt);
+        assert_eq!(readings[1].result.as_ref().unwrap().kind, Expense);
+
+        // One agreeing row is enough to keep the bank reading: then the
+        // contradicting rows are refused one by one instead.
+        let mixed = table(
+            "Datum;Text;Betrag;S/H\n\
+             01.02.2026;A;1.000,00;S\n\
+             03.02.2026;B;-500,00;S\n",
+        );
+        let suggestion = suggest(&mixed);
+        assert!(!suggestion.reversed_by_sign);
+        assert_eq!(
+            suggestion.kind,
+            Some(KindSource::Column {
+                column: 3,
+                reversed: false
+            })
+        );
+
+        // Without any negative amount the sign says nothing.
+        let unsigned = table("Datum;Text;Betrag;S/H\n01.02.2026;A;1.000,00;S\n");
+        assert!(!suggest(&unsigned).reversed_by_sign);
+
+        // Words that don't depend on the side are no evidence either.
+        let words = table("Datum;Text;Betrag;Art\n01.02.2026;A;-5,00;Gutschrift\n");
+        let suggestion = suggest(&words);
+        assert_eq!(
+            suggestion.kind,
+            Some(KindSource::Column {
+                column: 3,
+                reversed: false
+            }),
+            "found by its cells"
+        );
+        assert!(!suggestion.reversed_by_sign);
+    }
+
+    #[test]
+    fn suggests_swapping_debit_and_credit_when_the_signs_say_so() {
+        let swapped = table(
+            "Datum;Beschreibung;Soll;Haben\n\
+             10.03.2026;Rechnung 7;1.000,00;\n\
+             15.03.2026;Miete;;-500,00\n",
+        );
+        let suggestion = suggest(&swapped);
+        assert!(suggestion.reversed_by_sign);
+        assert_eq!(suggestion.debit_credit, Some((3, 2)));
+        assert_eq!(
+            entries(&read(&swapped, &suggestion.mapping().unwrap()).unwrap()),
+            [
+                (Receipt, date(2026, 3, 10), 100_000, "Rechnung 7"),
+                (Expense, date(2026, 3, 15), 50_000, "Miete"),
+            ]
+        );
     }
 
     #[test]
