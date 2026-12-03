@@ -105,7 +105,7 @@ async fn page_scripts_are_served_as_javascript(pool: PgPool) {
         headers[header::CONTENT_TYPE],
         "text/javascript; charset=utf-8"
     );
-    assert!(body.contains("entry-columns"));
+    assert!(body.contains("entry-column-widths"));
 }
 
 #[sqlx::test]

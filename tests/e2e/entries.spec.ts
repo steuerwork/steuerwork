@@ -172,10 +172,18 @@ test.describe("the table as a grid", () => {
     const date = cell(page, "Zahlungsdatum", 1);
     expect(Math.abs((await date.boundingBox())!.width - 120)).toBeLessThanOrEqual(2);
 
-    await context.addCookies([{ name: "entry-columns", value: "136.240.136", url: baseURL! }]);
+    await context.addCookies([{ name: "entry-column-widths", value: "136.240.136", url: baseURL! }]);
     await page.reload();
     await spans();
     expect(Math.abs((await date.boundingBox())!.width - 240)).toBeLessThanOrEqual(2);
+  });
+
+  test("an earlier version's widths don't make the table wider than the content", async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "entry-columns", value: "180.160.160.440", url: baseURL! }]);
+    await openNewCase(page);
+    const [tableBox, areaBox] = [(await page.locator("table.entry-table").boundingBox())!, (await page.locator(".sheet-scroll").boundingBox())!];
+    expect(Math.abs(tableBox.width - areaBox.width)).toBeLessThanOrEqual(1);
+    await expect.poll(async () => (await context.cookies()).some((cookie) => cookie.name === "entry-columns")).toBe(false);
   });
 
   test("the column lines don't make the table scroll", async ({ page }) => {

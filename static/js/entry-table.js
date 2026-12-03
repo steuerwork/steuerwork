@@ -3,7 +3,7 @@
 //
 // Like a spreadsheet, columns have widths of their own, in CSS pixels,
 // given by the table's <col width> attributes, which the server renders
-// from the "entry-columns" cookie. Beschreibung, the last column, takes
+// from the "entry-column-widths" cookie. Beschreibung, the last column, takes
 // the rest of the content width unless it has been widened beyond it.
 //
 // This script puts a separator on each column line. The lines between two
@@ -19,7 +19,9 @@
 // so the script moves the header itself then.
 //
 // Without this script the table keeps the widths the server rendered.
-const COOKIE = "entry-columns";
+const COOKIE = "entry-column-widths";
+/** An earlier version's cookie with shares of the table; never read. */
+const LEGACY_COOKIE = "entry-columns";
 const COOKIE_MAX_AGE = 365 * 24 * 60 * 60;
 /** Pixels moved by one arrow key press, and with Shift. */
 const STEP = 8;
@@ -95,6 +97,10 @@ function enhance(table) {
         });
         placeHeader();
     };
+    // Clear what an earlier version stored, so it can't come back.
+    if (document.cookie.split(";").some((pair) => pair.trim().startsWith(`${LEGACY_COOKIE}=`))) {
+        document.cookie = `${LEGACY_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+    }
     const save = () => {
         const data = [...widths.slice(1), ...(description === null ? [] : [description])].join(".");
         document.cookie = `${COOKIE}=${data}; Path=/; Max-Age=${COOKIE_MAX_AGE}; SameSite=Lax`;

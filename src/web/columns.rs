@@ -18,7 +18,10 @@ use axum::extract::FromRequestParts;
 use axum::http::header;
 use axum::http::request::Parts;
 
-const COOKIE: &str = "entry-columns";
+/// The cookie with the widths. A change in what its numbers mean needs a
+/// new name: an earlier version kept shares of the table here under
+/// `entry-columns`, which read as pixels would make columns far too wide.
+const COOKIE: &str = "entry-column-widths";
 
 /// The width of the row number column.
 pub(super) const ROW_NUMBER: u16 = 56;
