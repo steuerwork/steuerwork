@@ -1,4 +1,4 @@
-// Pasting a table into a case and previewing it.
+// Pasting a table or uploading a CSV file into a case and previewing it.
 //
 // Every test creates its own case, since the test database outlives a run.
 
@@ -33,6 +33,32 @@ const BANK =
   "31.12.2025;31.12.2025;Kunde;Alt;100,00;EUR;H\n";
 
 const preview = (page: Page) => page.locator("table.import-preview tbody tr");
+
+/** A bank export in Windows-1252, as many German banks still write it. */
+const BANK_1252 = {
+  name: "Umsätze-Girokonto-2026-01-01-bis-2026-03-31-Erika-Mustermann.csv",
+  mimeType: "text/csv",
+  buffer: Buffer.from(
+    "Buchungstag;Verwendungszweck;Betrag\r\n" +
+      "15.01.2026;Honorar Müller;1.200,00\r\n" +
+      "20.01.2026;Bürobedarf;-49,90\r\n",
+    "latin1",
+  ),
+};
+
+const fileInput = (page: Page) => page.getByLabel(/CSV-Datei wählen/);
+
+/** Uploads BANK_1252, which UTF-8 can't read, and reads it as Windows-1252. */
+async function previewBankFile(page: Page) {
+  await fileInput(page).setInputFiles(BANK_1252);
+  await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+  await expect(page.locator(".error-summary")).toContainText("Zeile 2 ist nicht in UTF-8 geschrieben.");
+  await expect(page.getByText(BANK_1252.name)).toBeVisible();
+  await page.getByRole("combobox", { name: "Zeichensatz" }).selectOption("windows-1252");
+  await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+  await expect(page.getByRole("heading", { name: "Alle 2 Zeilen lesbar" })).toBeVisible();
+  await expect(preview(page).nth(1)).toContainText("Bürobedarf");
+}
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
@@ -78,6 +104,36 @@ test.describe("without JavaScript", () => {
     await expect(page.getByRole("checkbox", { name: "Zeile 3 trotzdem übernehmen" })).toBeChecked();
     await page.getByRole("button", { name: "1 Zahlung übernehmen" }).click();
     await expect(page.getByRole("heading", { name: "1 Zahlung übernommen" })).toBeVisible();
+  });
+});
+
+test.describe("a CSV file without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("is read in the chosen character set and taken over", async ({ page }) => {
+    await openImport(page);
+    await previewBankFile(page);
+    await expect(table(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "2 Zahlungen übernehmen" }).click();
+    await expect(page.getByRole("heading", { name: "2 Zahlungen übernommen" })).toBeVisible();
+    await expect(page.getByText(`Aus der Datei „${BANK_1252.name}“.`)).toBeVisible();
+    await page.getByRole("link", { name: "Zur Liste" }).click();
+    await expect(page.getByRole("cell", { name: "Honorar Müller" })).toBeVisible();
+  });
+
+  test("an ODS file is refused with what to do instead", async ({ page }) => {
+    await openImport(page);
+    await fileInput(page).setInputFiles({
+      name: "tabelle.ods",
+      mimeType: "application/vnd.oasis.opendocument.spreadsheet",
+      buffer: Buffer.from("PK\x03\x04mimetypeapplication/vnd.oasis.opendocument.spreadsheet", "latin1"),
+    });
+    await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+    const summary = page.locator(".error-summary");
+    await expect(summary).toContainText("keine CSV-Datei");
+    await summary.getByRole("link").click();
+    await expect(fileInput(page)).toBeFocused();
+    await expect(table(page)).toBeVisible();
   });
 });
 
@@ -133,6 +189,20 @@ for (const scheme of ["light", "dark"] as const) {
       await expectNoAxeViolations(page);
     });
 
+    test("a file preview and its errors pass axe", async ({ page }) => {
+      await openImport(page);
+      await fileInput(page).setInputFiles(BANK_1252);
+      await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+      await expect(page.locator(".error-summary")).toBeFocused();
+      await expectNoAxeViolations(page);
+      await page.locator(".error-summary").getByRole("link").click();
+      await expect(page.getByRole("combobox", { name: "Zeichensatz" })).toBeFocused();
+      await page.getByRole("combobox", { name: "Zeichensatz" }).selectOption("windows-1252");
+      await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+      await expect(preview(page)).toHaveCount(2);
+      await expectNoAxeViolations(page);
+    });
+
     test("batch page and preview with duplicates pass axe", async ({ page }) => {
       await openImport(page);
       await takeOverExpenses(page);
@@ -152,6 +222,8 @@ test("the keyboard alone reaches the preview and a rejected row", async ({ page 
   await openImport(page);
   await table(page).focus();
   await page.keyboard.insertText(BANK);
+  await page.keyboard.press("Tab");
+  await expect(fileInput(page)).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Vorschau anzeigen" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -175,6 +247,14 @@ test.describe("on a 320 px wide screen", () => {
       await table(page).fill(BANK);
       await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
       await expect(preview(page)).toHaveCount(4);
+      expect(await width()).toBeLessThanOrEqual(320);
+    });
+
+    test(`a file preview with a long file name reflows too (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await openImport(page);
+      await previewBankFile(page);
+      const width = () => page.evaluate(() => document.documentElement.scrollWidth);
       expect(await width()).toBeLessThanOrEqual(320);
     });
 

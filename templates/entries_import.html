@@ -5,9 +5,11 @@
 {% block content %}
 {% if has_errors() %}
 <div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
-  <h2 id="errors-title">{% if text_error.is_some() %}Tabelle nicht lesbar{% else %}Keine Vorschau möglich{% endif %}</h2>
+  <h2 id="errors-title">{% if text_error.is_some() || file_error.is_some() || encoding_error().is_some() %}Tabelle nicht lesbar{% else %}Keine Vorschau möglich{% endif %}</h2>
   <ul>
     {% if let Some(error) = text_error %}<li><a href="#text">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = file_error %}<li><a href="#file">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = encoding_error() %}<li><a href="#encoding">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = format_error %}<li><a href="#format">{{ error }}</a></li>{% endif %}
     {% for (id, error) in errors.list() %}<li><a href="#{{ id }}">{{ error }}</a></li>{% endfor %}
     {% if nothing_to_commit %}<li><a href="#preview-title">Keine Zahlung zum Übernehmen. Lesbare Zeilen oder angekreuzte Duplikate sind nötig.</a></li>{% endif %}
@@ -28,8 +30,8 @@
 <h1>Aus Tabelle einfügen</h1>
 <p class="lead">
   Zahlungen aus einer Tabellenkalkulation oder aus dem Online-Banking übernehmen:
-  die Zellen markieren, kopieren und hier einfügen. Mit der Überschriftenzeile
-  gelingt die Zuordnung der Spalten am besten.
+  die Zellen markieren, kopieren und hier einfügen, oder eine CSV-Datei wählen.
+  Mit der Überschriftenzeile gelingt die Zuordnung der Spalten am besten.
 </p>
 
 <section class="card notice" aria-labelledby="stored-title">
@@ -37,6 +39,8 @@
   <p>
     Die Vorschau zeigt, was aus jeder Zeile würde. Gespeichert wird erst mit
     „Zahlungen übernehmen“ unter der Vorschau, und zwar genau das, was sie zeigt.
+    Eine gewählte Datei bleibt nicht auf dem Server, sondern wird mit jeder
+    Vorschau erneut gesendet.
   </p>
 </section>
 
@@ -77,6 +81,14 @@
   {% if let Some(preview) = preview %}
   <input type="hidden" name="previewed" value="{{ preview.fingerprint }}">
   {% endif %}
+  {% if let Some(file) = file %}
+  <div class="field field-wide">
+    <p>Gewählte Datei: <strong class="file-name">{{ file.name }}</strong>, {{ file.size }}</p>
+    <p><a href="{{ action }}">Stattdessen Text einfügen</a></p>
+    <input type="hidden" name="file-name" value="{{ file.name }}">
+    <input type="hidden" name="file-copy" value="{{ file.copy }}">
+  </div>
+  {% else %}
   <div class="field field-wide">
     <label for="text">Eingefügte Tabelle</label>
     <p class="field-help" id="text-help">
@@ -92,10 +104,30 @@
       {%- if text_error.is_some() %} aria-invalid="true"{% endif %}>
 {{ text }}</textarea>
   </div>
+  {% endif %}
+
+  <div class="field field-wide">
+    <label for="file">{% if file.is_some() %}Andere CSV-Datei wählen{% else %}Oder eine CSV-Datei wählen{% endif %}</label>
+    <p class="field-help" id="file-help">
+      Eine CSV-Datei aus dem Online-Banking oder einer Tabellenkalkulation, höchstens
+      {{ file_limit_mib() }} MiB. ODS- und Excel-Dateien vorher als CSV speichern.
+      Nach der Wahl die Vorschau aktualisieren.
+    </p>
+    {% if let Some(error) = file_error %}
+    <p class="field-error" id="file-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+    {% endif %}
+    <input type="file" id="file" name="file" accept=".csv,.txt,text/csv,text/plain"
+      aria-describedby="file-help{% if file_error.is_some() %} file-error{% endif %}"
+      {%- if file_error.is_some() %} aria-invalid="true"{% endif %}>
+  </div>
 
   {% if sent %}
   <fieldset class="settings">
-    <legend>Wie der Text gelesen wird</legend>
+    <legend>{% if file.is_some() %}Wie die Datei gelesen wird{% else %}Wie der Text gelesen wird{% endif %}</legend>
+    {% if let Some(field) = encoding %}
+    {% let field = field.clone() %}
+    {% include "select_field.html" %}
+    {% endif %}
     {% let field = SelectField { id: "delimiter", label: "Trennzeichen", help: Some("Das Zeichen zwischen den Zellen einer Zeile.".to_owned()), options: delimiter.clone(), error: None } %}
     {% include "select_field.html" %}
     {% if let Some(settings) = settings %}

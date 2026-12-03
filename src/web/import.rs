@@ -1,11 +1,13 @@
-//! Pasting a table into a case: the pasted text, how it is read, which
-//! column holds what, a preview of what every row would become, and
-//! taking the previewed payments over.
+//! Pasting a table or uploading a CSV file into a case: the text or file,
+//! how it is read, which column holds what, a preview of what every row
+//! would become, and taking the previewed payments over.
 //!
 //! Everything travels in one form, so it works without JavaScript: each
 //! "Vorschau aktualisieren" sends the text again with the current choices.
 //! The form is sent as `multipart/form-data`, so the text isn't
-//! percent-encoded on the way.
+//! percent-encoded on the way. An uploaded file comes back with the
+//! preview as a base64 copy in a hidden field and is sent again with
+//! every request; nothing is kept on the server between requests.
 //! The first preview takes the choices from [`mapping::suggest`]; later
 //! ones keep what the user chose as long as the table keeps its columns.
 //!
@@ -23,6 +25,8 @@ use axum::extract::multipart::{MultipartError, MultipartRejection};
 use axum::extract::{Multipart, Path, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use sha2::{Digest, Sha256};
 
 use super::entries::{kind_label, list_url};
@@ -35,11 +39,12 @@ use crate::domain::period::TaxYear;
 use crate::german::{self, DateError};
 use crate::import::amount::{AmountError, NumberFormat};
 use crate::import::duplicates::{self, Duplicate};
+use crate::import::file::{FileName, SourceFile};
 use crate::import::mapping::{
     self, Amounts, Column, DescriptionColumns, HEADER_SEARCH_ROWS, KindSource, Mapping, Problem,
     RowReading,
 };
-use crate::import::table::{self, Delimiter, Limits, Row, Table, TableError};
+use crate::import::table::{self, Delimiter, Encoding, Limits, Row, Table, TableError};
 use crate::persistence::cases::{Case, CaseId};
 use crate::persistence::entries::{self, Current, EntryId};
 use crate::persistence::imports::{self, BatchId, Imported, NewBatch, Source, Stored};
@@ -52,10 +57,15 @@ fn batch_url(case: CaseId, batch: BatchId) -> String {
     format!("{}/{batch}", url(case))
 }
 
-/// The most a request to the import page may carry: the pasted text at
-/// its limit plus the settings. The text limit itself is checked when the
-/// table is read.
-pub(super) const BODY_LIMIT: usize = Limits::PASTE.max_bytes + 64 * 1024;
+/// The most a request to the import page may carry: a newly chosen file
+/// at its limit and, next to it, the copy of the file it replaces, the
+/// pasted text at its limit, and the settings. The limits themselves are
+/// checked when the table is read.
+pub(super) const BODY_LIMIT: usize =
+    Limits::FILE.max_bytes + COPY_LIMIT + Limits::PASTE.max_bytes + 64 * 1024;
+
+/// The length of the base64 copy of a file at its limit.
+const COPY_LIMIT: usize = 4 * Limits::FILE.max_bytes.div_ceil(3);
 
 /// Rows with problems named one by one at the top of the preview; the
 /// table shows every row anyway.
@@ -66,6 +76,12 @@ const LISTED_PROBLEMS: usize = 20;
 #[derive(Default)]
 pub(super) struct ImportForm {
     text: String,
+    /// A file chosen in the file input with this request.
+    file: Option<Upload>,
+    /// The base64 copy of the file previewed before, and its name.
+    file_copy: Option<String>,
+    file_name: Option<String>,
+    encoding: Option<String>,
     /// The id the payments are stored under, handed out with the form.
     batch: Option<String>,
     /// The fingerprint of the preview the user saw (see [`Plan`]).
@@ -97,13 +113,30 @@ impl ImportForm {
     /// Reads the fields of the form as the browser sent them.
     async fn read(mut multipart: Multipart) -> Result<Self, FormError> {
         let mut pairs = Vec::new();
+        let mut file = None;
         while let Some(field) = multipart.next_field().await.map_err(FormError::from)? {
             let name = field.name().unwrap_or_default().to_owned();
+            if name == "file" {
+                let file_name = field.file_name().unwrap_or_default().to_owned();
+                let bytes = field.bytes().await.map_err(FormError::from)?;
+                // A browser sends an empty part when no file is chosen.
+                if !file_name.is_empty() || !bytes.is_empty() {
+                    file = Some(Upload {
+                        name: FileName::clean(&file_name),
+                        bytes: bytes.into(),
+                        new: true,
+                    });
+                }
+                continue;
+            }
             let bytes = field.bytes().await.map_err(FormError::from)?;
             let value = String::from_utf8(bytes.into()).map_err(|_| FormError::Invalid)?;
             pairs.push((name, value));
         }
-        Ok(Self::from_pairs(pairs))
+        Ok(Self {
+            file,
+            ..Self::from_pairs(pairs)
+        })
     }
 
     /// The form from its fields as sent. `include` comes once per ticked
@@ -128,6 +161,9 @@ impl ImportForm {
                     continue;
                 }
                 "batch" => &mut form.batch,
+                "file-copy" => &mut form.file_copy,
+                "file-name" => &mut form.file_name,
+                "encoding" => &mut form.encoding,
                 "previewed" => &mut form.previewed,
                 "delimiter" => &mut form.delimiter,
                 "mapped" => &mut form.mapped,
@@ -150,6 +186,52 @@ impl ImportForm {
         }
         form
     }
+}
+
+impl ImportForm {
+    /// Where the table comes from: a newly chosen file wins over the copy
+    /// of the one previewed before. `None` if the copy isn't one this page
+    /// could have sent.
+    fn input(&mut self) -> Option<Input> {
+        let carried = match self.file_copy.as_deref() {
+            None | Some("") => None,
+            Some(copy) if copy.len() > COPY_LIMIT => return None,
+            Some(copy) => Some(Upload {
+                name: FileName::clean(self.file_name.as_deref().unwrap_or_default()),
+                bytes: BASE64.decode(copy).ok()?,
+                new: false,
+            }),
+        };
+        Some(match self.file.take().or(carried) {
+            Some(_) if !self.text.trim().is_empty() => Input::Both,
+            Some(file) => Input::File(file),
+            None => Input::Text,
+        })
+    }
+
+    fn encoding(&self) -> Encoding {
+        if self.encoding.as_deref() == Some("windows-1252") {
+            Encoding::Windows1252
+        } else {
+            Encoding::Utf8
+        }
+    }
+}
+
+/// A file as uploaded.
+struct Upload {
+    name: FileName,
+    bytes: Vec<u8>,
+    /// Chosen with this request rather than carried back.
+    new: bool,
+}
+
+/// What the table is read from.
+enum Input {
+    Text,
+    File(Upload),
+    /// Text and a file, which is refused rather than one of them chosen.
+    Both,
 }
 
 /// Why a sent form could not be read.
@@ -505,7 +587,7 @@ struct SelectField {
     label: &'static str,
     help: Option<String>,
     options: Vec<Opt>,
-    error: Option<&'static str>,
+    error: Option<String>,
 }
 
 /// The column settings as form controls.
@@ -582,12 +664,12 @@ fn column_options(labels: &[String], chosen: Option<Column>, none: &str) -> Vec<
 
 fn settings(table: &Table, choices: &Choices, errors: &MappingErrors) -> Settings {
     let labels = column_labels(table, choices);
-    let select = |id, label, help: Option<String>, options, error| SelectField {
+    let select = |id, label, help: Option<String>, options, error: Option<&str>| SelectField {
         id,
         label,
         help,
         options,
-        error,
+        error: error.map(str::to_owned),
     };
     let header_options = std::iter::once(Opt::new(
         "none",
@@ -1041,23 +1123,42 @@ fn count_text(count: usize) -> String {
     grouped
 }
 
-fn table_message(error: TableError) -> String {
-    const SPLIT: &str = "Die Tabelle in mehreren Teilen einfügen.";
-    const CHECK: &str = "Den Text prüfen oder ein anderes Trennzeichen wählen.";
+/// Whether the table came from pasted text or from a file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Text,
+    File,
+}
+
+/// Why the text or file can't be read as a table, and what helps.
+fn table_message(error: TableError, origin: Origin) -> String {
+    let (thing, split, check) = match origin {
+        Origin::Text => (
+            "Der Text",
+            "Die Tabelle in mehreren Teilen einfügen.",
+            "Den Text prüfen oder ein anderes Trennzeichen wählen.",
+        ),
+        Origin::File => (
+            "Die Datei",
+            "Die Tabelle auf mehrere Dateien aufteilen.",
+            "Die Datei prüfen oder ein anderes Trennzeichen wählen.",
+        ),
+    };
     match error {
-        TableError::Empty => {
-            "Keine Tabelle eingefügt. Zellen in der Tabellenkalkulation markieren, kopieren und hier einfügen.".to_owned()
-        }
+        TableError::Empty => match origin {
+            Origin::Text => "Keine Tabelle eingefügt. Zellen in der Tabellenkalkulation markieren, kopieren und hier einfügen.".to_owned(),
+            Origin::File => "Die Datei enthält keine Zeilen.".to_owned(),
+        },
         TableError::TooLarge { limit } => format!(
-            "Der Text ist größer als {} MiB. {SPLIT}",
+            "{thing} ist größer als {} MiB. {split}",
             count_text(limit / (1024 * 1024))
         ),
         TableError::TooManyRows { line, limit } => format!(
-            "Mehr als {} Zeilen, die letzte gelesene endet vor Zeile {line}. {SPLIT}",
+            "Mehr als {} Zeilen, die letzte gelesene endet vor Zeile {line}. {split}",
             count_text(limit)
         ),
         TableError::TooManyColumns { line, limit } => format!(
-            "Zeile {line} hat mehr als {} Spalten. {CHECK}",
+            "Zeile {line} hat mehr als {} Spalten. {check}",
             count_text(limit)
         ),
         TableError::CellTooLong {
@@ -1065,24 +1166,66 @@ fn table_message(error: TableError) -> String {
             column,
             limit,
         } => format!(
-            "In Zeile {line}, Spalte {column} stehen mehr als {} Zeichen. {CHECK}",
+            "In Zeile {line}, Spalte {column} stehen mehr als {} Zeichen. {check}",
             count_text(limit)
         ),
         TableError::UnclosedQuote { line } => {
-            format!("Das Anführungszeichen in Zeile {line} wird nirgends geschlossen. {CHECK}")
+            format!("Das Anführungszeichen in Zeile {line} wird nirgends geschlossen. {check}")
         }
         TableError::TextAfterQuote { line } => format!(
-            "In Zeile {line} folgt auf ein schließendes Anführungszeichen weiterer Text. {CHECK}"
+            "In Zeile {line} folgt auf ein schließendes Anführungszeichen weiterer Text. {check}"
         ),
         TableError::Nul { line } => {
             format!("Zeile {line} enthält ein Nullzeichen, das in keiner Tabelle vorkommt.")
         }
-        // Only files have an encoding; pasted text is always Unicode.
-        TableError::Utf16
-        | TableError::NotUtf8 { .. }
-        | TableError::NotWindows1252 { .. }
-        | TableError::LooksLikeUtf8
-        | TableError::Spreadsheet => "Der Text ist nicht lesbar.".to_owned(),
+        TableError::Utf16 => {
+            "Die Datei ist in UTF-16 gespeichert, wie „Unicode-Text“ aus Excel. In der Tabellenkalkulation als „CSV UTF-8“ speichern.".to_owned()
+        }
+        TableError::NotUtf8 { line } => format!(
+            "Zeile {line} ist nicht in UTF-8 geschrieben. Viele Banken und ältere Programme speichern Windows-1252: diesen Zeichensatz wählen."
+        ),
+        TableError::NotWindows1252 { line } => format!(
+            "Zeile {line} enthält ein Byte, das in Windows-1252 kein Zeichen ist. Den Zeichensatz UTF-8 wählen."
+        ),
+        TableError::LooksLikeUtf8 => {
+            "Die Datei ist in UTF-8 geschrieben; als Windows-1252 gelesen wären Umlaute verfälscht. Den Zeichensatz UTF-8 wählen.".to_owned()
+        }
+        TableError::Spreadsheet => {
+            "Das ist ein Tabellendokument (etwa ODS, XLSX oder XLS), keine CSV-Datei. In der Tabellenkalkulation „Speichern unter“ wählen und das Format CSV.".to_owned()
+        }
+    }
+}
+
+/// Whether choosing the other character set may help with `error`.
+fn is_encoding_error(error: TableError) -> bool {
+    matches!(
+        error,
+        TableError::NotUtf8 { .. } | TableError::NotWindows1252 { .. } | TableError::LooksLikeUtf8
+    )
+}
+
+/// An uploaded file as the page shows it and carries it back.
+struct FileView {
+    name: String,
+    size: String,
+    /// The file's bytes in base64.
+    copy: String,
+}
+
+fn encoding_field(encoding: Encoding, error: Option<String>) -> SelectField {
+    SelectField {
+        id: "encoding",
+        label: "Zeichensatz",
+        help: Some("Wie die Datei Umlaute und das Euro-Zeichen speichert. Passt der gewählte nicht, sagt die Vorschau das, statt Buchstaben zu verfälschen.".to_owned()),
+        options: vec![
+            Opt::new("utf-8", "UTF-8, heute üblich", encoding == Encoding::Utf8),
+            Opt::new(
+                "windows-1252",
+                "Windows-1252, oft bei Banken und älteren Programmen",
+                encoding == Encoding::Windows1252,
+            ),
+        ],
+        error,
     }
 }
 
@@ -1095,8 +1238,13 @@ struct ImportPage {
     list_url: String,
     batch: BatchId,
     text: String,
-    /// Whether text was sent, so the delimiter can be chosen.
+    /// Whether text or a file was sent, so the delimiter can be chosen.
     sent: bool,
+    /// The file the table is read from, carried back with the form.
+    file: Option<FileView>,
+    file_error: Option<String>,
+    /// The character set, for a file.
+    encoding: Option<SelectField>,
     delimiter: Vec<Opt>,
     /// The delimiter the table was read with.
     delimiter_used: Option<&'static str>,
@@ -1120,8 +1268,18 @@ struct ImportPage {
 }
 
 impl ImportPage {
+    fn file_limit_mib(&self) -> usize {
+        Limits::FILE.max_bytes / (1024 * 1024)
+    }
+
+    fn encoding_error(&self) -> Option<&str> {
+        self.encoding.as_ref()?.error.as_deref()
+    }
+
     fn has_errors(&self) -> bool {
         self.text_error.is_some()
+            || self.file_error.is_some()
+            || self.encoding_error().is_some()
             || self.errors.any()
             || self.format_error.is_some()
             || self.nothing_to_commit
@@ -1137,6 +1295,9 @@ fn empty_page(shell: Shell, case: &Case, year: TaxYear, batch: BatchId) -> Impor
         batch,
         text: String::new(),
         sent: false,
+        file: None,
+        file_error: None,
+        encoding: None,
         delimiter: Vec::new(),
         delimiter_used: None,
         text_error: None,
@@ -1195,23 +1356,28 @@ pub(super) async fn submit(
     let Ok(multipart) = multipart else {
         return bad_request();
     };
-    let form = match ImportForm::read(multipart).await {
+    let mut form = match ImportForm::read(multipart).await {
         Ok(form) => form,
         Err(FormError::TooLarge) => {
             let batch = match imports::new_id(&state.pool).await {
                 Ok(batch) => batch,
                 Err(err) => return database_error(&err),
             };
-            // The text is gone; say why, with the limit it exceeded.
+            // Text and file are gone; say why, with the limits.
             let page = ImportPage {
-                text_error: Some(table_message(TableError::TooLarge {
-                    limit: Limits::PASTE.max_bytes,
-                })),
+                text_error: Some(format!(
+                    "Zu viel auf einmal gesendet. Möglich sind höchstens {} MiB Text oder eine Datei bis {} MiB.",
+                    Limits::PASTE.max_bytes / (1024 * 1024),
+                    Limits::FILE.max_bytes / (1024 * 1024),
+                )),
                 ..empty_page(shell, &case, year, batch)
             };
             return render_with_status(StatusCode::PAYLOAD_TOO_LARGE, &page);
         }
         Err(FormError::Invalid) => return bad_request(),
+    };
+    let Some(input) = form.input() else {
+        return bad_request();
     };
     let sent_batch = form.batch.as_deref().and_then(BatchId::parse);
     let batch = match (sent_batch, form.commit) {
@@ -1236,7 +1402,7 @@ pub(super) async fn submit(
         Ok(current) => current,
         Err(err) => return database_error(&err),
     };
-    let Some(mut built) = build(&form, shell.clone(), &case, year, batch, &current) else {
+    let Some(mut built) = build(&form, &input, shell.clone(), &case, year, batch, &current) else {
         return internal_error();
     };
     if form.commit {
@@ -1255,7 +1421,8 @@ pub(super) async fn submit(
                     Ok(current) => current,
                     Err(err) => return database_error(&err),
                 };
-                let Some(rebuilt) = build(&form, shell, &case, year, batch, &current) else {
+                let Some(rebuilt) = build(&form, &input, shell, &case, year, batch, &current)
+                else {
                     return internal_error();
                 };
                 built = Built {
@@ -1324,7 +1491,7 @@ async fn commit(
     }
     let batch = NewBatch {
         id: built.page.batch,
-        source: Source::Paste,
+        source: ready.source.clone(),
         content_sha256: ready.content_hash,
         mapping: &ready.record,
     };
@@ -1355,12 +1522,14 @@ struct Ready {
     readable: Vec<Imported>,
     record: Vec<(&'static str, String)>,
     content_hash: [u8; 32],
+    source: Source,
 }
 
 /// The page for the sent form, or `None` if the payments add up to more
 /// than any amount can hold.
 fn build(
     form: &ImportForm,
+    input: &Input,
     shell: Shell,
     case: &Case,
     year: TaxYear,
@@ -1368,32 +1537,83 @@ fn build(
     current: &[Current],
 ) -> Option<Built> {
     let choice = DelimiterChoice::parse(form.delimiter.as_deref());
-    let parsed = match choice {
-        DelimiterChoice::Detect => table::parse(&form.text, Limits::PASTE),
-        DelimiterChoice::Fixed(delimiter) => {
-            table::parse_with(&form.text, delimiter, Limits::PASTE)
-        }
-    };
     let mut page = ImportPage {
         sent: true,
-        text: form.text.clone(),
         ..empty_page(shell, case, year, batch)
+    };
+    let (parsed, source) = match input {
+        Input::Both => {
+            page.text = form.text.clone();
+            page.file_error = Some(
+                "Entweder Text einfügen oder eine Datei wählen, nicht beides. Für die Datei das Textfeld leeren und die Datei erneut wählen."
+                    .to_owned(),
+            );
+            page.sent = false;
+            return Some(Built { page, ready: None });
+        }
+        Input::Text => {
+            page.text = form.text.clone();
+            let parsed = match choice {
+                DelimiterChoice::Detect => table::parse(&form.text, Limits::PASTE),
+                DelimiterChoice::Fixed(delimiter) => {
+                    table::parse_with(&form.text, delimiter, Limits::PASTE)
+                }
+            };
+            (parsed, Source::Paste)
+        }
+        Input::File(file) => {
+            let encoding = form.encoding();
+            let parsed = match choice {
+                DelimiterChoice::Detect => table::parse_file(&file.bytes, encoding, Limits::FILE),
+                DelimiterChoice::Fixed(delimiter) => {
+                    table::parse_file_with(&file.bytes, encoding, delimiter, Limits::FILE)
+                }
+            };
+            let mut encoding_error = None;
+            match parsed {
+                // Nothing to read again in it: don't carry it back.
+                Err(error @ (TableError::TooLarge { .. } | TableError::Spreadsheet)) => {
+                    page.file_error = Some(table_message(error, Origin::File));
+                    page.sent = false;
+                    return Some(Built { page, ready: None });
+                }
+                Err(error) if is_encoding_error(error) => {
+                    encoding_error = Some(table_message(error, Origin::File));
+                }
+                Err(error) => page.file_error = Some(table_message(error, Origin::File)),
+                Ok(_) => {}
+            }
+            page.encoding = Some(encoding_field(encoding, encoding_error));
+            page.file = Some(FileView {
+                name: file.name.as_str().to_owned(),
+                size: format!("{} Bytes", count_text(file.bytes.len())),
+                copy: BASE64.encode(&file.bytes),
+            });
+            (
+                parsed,
+                Source::Csv(SourceFile::new(file.name.clone(), &file.bytes)),
+            )
+        }
     };
     let table = match parsed {
         Ok(table) => table,
         Err(error) => {
             page.delimiter = delimiter_options(choice, None);
-            page.text_error = Some(table_message(error));
+            if source == Source::Paste {
+                page.text_error = Some(table_message(error, Origin::Text));
+            }
             return Some(Built { page, ready: None });
         }
     };
     page.delimiter = delimiter_options(choice, Some(table.delimiter));
     page.delimiter_used = Some(delimiter_name(table.delimiter));
-    let same_table = form.mapped.as_deref() == Some(signature(&table).as_str());
+    // A newly chosen file is another table, even with the same columns.
+    let new_file = matches!(input, Input::File(file) if file.new);
+    let same_table = !new_file && form.mapped.as_deref() == Some(signature(&table).as_str());
     let choices = if same_table {
         Choices::sent(form, &table)
     } else {
-        page.renewed = form.mapped.is_some();
+        page.renewed = form.mapped.is_some() && !new_file;
         let suggestion = mapping::suggest(&table);
         if suggestion.reversed_by_sign {
             page.reversed_by_sign = Some(if suggestion.amount.is_some() {
@@ -1435,6 +1655,7 @@ fn build(
                     readable,
                     record: mapping.record(&table),
                     content_hash: table.content_hash(),
+                    source,
                 });
             }
         },
@@ -1449,6 +1670,8 @@ struct BatchPage {
     shell: Shell,
     list_url: String,
     import_url: String,
+    /// The name of the file the payments came from, if any.
+    file_name: Option<String>,
     count: usize,
     /// The same form was sent again; nothing more was stored.
     repeated: bool,
@@ -1503,6 +1726,10 @@ async fn show_batch(
         shell: shell.with_case(case),
         list_url: list_url(case.id),
         import_url: url(case.id),
+        file_name: match stored.source {
+            Source::Paste => None,
+            Source::Csv(file) => Some(file.name.as_str().to_owned()),
+        },
         count: entries.len(),
         repeated,
         receipts: german::format_amount(totals.receipts),
@@ -1691,26 +1918,60 @@ mod tests {
     fn table_messages_name_the_actual_limits() {
         let limits = Limits::PASTE;
         assert!(
-            table_message(TableError::TooLarge {
-                limit: limits.max_bytes
-            })
+            table_message(
+                TableError::TooLarge {
+                    limit: limits.max_bytes
+                },
+                Origin::Text
+            )
             .contains("größer als 1 MiB")
         );
         assert!(
-            table_message(TableError::TooManyRows {
-                line: 5001,
-                limit: limits.max_rows
-            })
+            table_message(
+                TableError::TooManyRows {
+                    line: 5001,
+                    limit: limits.max_rows
+                },
+                Origin::Text
+            )
             .contains("Mehr als 5.000 Zeilen")
         );
         assert!(
-            table_message(TableError::CellTooLong {
-                line: 2,
-                column: 3,
-                limit: limits.max_cell_chars
-            })
+            table_message(
+                TableError::CellTooLong {
+                    line: 2,
+                    column: 3,
+                    limit: limits.max_cell_chars
+                },
+                Origin::Text
+            )
             .contains("Zeile 2, Spalte 3 stehen mehr als 1.000 Zeichen")
         );
+    }
+
+    #[test]
+    fn file_messages_name_the_file_limit_and_what_helps() {
+        let too_large = table_message(
+            TableError::TooLarge {
+                limit: Limits::FILE.max_bytes,
+            },
+            Origin::File,
+        );
+        assert!(too_large.starts_with("Die Datei ist größer als 10 MiB."));
+        assert_eq!(
+            table_message(TableError::Empty, Origin::File),
+            "Die Datei enthält keine Zeilen."
+        );
+        for error in [
+            TableError::NotUtf8 { line: 3 },
+            TableError::NotWindows1252 { line: 3 },
+            TableError::LooksLikeUtf8,
+        ] {
+            assert!(is_encoding_error(error));
+            assert!(table_message(error, Origin::File).contains("Zeichensatz"));
+        }
+        assert!(!is_encoding_error(TableError::Utf16));
+        assert!(table_message(TableError::Utf16, Origin::File).contains("CSV UTF-8"));
     }
 
     #[test]

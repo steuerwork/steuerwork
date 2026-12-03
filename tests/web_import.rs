@@ -4,7 +4,10 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use http_body_util::BodyExt;
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use steuerwork::domain::case::CaseLabel;
 use steuerwork::domain::period::TaxYear;
@@ -49,6 +52,15 @@ const MULTIPART: &str = "multipart/form-data; boundary=----steuerwork-test-bound
 
 /// The fields as a browser sends them in a `multipart/form-data` body.
 fn multipart(fields: &[(&str, &str)]) -> Vec<u8> {
+    multipart_with_file(fields, None)
+}
+
+/// A file chosen in the file input: its name and bytes.
+type File<'a> = (&'a str, &'a [u8]);
+
+/// The fields and, as a browser sends it, the file input: with the
+/// chosen file or, if none, an empty part without a file name.
+fn multipart_with_file(fields: &[(&str, &str)], file: Option<File>) -> Vec<u8> {
     let mut body = Vec::new();
     for (name, value) in fields {
         body.extend_from_slice(
@@ -58,16 +70,34 @@ fn multipart(fields: &[(&str, &str)]) -> Vec<u8> {
             .as_bytes(),
         );
     }
-    body.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+    let (file_name, bytes) = file.unwrap_or(("", b""));
+    body.extend_from_slice(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
     body
 }
 
 async fn post(pool: &PgPool, path: &str, fields: &[(&str, &str)]) -> Reply {
+    post_with_file(pool, path, fields, None).await
+}
+
+async fn post_with_file(
+    pool: &PgPool,
+    path: &str,
+    fields: &[(&str, &str)],
+    file: Option<File<'_>>,
+) -> Reply {
     let request = Request::post(path)
         .header(header::HOST, "localhost:8080")
         .header("sec-fetch-site", "same-origin")
         .header(header::CONTENT_TYPE, MULTIPART)
-        .body(Body::from(multipart(fields)))
+        .body(Body::from(multipart_with_file(fields, file)))
         .unwrap();
     send(pool, request).await
 }
@@ -364,11 +394,14 @@ async fn a_text_over_the_limit_is_refused_in_german(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(reply.body.contains("Der Text ist größer als 1 MiB."));
 
-    // Beyond what the request may carry: the text is gone, the reason not.
-    let text = "ä".repeat(1024 * 1024);
+    // Beyond what the request may carry, room for a file and its copy
+    // included: the text is gone, the reason not.
+    let text = "x".repeat(26 * 1024 * 1024);
     let reply = post(&pool, &import, &[("text", &text)]).await;
     assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
-    assert!(reply.body.contains("Der Text ist größer als 1 MiB."));
+    assert!(reply.body.contains(
+        "Zu viel auf einmal gesendet. Möglich sind höchstens 1 MiB Text oder eine Datei bis 10 MiB."
+    ));
 }
 
 #[sqlx::test]
@@ -533,6 +566,19 @@ async fn resend(
     commit: bool,
     change: &[(&str, &str)],
 ) -> Reply {
+    resend_with_file(pool, path, body, text, None, commit, change).await
+}
+
+/// Like [`resend`], with `file` chosen in the file input.
+async fn resend_with_file(
+    pool: &PgPool,
+    path: &str,
+    body: &str,
+    text: &str,
+    file: Option<File<'_>>,
+    commit: bool,
+    change: &[(&str, &str)],
+) -> Reply {
     let mut fields = fields_of(body);
     fields.retain(|(name, _)| !change.iter().any(|(changed, _)| changed == name));
     fields.extend(
@@ -548,7 +594,7 @@ async fn resend(
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    post(pool, path, &pairs).await
+    post_with_file(pool, path, &pairs, file).await
 }
 
 /// Opens the empty form, previews `text` and returns the preview.
@@ -804,4 +850,238 @@ async fn unknown_and_foreign_batches_are_not_found(pool: PgPool) {
         let reply = app.clone().oneshot(request).await.unwrap();
         assert_eq!(reply.status(), StatusCode::NOT_FOUND, "{path}");
     }
+}
+
+/// A German bank export: semicolons, a preamble, Windows-1252 umlauts.
+const BANK_1252: &[u8] = b"Kontoinhaber;Muster\r\n\
+\r\n\
+Buchungstag;Verwendungszweck;Betrag\r\n\
+15.01.2026;Honorar M\xFCller;1.200,00\r\n\
+20.01.2026;B\xFCrobedarf;-49,90\r\n";
+
+/// The same export saved as UTF-8.
+const BANK_UTF8: &str = "Kontoinhaber;Muster\r\n\
+\r\n\
+Buchungstag;Verwendungszweck;Betrag\r\n\
+15.01.2026;Honorar Müller;1.200,00\r\n\
+20.01.2026;Bürobedarf;-49,90\r\n";
+
+/// Opens the empty form and sends it with `file` chosen.
+async fn uploaded(pool: &PgPool, import: &str, file: File<'_>, change: &[(&str, &str)]) -> Reply {
+    let empty = get(pool, import).await;
+    resend_with_file(pool, import, &empty.body, "", Some(file), false, change).await
+}
+
+#[sqlx::test]
+async fn a_csv_file_is_previewed_and_carried_back(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let empty = get(&pool, &import).await;
+    assert!(empty.body.contains(r#"enctype="multipart/form-data""#));
+    assert!(
+        empty
+            .body
+            .contains(r#"<input type="file" id="file" name="file""#)
+    );
+    assert!(!empty.body.contains(r#"id="encoding""#));
+
+    let reply = uploaded(&pool, &import, ("Umsätze.csv", BANK_UTF8.as_bytes()), &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let body = &reply.body;
+    assert!(
+        body.contains(
+            r#"Gewählte Datei: <strong class="file-name">Umsätze.csv</strong>, 128 Bytes"#
+        )
+    );
+    assert!(body.contains("Wie die Datei gelesen wird"));
+    assert_eq!(selected(body, "encoding"), Some("utf-8"));
+    assert!(body.contains("Automatisch, erkannt: Semikolon"));
+    assert!(body.contains("Alle 2 Zeilen lesbar"));
+    assert!(body.contains("Honorar Müller"));
+    assert!(
+        !body.contains(r#"id="text""#),
+        "no text field next to a file"
+    );
+    let copy = attribute_value(body, "file-copy").unwrap();
+    assert_eq!(BASE64.decode(copy).unwrap(), BANK_UTF8.as_bytes());
+    assert_eq!(attribute_value(body, "file-name"), Some("Umsätze.csv"));
+    assert_eq!(stored_entries(&pool).await, 0);
+
+    // Sent again without choosing anew: the copy is read.
+    let again = resend(&pool, &import, body, "", false, &[]).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert!(again.body.contains("Honorar Müller"));
+}
+
+#[sqlx::test]
+async fn the_character_set_is_chosen_never_guessed(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let reply = uploaded(&pool, &import, ("bank.csv", BANK_1252), &[]).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let message = "Zeile 4 ist nicht in UTF-8 geschrieben. Viele Banken und ältere Programme speichern Windows-1252: diesen Zeichensatz wählen.";
+    assert!(
+        reply
+            .body
+            .contains(&format!(r##"<a href="#encoding">{message}</a>"##))
+    );
+    assert!(
+        reply
+            .body
+            .contains(r#"<p class="field-error" id="encoding-error">"#)
+    );
+    assert!(!reply.body.contains(r#"id="preview-title""#));
+    // The file stays, so only the character set needs choosing.
+    assert!(attribute_value(&reply.body, "file-copy").is_some());
+
+    let read = resend(
+        &pool,
+        &import,
+        &reply.body,
+        "",
+        false,
+        &[("encoding", "windows-1252")],
+    )
+    .await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(selected(&read.body, "encoding"), Some("windows-1252"));
+    assert!(read.body.contains("Honorar Müller"));
+    assert!(read.body.contains("Bürobedarf"));
+
+    // UTF-8 read as Windows-1252 is refused rather than garbled.
+    let garbled = uploaded(
+        &pool,
+        &import,
+        ("bank.csv", BANK_UTF8.as_bytes()),
+        &[("encoding", "windows-1252")],
+    )
+    .await;
+    assert_eq!(garbled.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        garbled
+            .body
+            .contains("als Windows-1252 gelesen wären Umlaute verfälscht")
+    );
+}
+
+#[sqlx::test]
+async fn spreadsheet_documents_and_oversized_files_are_refused_and_dropped(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let ods = b"PK\x03\x04\x14\0\0\0\0\0mimetypeapplication/vnd.oasis.opendocument.spreadsheet";
+    let reply = uploaded(&pool, &import, ("tabelle.ods", ods), &[]).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains(r##"<a href="#file">Das ist ein Tabellendokument (etwa ODS, XLSX oder XLS), keine CSV-Datei."##));
+    assert!(
+        reply
+            .body
+            .contains(r#"aria-describedby="file-help file-error" aria-invalid="true""#)
+    );
+    assert!(attribute_value(&reply.body, "file-copy").is_none());
+    assert!(reply.body.contains(r#"id="text""#));
+
+    let large = vec![b'a'; 10 * 1024 * 1024 + 1];
+    let reply = uploaded(&pool, &import, ("gross.csv", &large), &[]).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        reply.body.contains(
+            "Die Datei ist größer als 10 MiB. Die Tabelle auf mehrere Dateien aufteilen."
+        )
+    );
+    assert!(attribute_value(&reply.body, "file-copy").is_none());
+}
+
+#[sqlx::test]
+async fn text_and_a_file_together_are_refused(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let empty = get(&pool, &import).await;
+    let reply = resend_with_file(
+        &pool,
+        &import,
+        &empty.body,
+        SHEET,
+        Some(("bank.csv", BANK_UTF8.as_bytes())),
+        false,
+        &[],
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains(
+        r##"<a href="#file">Entweder Text einfügen oder eine Datei wählen, nicht beides."##
+    ));
+    assert!(reply.body.contains("Honorar Projekt A"), "the text stays");
+    assert!(!reply.body.contains(r#"id="preview-title""#));
+}
+
+#[sqlx::test]
+async fn a_newly_chosen_file_replaces_the_carried_copy(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let first = uploaded(&pool, &import, ("januar.csv", BANK_UTF8.as_bytes()), &[]).await;
+    let other = "Datum;Beschreibung;Betrag\n10.03.2026;Fachbuch;-39,00\n";
+    let reply = resend_with_file(
+        &pool,
+        &import,
+        &first.body,
+        "",
+        Some(("maerz.csv", other.as_bytes())),
+        false,
+        &[],
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(reply.body.contains("maerz.csv"));
+    assert!(reply.body.contains("Fachbuch"));
+    assert!(!reply.body.contains("Honorar Müller"));
+    // Suggested anew for the new file, without the preamble of the old one.
+    assert_eq!(selected(&reply.body, "header"), Some("0"));
+    assert!(reply.body.contains("Alle 1 Zeilen lesbar"));
+    assert!(!reply.body.contains("Die Spalten haben sich geändert"));
+}
+
+#[sqlx::test]
+async fn a_copy_this_page_cannot_have_sent_is_refused(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let reply = post(
+        &pool,
+        &import,
+        &[("file-copy", "not base64!"), ("file-name", "a.csv")],
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    let too_long = "A".repeat(4 * (10 * 1024 * 1024 / 3 + 1) + 4);
+    let reply = post(&pool, &import, &[("file-copy", &too_long)]).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test]
+async fn payments_from_a_file_are_stored_with_its_name_and_hash(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let preview = uploaded(
+        &pool,
+        &import,
+        ("../Umsätze\u{202E}.csv", BANK_1252),
+        &[("encoding", "windows-1252")],
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK, "{}", preview.body);
+    assert!(preview.body.contains("2 Zahlungen übernehmen"));
+
+    let reply = resend(&pool, &import, &preview.body, "", true, &[]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    assert_eq!(stored_entries(&pool).await, 2);
+    let page = get(&pool, &reply.location.unwrap()).await;
+    assert!(page.body.contains("Aus der Datei „Umsätze.csv“."));
+
+    let (source, name, hash): (String, String, Vec<u8>) =
+        sqlx::query_as("SELECT source, file_name, file_sha256 FROM import_batch")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((source.as_str(), name.as_str()), ("csv", "Umsätze.csv"));
+    assert_eq!(hash, Sha256::digest(BANK_1252).to_vec());
+
+    // The same rows pasted are recognised by their cells.
+    let pasted = previewed(&pool, &import, BANK_UTF8).await;
+    assert!(
+        pasted
+            .body
+            .contains("Eine Tabelle mit demselben Inhalt ist in diesem Steuerfall schon")
+    );
 }

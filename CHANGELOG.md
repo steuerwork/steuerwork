@@ -25,6 +25,10 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - „Zahlungen übernehmen“ stores exactly the payments the preview shows, all at once or none. If anything changed since the preview, the new preview is shown instead.
 - Pasted rows already recorded, or repeated within the paste, are marked and left out unless ticked. Pasting the same table again says when it was taken over before.
 - Sending the same import twice stores its payments once; a page afterwards sums up what was taken over.
+- „Aus Tabelle einfügen“ also reads CSV files of up to 10 MiB, such as bank exports, through the same preview, also without JavaScript.
+- The character set of a CSV file is chosen, UTF-8 or Windows-1252, never guessed. A file that doesn't fit the choice is refused with the line and what to choose instead.
+- ODS, XLSX and XLS files are recognised and refused with a hint to save them as CSV first.
+- A chosen file isn't kept on the server between previews; the page sends it back with every preview. The taken-over import records the file's name and a checksum.
 - A description may be up to 300 characters long. Long references without spaces wrap inside the list instead of widening it.
 - A saved payment can be corrected or cancelled (storniert). Both keep the earlier values: each entry shows every version, and only the latest one counts.
 - If an entry was corrected in another tab in the meantime, saving shows the stored values first instead of overwriting them.
