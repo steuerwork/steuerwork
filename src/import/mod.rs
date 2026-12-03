@@ -4,8 +4,9 @@
 //! their source lines. [`mapping`] then proposes which column holds what
 //! and, once the user has confirmed it, reads each row into a payment or
 //! the reasons it can't be one, with [`amount`] reading the amount cells.
-//! Checking for duplicates and storing anything happens later.
+//! [`duplicates`] tells which of those payments may be recorded already.
 
 pub mod amount;
+pub mod duplicates;
 pub mod mapping;
 pub mod table;
