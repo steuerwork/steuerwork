@@ -64,7 +64,7 @@ impl DescriptionColumns {
 
     /// The cells of a row joined by " – ", with empty cells left out and
     /// every run of whitespace, line breaks included, made one space.
-    fn text(&self, row: &Row) -> String {
+    pub fn text(&self, row: &Row) -> String {
         self.0
             .iter()
             .map(|&column| {
@@ -243,7 +243,7 @@ const HEADERS: &[(&str, Role, u8)] = &[
 
 /// How far down a header row is looked for. Bank exports put an account
 /// summary of a few lines above it.
-const HEADER_SEARCH_ROWS: usize = 30;
+pub const HEADER_SEARCH_ROWS: usize = 30;
 
 /// Lower case, umlauts spelt out, only letters and digits, and a trailing
 /// currency such as in "Betrag (EUR)" or "Umsatz in EUR" dropped.

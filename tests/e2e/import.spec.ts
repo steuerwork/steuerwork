@@ -1,0 +1,123 @@
+// Pasting a table into a case and previewing it.
+//
+// Every test creates its own case, since the test database outlives a run.
+
+import type { Page } from "@playwright/test";
+import { expect, expectNoAxeViolations, test } from "./fixtures";
+
+/** Creates a case for 2026 and opens its paste form. */
+async function openImport(page: Page) {
+  const label = `Import ${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Bezeichnung" }).fill(label);
+  await page.getByRole("textbox", { name: "Steuerjahr" }).fill("2026");
+  await page.getByRole("button", { name: "Steuerfall anlegen" }).click();
+  await page.getByRole("link", { name: label }).click();
+  await page.getByRole("link", { name: "Einnahmen und Ausgaben" }).click();
+  await page.getByRole("link", { name: "Aus Tabelle einfügen" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Aus Tabelle einfügen");
+}
+
+const table = (page: Page) => page.getByRole("textbox", { name: "Eingefügte Tabelle" });
+
+/** A list of expenses as a spreadsheet copies it: tabs, no signs. */
+const EXPENSES = "Datum\tWofür\tBetrag\n15.01.2026\tBüromaterial\t12,50\n20.01.2026\tFachbuch\t39,00\n";
+
+/** A bank export with one row in dollars and one from last year. */
+const BANK =
+  "Kontoinhaber;Erika Mustermann\n" +
+  "Buchungstag;Valuta;Empfänger;Verwendungszweck;Umsatz;Währung;S/H\n" +
+  "02.01.2026;02.01.2026;Beispiel GmbH;RE 2026-001;1.500,00;EUR;H\n" +
+  "05.01.2026;05.01.2026;Hosting AG;Server Januar;19,99;EUR;S\n" +
+  "07.01.2026;07.01.2026;Shop;Kabel;5,00;USD;S\n" +
+  "31.12.2025;31.12.2025;Kunde;Alt;100,00;EUR;H\n";
+
+const preview = (page: Page) => page.locator("table.import-preview tbody tr");
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("a list of expenses is previewed once the kind is chosen", async ({ page }) => {
+    await openImport(page);
+    await table(page).fill(EXPENSES);
+    await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+    await expect(page.getByText("Nicht jede Spalte ließ sich erkennen.")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Trennzeichen" })).toContainText("erkannt: Tabulator");
+    await expect(table(page)).toHaveValue(EXPENSES);
+
+    await page.getByRole("combobox", { name: "Einnahme oder Ausgabe" }).selectOption("expense");
+    await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+    await expect(page.getByRole("heading", { name: "Alle 2 Zeilen lesbar" })).toBeVisible();
+    await expect(preview(page)).toHaveCount(2);
+    await expect(preview(page).nth(1)).toContainText("Ausgabe");
+    await expect(page.locator(".preview .totals")).toContainText("51,50 €");
+
+    // Nothing was stored.
+    await page.getByRole("link", { name: "Zurück zur Liste" }).click();
+    await expect(page.getByText("Noch keine Einnahmen oder Ausgaben erfasst.")).toBeVisible();
+  });
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(`${scheme} theme`, () => {
+    test.use({ colorScheme: scheme });
+
+    test("form, preview and errors pass axe", async ({ page }) => {
+      await openImport(page);
+      await expectNoAxeViolations(page);
+
+      await table(page).fill(BANK);
+      await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+      await expect(page.getByRole("heading", { name: "2 von 4 Zeilen lesbar" })).toBeVisible();
+      await expect(preview(page)).toHaveCount(4);
+      await expect(page.locator("#line-5")).toContainText("In einer anderen Währung als Euro.");
+      await expectNoAxeViolations(page);
+
+      await page.getByRole("combobox", { name: "Zahlungsdatum" }).selectOption("");
+      await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+      await expect(page).toHaveTitle(/^Fehler: /);
+      const summary = page.locator(".error-summary");
+      await expect(summary).toBeFocused();
+      await expectNoAxeViolations(page);
+      await summary.getByRole("link", { name: /Zahlungsdatum auswählen/ }).click();
+      await expect(page.getByRole("combobox", { name: "Zahlungsdatum" })).toBeFocused();
+
+      await table(page).fill('Datum;Betrag\n15.01.2026;"offen\n');
+      await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+      await expect(summary).toContainText("wird nirgends geschlossen");
+      await expectNoAxeViolations(page);
+    });
+  });
+}
+
+test("the keyboard alone reaches the preview and a rejected row", async ({ page }) => {
+  await openImport(page);
+  await table(page).focus();
+  await page.keyboard.insertText(BANK);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Vorschau anzeigen" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(preview(page)).toHaveCount(4);
+  await page.getByRole("link", { name: "Zeile 6" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#line-6$/);
+  await expect(page.locator("#line-6")).toBeInViewport();
+});
+
+test.describe("on a 320 px wide screen", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  for (const scheme of ["light", "dark"] as const) {
+    test(`form and preview reflow without horizontal scrolling (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await openImport(page);
+      const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+      expect(await width()).toBeLessThanOrEqual(320);
+
+      await table(page).fill(BANK);
+      await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+      await expect(preview(page)).toHaveCount(4);
+      expect(await width()).toBeLessThanOrEqual(320);
+    });
+  }
+});

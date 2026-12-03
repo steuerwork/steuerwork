@@ -5,6 +5,7 @@ mod calculation;
 mod cases;
 mod corrections;
 mod entries;
+mod import;
 mod interview;
 mod interview_text;
 mod security;
@@ -15,7 +16,7 @@ pub use security::Origins;
 use std::net::SocketAddr;
 
 use askama::Template;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -132,6 +133,12 @@ pub fn router(origins: Origins, state: AppState) -> Router {
             get(entries::list).post(entries::create),
         )
         .route("/cases/{case}/entries/new", get(entries::new))
+        .route(
+            "/cases/{case}/entries/import",
+            get(import::form)
+                .post(import::show_preview)
+                .layer(DefaultBodyLimit::max(import::BODY_LIMIT)),
+        )
         .route("/cases/{case}/entries/{entry}", get(corrections::show))
         .route(
             "/cases/{case}/entries/{entry}/correct",

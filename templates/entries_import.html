@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+
+{% block title %}{% if has_errors() %}Fehler: {% endif %}{% if preview.is_some() %}Vorschau: {% endif %}Aus Tabelle einfügen – Einnahmen und Ausgaben{% endblock %}
+
+{% block content %}
+{% if has_errors() %}
+<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
+  <h2 id="errors-title">{% if text_error.is_some() %}Tabelle nicht lesbar{% else %}Keine Vorschau möglich{% endif %}</h2>
+  <ul>
+    {% if let Some(error) = text_error %}<li><a href="#text">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = format_error %}<li><a href="#format">{{ error }}</a></li>{% endif %}
+    {% for (id, error) in errors.list() %}<li><a href="#{{ id }}">{{ error }}</a></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<h1>Aus Tabelle einfügen</h1>
+<p class="lead">
+  Zahlungen aus einer Tabellenkalkulation oder aus dem Online-Banking übernehmen:
+  die Zellen markieren, kopieren und hier einfügen. Mit der Überschriftenzeile
+  gelingt die Zuordnung der Spalten am besten.
+</p>
+
+<section class="card notice" aria-labelledby="stored-title">
+  <h2 id="stored-title">Noch nichts gespeichert</h2>
+  <p>
+    Diese Seite zeigt nur, was aus jeder Zeile würde. Übernehmen lassen sich die
+    Zeilen noch nicht; einzelne Zahlungen gehen über
+    „Eintrag hinzufügen“ in der <a href="{{ list_url }}">Liste</a>.
+  </p>
+</section>
+
+{% if let Some(preview) = preview %}
+{% if preview.problems.is_empty() %}
+{% let tone = "success" %}
+<section class="status-panel status-success" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} Alle {{ preview.readable }} Zeilen lesbar</h2>
+  <p><a href="#preview-title">Zur Vorschau</a></p>
+</section>
+{% else %}
+{% let tone = "warning" %}
+<section class="status-panel status-warning" aria-labelledby="state-title">
+  <h2 id="state-title">{% include "status_icon.html" %} {{ preview.readable }} von {{ preview.rows.len() }} Zeilen lesbar</h2>
+  <p>Diese Zeilen ergeben keine Zahlung im Steuerjahr {{ year }}:</p>
+  <ul class="reasons">
+    {% for listed in preview.problems %}
+    <li><a href="#line-{{ listed.line }}">Zeile {{ listed.line }}</a>: {{ listed.reasons }}</li>
+    {% endfor %}
+    {% if preview.more_problems > 0 %}
+    <li>und {{ preview.more_problems }} weitere, siehe <a href="#preview-title">Vorschau</a>.</li>
+    {% endif %}
+  </ul>
+</section>
+{% endif %}
+{% endif %}
+
+<form class="stack import-form" method="post" action="{{ action }}" novalidate>
+  <div class="field field-wide">
+    <label for="text">Eingefügte Tabelle</label>
+    <p class="field-help" id="text-help">
+      Eine Zeile je Zahlung, mit Zahlungsdatum, Betrag und Beschreibung. Aus
+      Tabellenkalkulationen kommen die Zellen durch Tabulatoren getrennt; auch
+      Text aus CSV-Dateien mit Semikolon oder Komma passt.
+    </p>
+    {% if let Some(error) = text_error %}
+    <p class="field-error" id="text-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+    {% endif %}
+    <textarea id="text" name="text" rows="10" spellcheck="false" autocomplete="off"
+      aria-describedby="text-help{% if text_error.is_some() %} text-error{% endif %}"
+      {%- if text_error.is_some() %} aria-invalid="true"{% endif %}>
+{{ text }}</textarea>
+  </div>
+
+  {% if sent %}
+  <fieldset class="settings">
+    <legend>Wie der Text gelesen wird</legend>
+    {% let field = SelectField { id: "delimiter", label: "Trennzeichen", help: Some("Das Zeichen zwischen den Zellen einer Zeile.".to_owned()), options: delimiter.clone(), error: None } %}
+    {% include "select_field.html" %}
+    {% if let Some(settings) = settings %}
+    {% let field = settings.format.clone() %}
+    {% include "select_field.html" %}
+    {% let field = settings.header.clone() %}
+    {% include "select_field.html" %}
+    {% endif %}
+  </fieldset>
+  {% endif %}
+
+  {% if let Some(settings) = settings %}
+  <input type="hidden" name="mapped" value="{{ settings.signature }}">
+  {% if renewed %}
+  <p class="notice-inline">
+    Die Spalten haben sich geändert, deshalb ist die Zuordnung neu vorgeschlagen.
+  </p>
+  {% endif %}
+  <fieldset class="settings">
+    <legend>Welche Spalte was enthält</legend>
+    {% let field = settings.date.clone() %}
+    {% include "select_field.html" %}
+
+    <fieldset class="field">
+      <legend>Beträge</legend>
+      <div class="choices">
+        <label class="choice">
+          <input type="radio" name="layout" id="layout-single" value="single"{% if settings.single %} checked{% endif %}>
+          In einer Spalte
+        </label>
+        <label class="choice">
+          <input type="radio" name="layout" id="layout-debit-credit" value="debit-credit"{% if !settings.single %} checked{% endif %}>
+          In zwei Spalten, Soll und Haben getrennt
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="settings-group">
+      <legend>Beträge in einer Spalte</legend>
+      {% if reversed_by_sign == Some(Layout::Single) %}
+      <p class="notice-inline">
+        Soll und Haben sind umgekehrt vorgeschlagen: Jedes Vorzeichen in der Spalte
+        des Betrags passt nur zu dieser Lesart. Vor dem Übernehmen prüfen.
+      </p>
+      {% endif %}
+      {% let field = settings.amount.clone() %}
+      {% include "select_field.html" %}
+      {% let field = settings.kind.clone() %}
+      {% include "select_field.html" %}
+      {% let field = settings.reading.clone() %}
+      {% include "select_field.html" %}
+    </fieldset>
+
+    <fieldset class="settings-group">
+      <legend>Beträge in zwei Spalten</legend>
+      {% if reversed_by_sign == Some(Layout::DebitCredit) %}
+      <p class="notice-inline">
+        Soll und Haben sind vertauscht vorgeschlagen: Alle negativen Beträge stehen
+        in der Spalte, die nach ihrem Namen Einnahmen enthält. Vor dem Übernehmen prüfen.
+      </p>
+      {% endif %}
+      {% let field = settings.debit.clone() %}
+      {% include "select_field.html" %}
+      {% let field = settings.credit.clone() %}
+      {% include "select_field.html" %}
+    </fieldset>
+
+    {% for field in settings.descriptions %}
+    {% include "select_field.html" %}
+    {% endfor %}
+    {% let field = settings.currency.clone() %}
+    {% include "select_field.html" %}
+  </fieldset>
+  {% if preview.is_none() && !has_errors() %}
+  <p class="notice-inline">
+    Nicht jede Spalte ließ sich erkennen. Die fehlenden Angaben auswählen und die
+    Vorschau aktualisieren.
+  </p>
+  {% endif %}
+  {% endif %}
+
+  <div class="form-actions">
+    <button type="submit">{% if sent %}Vorschau aktualisieren{% else %}Vorschau anzeigen{% endif %}</button>
+    <a href="{{ list_url }}">Zurück zur Liste</a>
+  </div>
+</form>
+
+{% if let Some(preview) = preview %}
+<section class="card preview" aria-labelledby="preview-title">
+  <h2 id="preview-title">Vorschau</h2>
+  {% if let Some(line) = preview.skipped_until %}
+  <p>Gelesen ab Zeile {{ line }}; die Überschrift und alles darüber nicht.</p>
+  {% endif %}
+  <dl class="totals">
+    <div>
+      <dt>Einnahmen</dt>
+      <dd><span class="amount">{{ preview.receipts }}</span> aus {{ preview.receipt_count }} {% if preview.receipt_count == 1 %}Zeile{% else %}Zeilen{% endif %}</dd>
+    </div>
+    <div>
+      <dt>Ausgaben</dt>
+      <dd><span class="amount">{{ preview.expenses }}</span> aus {{ preview.expense_count }} {% if preview.expense_count == 1 %}Zeile{% else %}Zeilen{% endif %}</dd>
+    </div>
+  </dl>
+  <p class="totals-note">Summen der lesbaren Zeilen im Steuerjahr {{ year }}.</p>
+  <div class="table-scroll" role="region" aria-labelledby="preview-caption" tabindex="0">
+    <table class="entries import-preview">
+      <caption id="preview-caption">
+        {{ preview.rows.len() }} {% if preview.rows.len() == 1 %}Zeile{% else %}Zeilen{% endif %},
+        davon {{ preview.readable }} lesbar
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Zeile</th>
+          <th scope="col">Zahlungsdatum</th>
+          <th scope="col">Art</th>
+          <th scope="col">Beschreibung</th>
+          <th scope="col" class="numeric">Betrag</th>
+          <th scope="col">Stand</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in preview.rows %}
+        <tr id="line-{{ row.line }}"{% if !row.reasons.is_empty() %} class="rejected"{% endif %}>
+          <th scope="row">{{ row.line }}</th>
+          <td>{{ row.date }}</td>
+          <td>{{ row.kind }}</td>
+          <td class="description">{{ row.description }}</td>
+          <td class="numeric amount">{{ row.amount }}</td>
+          <td>
+            {% if row.reasons.is_empty() %}
+            Lesbar
+            {% else %}
+            <strong>Nicht übernehmbar:</strong>
+            {% for reason in row.reasons %}{{ reason }}{% if !loop.last %} {% endif %}{% endfor %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

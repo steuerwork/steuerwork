@@ -1,0 +1,17 @@
+{#- One native select with label, help and error. Needs `field`. -#}
+<div class="field">
+  <label for="{{ field.id }}">{{ field.label }}</label>
+  {% if let Some(help) = field.help %}
+  <p class="field-help" id="{{ field.id }}-help">{{ help }}</p>
+  {% endif %}
+  {% if let Some(error) = field.error %}
+  <p class="field-error" id="{{ field.id }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+  {% endif %}
+  <select id="{{ field.id }}" name="{{ field.id }}"
+    {%- if field.help.is_some() || field.error.is_some() %} aria-describedby="{% if field.help.is_some() %}{{ field.id }}-help{% endif %}{% if field.help.is_some() && field.error.is_some() %} {% endif %}{% if field.error.is_some() %}{{ field.id }}-error{% endif %}"{% endif %}
+    {%- if field.error.is_some() %} aria-invalid="true"{% endif %}>
+    {% for option in field.options %}
+    <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+    {% endfor %}
+  </select>
+</div>

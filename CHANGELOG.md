@@ -19,6 +19,9 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Amounts are entered the German way, such as 1.234,50. An amount that could be read two ways, such as 12.50, is refused with an example instead of being guessed.
 - Only payments made in the case's tax year can be entered, and the payment date counts, not the invoice date.
 - Saving the same form twice, for example by a double click, records the payment only once.
+- „Aus Tabelle einfügen“ on the Einnahmen und Ausgaben page previews payments pasted from a spreadsheet or online banking, also without JavaScript. Nothing is stored yet.
+- The preview names the delimiter it detected and suggests which column holds the date, the amount and the description, with Soll/Haben read as on a bank statement. Each choice can be changed.
+- Every pasted row shows what it would become or why it can't: unreadable dates or amounts, other currencies, payments from another year. Totals cover only the readable rows.
 - A description may be up to 300 characters long. Long references without spaces wrap inside the list instead of widening it.
 - A saved payment can be corrected or cancelled (storniert). Both keep the earlier values: each entry shows every version, and only the latest one counts.
 - If an entry was corrected in another tab in the meantime, saving shows the stored values first instead of overwriting them.
