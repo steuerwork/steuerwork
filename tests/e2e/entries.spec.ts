@@ -201,6 +201,18 @@ test.describe("on a 320 px wide screen", () => {
       await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
       expect(await width()).toBeLessThanOrEqual(320);
 
+      // The longest description, with a reference too long for any line,
+      // wraps inside the table instead of widening it.
+      const reference = "SVWZ+" + "RE2026014KUNDENNUMMER4711".repeat(4);
+      const longest = (reference + " " + "Leistungszeitraum Januar bis März ".repeat(10)).slice(0, 300).trim();
+      await page.getByRole("link", { name: "Eintrag hinzufügen" }).click();
+      await fillEntry(page, "Einnahme", "02.02.2026", "1,00", longest);
+      await page.getByRole("button", { name: "Speichern" }).click();
+      await expect(page.locator("table.entries tbody tr")).toHaveCount(2);
+      expect(await width()).toBeLessThanOrEqual(320);
+      const cell = page.locator("table.entries td.description").filter({ hasText: "SVWZ+" });
+      expect((await cell.boundingBox())!.width).toBeLessThanOrEqual(320);
+
       // Measure only once the next page has loaded with its styles.
       await page.getByRole("link", { name: "Eine recht lange Beschreibung" }).click();
       await page.waitForURL(/\/entries\/[0-9a-f-]+$/);

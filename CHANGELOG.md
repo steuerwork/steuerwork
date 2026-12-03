@@ -19,6 +19,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Amounts are entered the German way, such as 1.234,50. An amount that could be read two ways, such as 12.50, is refused with an example instead of being guessed.
 - Only payments made in the case's tax year can be entered, and the payment date counts, not the invoice date.
 - Saving the same form twice, for example by a double click, records the payment only once.
+- A description may be up to 300 characters long. Long references without spaces wrap inside the list instead of widening it.
 - A saved payment can be corrected or cancelled (storniert). Both keep the earlier values: each entry shows every version, and only the latest one counts.
 - If an entry was corrected in another tab in the meantime, saving shows the stored values first instead of overwriting them.
 - Each tax case has a Berechnung page with the profit of the EÜR: receipts minus expenses of the tax year, in exact cents. A loss keeps its minus sign.

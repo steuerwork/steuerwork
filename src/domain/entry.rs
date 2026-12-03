@@ -35,7 +35,7 @@ pub enum DescriptionError {
 
 impl Description {
     /// The most characters (Unicode scalar values) a description may have.
-    pub const MAX_CHARS: usize = 200;
+    pub const MAX_CHARS: usize = 300;
 
     /// Validates a description, removing surrounding whitespace.
     pub fn parse(text: &str) -> Result<Self, DescriptionError> {

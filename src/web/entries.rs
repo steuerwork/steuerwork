@@ -246,7 +246,7 @@ fn description_message(err: DescriptionError) -> &'static str {
         DescriptionError::Empty => {
             "Beschreibung eingeben, zum Beispiel „Rechnung 2026-014, Website Muster“."
         }
-        DescriptionError::TooLong => "Beschreibung auf höchstens 200 Zeichen kürzen.",
+        DescriptionError::TooLong => "Beschreibung auf höchstens 300 Zeichen kürzen.",
     }
 }
 

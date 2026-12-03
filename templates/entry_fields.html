@@ -45,7 +45,7 @@
 </div>
 <div class="field">
   <label for="description">Beschreibung <span class="field-required">(Pflichtangabe)</span></label>
-  <p class="field-help" id="description-help">Wofür, zum Beispiel Rechnungsnummer und Kunde. Höchstens 200 Zeichen.</p>
+  <p class="field-help" id="description-help">Wofür, zum Beispiel Rechnungsnummer und Kunde. Höchstens {{ Description::MAX_CHARS }} Zeichen.</p>
   {% if let Some(error) = errors.description %}
   <p class="field-error" id="description-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
   {% endif %}

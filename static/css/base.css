@@ -835,6 +835,14 @@ button.button-danger:hover {
   overflow-wrap: anywhere;
 }
 
+/* Descriptions run up to 300 characters, imported ones often with long
+   references without spaces. They wrap anywhere rather than widen the
+   table, but keep enough width to stay readable. */
+table.entries .description {
+  min-inline-size: 12rem;
+  overflow-wrap: anywhere;
+}
+
 /* A cancelled entry's amount no longer counts. The "Storniert" text says
    so; the line through it only repeats that. */
 tr.cancelled .amount {

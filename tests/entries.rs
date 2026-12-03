@@ -280,6 +280,20 @@ async fn versions_cannot_be_changed_or_deleted(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn stores_a_description_of_the_longest_allowed_length(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    let mut longest = receipt();
+    longest.description = Description::parse(&"ä".repeat(Description::MAX_CHARS)).unwrap();
+    entries::create(&pool, tenant, case, id, &longest)
+        .await
+        .unwrap();
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list[0].version.entry, longest);
+}
+
+#[sqlx::test]
 async fn the_database_refuses_invalid_versions(pool: PgPool) {
     let tenant = persistence::single_tenant(&pool).await.unwrap();
     let case = new_case(&pool, tenant).await;

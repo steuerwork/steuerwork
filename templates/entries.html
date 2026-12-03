@@ -85,7 +85,7 @@
         <tr{% if row.cancelled %} class="cancelled"{% endif %}>
           <td>{{ row.date }}</td>
           <td>{{ row.kind }}</td>
-          <td><a href="{{ row.url }}">{{ row.description }}</a></td>
+          <td class="description"><a href="{{ row.url }}">{{ row.description }}</a></td>
           <td class="numeric amount">{{ row.amount }}</td>
           <td>{% if let Some(state) = row.state %}{{ state }}{% endif %}</td>
         </tr>

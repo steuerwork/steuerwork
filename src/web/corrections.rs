@@ -16,7 +16,7 @@ use super::entries::{EntryFields, FieldErrors, kind_label, list_url};
 use super::{
     AppState, Nav, Shell, Theme, database_error, load_case, not_found, render, render_with_status,
 };
-use crate::domain::entry::Entry;
+use crate::domain::entry::{Description, Entry};
 use crate::domain::period::TaxYear;
 use crate::german;
 use crate::persistence::cases::Case;

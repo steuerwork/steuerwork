@@ -130,6 +130,11 @@ async fn the_new_entry_form_starts_empty(pool: PgPool) {
     assert!(!reply.body.contains(r#"value="expense" checked"#));
     assert!(reply.body.contains(r#"inputmode="decimal""#));
     assert!(reply.body.contains("im Jahr 2026"));
+    assert!(
+        reply
+            .body
+            .contains(&format!("Höchstens {} Zeichen.", Description::MAX_CHARS))
+    );
     // Each visit hands out a fresh id.
     assert_ne!(
         new_form_id(&pool, &list).await,
