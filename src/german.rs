@@ -187,6 +187,21 @@ pub fn parse_date(text: &str) -> Result<Date, DateError> {
     Date::new(year, month, day).map_err(|_| DateError::NoSuchDay)
 }
 
+/// Completes a date written without its year, `15.1.` or `15.01.`, to
+/// `15.01.2026` in `year`, so the result reads with [`parse_date`]. Any
+/// other text, including a full date, gives `None` and is left as it is.
+///
+/// Only a day and a month each of one or two digits followed by a closing
+/// dot count: `15.1` without it could be the start of a full date, and a
+/// two-digit year is never completed. Whether the day exists is left to
+/// [`parse_date`].
+pub fn complete_short_date(text: &str, year: i16) -> Option<String> {
+    let [day, month, rest] = split3(text.trim(), '.')?;
+    let short = |part: &str| (1..=2).contains(&part.len()) && all_digits(part);
+    (rest.is_empty() && short(day) && short(month))
+        .then(|| format!("{day:0>2}.{month:0>2}.{year:04}"))
+}
+
 /// Splits text into exactly three parts.
 fn split3(text: &str, separator: char) -> Option<[&str; 3]> {
     let mut parts = text.split(separator);
@@ -214,6 +229,37 @@ mod tests {
         assert_eq!(parse_date("5.3.2026"), Ok(date(2026, 3, 5)));
         assert_eq!(parse_date(" 31.12.2026 "), Ok(date(2026, 12, 31)));
         assert_eq!(parse_date("01.01.2026"), Ok(date(2026, 1, 1)));
+    }
+
+    #[test]
+    fn completes_dates_without_a_year() {
+        assert_eq!(
+            complete_short_date("15.1.", 2026).as_deref(),
+            Some("15.01.2026")
+        );
+        assert_eq!(
+            complete_short_date(" 5.03. ", 2026).as_deref(),
+            Some("05.03.2026")
+        );
+        assert_eq!(
+            complete_short_date("31.2.", 2026).as_deref(),
+            Some("31.02.2026")
+        );
+        assert_eq!(parse_date("31.02.2026"), Err(DateError::NoSuchDay));
+        for text in [
+            "15.01.2026",
+            "15.1.26",
+            "15.1",
+            "15..",
+            ".1.",
+            "123.1.",
+            "1a.1.",
+            "15.1.x",
+            "2026-01-15",
+            "",
+        ] {
+            assert_eq!(complete_short_date(text, 2026), None, "{text:?}");
+        }
     }
 
     #[test]
