@@ -80,7 +80,7 @@ pub async fn new_id(pool: &PgPool) -> Result<EntryId, sqlx::Error> {
 /// Every entry of a case in its latest version, by payment date. Entries
 /// of another tenant's case are never included.
 pub async fn list(
-    pool: &PgPool,
+    executor: impl sqlx::PgExecutor<'_>,
     tenant: TenantId,
     case: CaseId,
 ) -> Result<Vec<Current>, sqlx::Error> {
@@ -96,7 +96,7 @@ pub async fn list(
     )
     .bind(tenant.0)
     .bind(case.uuid())
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
     rows.into_iter()
         .map(|row| {
@@ -254,7 +254,7 @@ async fn insert_version(
     Ok(())
 }
 
-fn kind_code(kind: EntryKind) -> &'static str {
+pub(super) fn kind_code(kind: EntryKind) -> &'static str {
     match kind {
         EntryKind::Receipt => "receipt",
         EntryKind::Expense => "expense",
@@ -263,9 +263,9 @@ fn kind_code(kind: EntryKind) -> &'static str {
 
 /// entry_id, version, kind, paid_on as ISO text, amount_cents,
 /// description, cancelled.
-type Row = (Uuid, i32, String, String, i64, String, bool);
+pub(super) type Row = (Uuid, i32, String, String, i64, String, bool);
 
-fn decode(
+pub(super) fn decode(
     (_, number, kind, paid_on, cents, description, cancelled): Row,
 ) -> Result<Version, sqlx::Error> {
     let kind = match kind.as_str() {

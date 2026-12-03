@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use super::amount::{self, AmountError, NumberFormat};
-use super::table::{Row, Table};
+use super::table::{Delimiter, Row, Table};
 use crate::domain::entry::{
     Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError,
 };
@@ -92,6 +92,78 @@ pub struct Mapping {
     /// A column naming the currency of each row, if there is one.
     pub currency: Option<Column>,
     pub format: NumberFormat,
+}
+
+impl Mapping {
+    /// How `table` was read with this mapping, as names and text values
+    /// for the record kept with an import: columns are numbered from 1 as
+    /// the user sees them, and the first row read is named by its line.
+    pub fn record(&self, table: &Table) -> Vec<(&'static str, String)> {
+        let column = |column: Column| (column + 1).to_string();
+        let mut record = vec![
+            (
+                "delimiter",
+                match table.delimiter {
+                    Some(Delimiter::Tab) => "tab",
+                    Some(Delimiter::Semicolon) => "semicolon",
+                    Some(Delimiter::Comma) => "comma",
+                    None => "none",
+                }
+                .to_owned(),
+            ),
+            (
+                "format",
+                match self.format {
+                    NumberFormat::German => "german",
+                    NumberFormat::English => "english",
+                }
+                .to_owned(),
+            ),
+            (
+                "first_line",
+                table
+                    .rows
+                    .get(self.first_row)
+                    .map_or(String::new(), |row| row.line.to_string()),
+            ),
+            ("date", column(self.date)),
+        ];
+        match self.amounts {
+            Amounts::Single { amount, kind } => {
+                record.push(("amount", column(amount)));
+                record.push((
+                    "kind",
+                    match kind {
+                        KindSource::Sign => "sign".to_owned(),
+                        KindSource::Column { column, reversed } => format!(
+                            "column {}{}",
+                            column + 1,
+                            if reversed { " reversed" } else { "" }
+                        ),
+                        KindSource::Fixed(EntryKind::Receipt) => "receipt".to_owned(),
+                        KindSource::Fixed(EntryKind::Expense) => "expense".to_owned(),
+                    },
+                ));
+            }
+            Amounts::DebitCredit { debit, credit } => {
+                record.push(("debit", column(debit)));
+                record.push(("credit", column(credit)));
+            }
+        }
+        record.push((
+            "description",
+            self.description
+                .columns()
+                .iter()
+                .map(|&index| column(index))
+                .collect::<Vec<_>>()
+                .join(","),
+        ));
+        if let Some(currency) = self.currency {
+            record.push(("currency", column(currency)));
+        }
+        record
+    }
 }
 
 /// What [`suggest`] recognised. Anything it couldn't tell is `None` or
@@ -777,6 +849,65 @@ mod tests {
     }
 
     use EntryKind::{Expense, Receipt};
+
+    #[test]
+    fn the_record_names_columns_and_lines_as_the_user_sees_them() {
+        let bank = table(
+            "Konto;DE00 0000\n\nBuchungstag;Empfänger;Zweck;Umsatz;S/H;Währung\n\
+             02.03.2026;Muster GmbH;Rechnung 7;1.200,00;H;EUR\n",
+        );
+        let mapping = Mapping {
+            first_row: 2,
+            date: 0,
+            amounts: Amounts::Single {
+                amount: 3,
+                kind: KindSource::Column {
+                    column: 4,
+                    reversed: true,
+                },
+            },
+            description: DescriptionColumns::new(vec![1, 2]).unwrap(),
+            currency: Some(5),
+            format: NumberFormat::German,
+        };
+        let record = mapping.record(&bank);
+        let expected = [
+            ("delimiter", "semicolon"),
+            ("format", "german"),
+            ("first_line", "4"),
+            ("date", "1"),
+            ("amount", "4"),
+            ("kind", "column 5 reversed"),
+            ("description", "2,3"),
+            ("currency", "6"),
+        ];
+        assert_eq!(
+            record
+                .iter()
+                .map(|(name, value)| (*name, value.as_str()))
+                .collect::<Vec<_>>(),
+            expected
+        );
+
+        let split = Mapping {
+            amounts: Amounts::DebitCredit {
+                debit: 3,
+                credit: 4,
+            },
+            currency: None,
+            format: NumberFormat::English,
+            ..mapping
+        };
+        let record = split.record(&bank);
+        assert!(record.contains(&("debit", "4".to_owned())));
+        assert!(record.contains(&("credit", "5".to_owned())));
+        assert!(record.contains(&("format", "english".to_owned())));
+        assert!(
+            !record
+                .iter()
+                .any(|(name, _)| *name == "kind" || *name == "currency")
+        );
+    }
 
     #[test]
     fn reads_a_spreadsheet_paste_without_header_by_its_cells() {

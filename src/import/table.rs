@@ -17,6 +17,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
+use sha2::{Digest, Sha256};
+
 /// The character that separates cells within a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Delimiter {
@@ -94,6 +96,31 @@ pub struct Table {
     pub delimiter: Option<Delimiter>,
     /// The rows in source order. Blank lines are left out.
     pub rows: Vec<Row>,
+}
+
+impl Table {
+    /// A SHA-256 hash of what the table says, so the same records pasted
+    /// or uploaded again can be recognised. Cells count without
+    /// surrounding whitespace and rows without trailing empty cells, so
+    /// the hash doesn't depend on the delimiter, quoting, line endings,
+    /// blank lines or ragged row ends. Every cell is length-prefixed, so
+    /// no cell text can imitate a cell boundary.
+    pub fn content_hash(&self) -> [u8; 32] {
+        let mut hasher = Sha256::new();
+        for row in &self.rows {
+            let cells: Vec<&str> = row.cells.iter().map(|cell| cell.trim()).collect();
+            let used = cells
+                .iter()
+                .rposition(|cell| !cell.is_empty())
+                .map_or(0, |last| last + 1);
+            hasher.update((used as u64).to_le_bytes());
+            for cell in &cells[..used] {
+                hasher.update((cell.len() as u64).to_le_bytes());
+                hasher.update(cell.as_bytes());
+            }
+        }
+        hasher.finalize().into()
+    }
 }
 
 /// Why a text could not be read as a table. Lines are 1-based.
@@ -523,6 +550,18 @@ fn scan(text: &str, delimiter: Option<char>, sink: &mut impl Sink) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_content_hash_ignores_how_the_table_was_written() {
+        let hash = |text| parse(text, Limits::PASTE).unwrap().content_hash();
+        let tabs = hash("Datum\tBetrag\n01.03.2026\t12,50\n");
+        assert_eq!(hash("Datum;Betrag\r\n\r\n01.03.2026;\"12,50\";\n"), tabs);
+        assert_eq!(hash(" Datum \t Betrag\n01.03.2026\t12,50\t\t\n"), tabs);
+        assert_ne!(hash("Datum\tBetrag\n01.03.2026\t12,51\n"), tabs);
+        assert_ne!(hash("01.03.2026\t12,50\nDatum\tBetrag\n"), tabs);
+        assert_ne!(hash("Datum\tBetrag\t01.03.2026\t12,50\n"), tabs);
+        assert_ne!(hash("Datum\t\tBetrag\n01.03.2026\t12,50\n"), tabs);
+    }
 
     fn rows(table: &Table) -> Vec<(usize, Vec<&str>)> {
         table

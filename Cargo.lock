@@ -1355,6 +1355,7 @@ dependencies = [
  "http-body-util",
  "jiff",
  "serde",
+ "sha2",
  "sqlx",
  "tokio",
  "tower",
