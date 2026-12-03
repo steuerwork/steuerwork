@@ -19,7 +19,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - New payments are entered in a table on the Einnahmen und Ausgaben page, one row per payment, also without JavaScript. A „Spalten“ panel explains each column once for all rows.
 - Saving the table stores every filled row at once, or none while any row is wrong: each wrong cell is marked and listed, and everything typed stays. Empty rows are left out.
 - In the table, the amount's sign tells the kind: without a sign an Einnahme, with a minus an Ausgabe. The first column takes the Belegnummer instead.
-- The table looks like a spreadsheet: a grid of cells that keep their size. Columns can be widened or narrowed with the handle in their header.
+- The table looks like a spreadsheet: a grid of cells that keep their size, always as wide as the page's content.
 - A wrong cell gets an outline and a corner mark; its message shows next to it while the cell has focus or the pointer, and all messages are listed above.
 - A payment date without its year, such as 15.3., is completed to the tax year and shown for checking before anything is stored.
 - Amounts in forms are shown with thousands separators, such as 1.200,00.

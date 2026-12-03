@@ -12,6 +12,7 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
+use super::columns::EntryColumns;
 use super::entry_table::{self, Action, Checked, EntryTable};
 use super::{AppState, Nav, Shell, Theme, database_error, internal_error, render_with_status};
 use crate::domain::eligibility::{self, Status};
@@ -90,6 +91,7 @@ impl ListPage {
 pub(super) async fn list(
     State(state): State<AppState>,
     theme: Theme,
+    columns: EntryColumns,
     uri: Uri,
     Path(case): Path<String>,
 ) -> Response {
@@ -99,7 +101,10 @@ pub(super) async fn list(
     };
     let table = match case.tax_year {
         Some(_) => match entries::new_ids(&state.pool, entry_table::EMPTY_ROWS).await {
-            Ok(ids) => Some(EntryTable::empty(&ids)),
+            Ok(ids) => Some(EntryTable {
+                columns,
+                ..EntryTable::empty(&ids)
+            }),
             Err(err) => return database_error(&err),
         },
         None => None,
@@ -346,6 +351,7 @@ fn description_message(err: DescriptionError) -> &'static str {
 pub(super) async fn create(
     State(state): State<AppState>,
     theme: Theme,
+    columns: EntryColumns,
     uri: Uri,
     Path(case): Path<String>,
     Form(pairs): Form<Vec<(String, String)>>,
@@ -360,6 +366,7 @@ pub(super) async fn create(
     let Some((mut table, action)) = entry_table::read(&pairs) else {
         return (StatusCode::BAD_REQUEST, "Ungültige Anfrage.").into_response();
     };
+    table.columns = columns;
     let shell = Shell::new(Nav::Entries, theme, &uri);
     if action == Action::MoreRows {
         if table.can_grow() {

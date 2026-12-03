@@ -3,6 +3,7 @@
 mod assets;
 mod calculation;
 mod cases;
+mod columns;
 mod corrections;
 mod entries;
 mod entry_table;

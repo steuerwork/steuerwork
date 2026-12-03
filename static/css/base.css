@@ -1110,8 +1110,8 @@ table.calculation tfoot td {
    grid lines strong enough (3:1) to show where each control is, fixed
    cell heights. Text longer than a cell scrolls inside it. */
 .entry-table {
-  inline-size: max-content;
-  min-inline-size: 100%;
+  inline-size: 100%;
+  table-layout: fixed;
   border: 1px solid var(--sw-control-border);
   border-collapse: collapse;
   background: var(--sw-surface);
@@ -1128,46 +1128,23 @@ table.calculation tfoot td {
   font-weight: var(--sw-font-weight-semibold);
 }
 
+/* The columns' widths come from the table's <col> elements and always
+   add up to its full width; a long heading is cut rather than widening
+   its column. */
 .entry-table thead th {
+  position: relative;
+  padding: var(--sw-space-8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   vertical-align: bottom;
 }
 
-.entry-table .row-head {
-  padding: var(--sw-space-8);
-}
-
 .entry-table tbody th {
-  min-inline-size: 3.5rem;
-  padding-inline: var(--sw-space-8);
+  padding-inline: var(--sw-space-4);
   text-align: center;
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
-}
-
-/* Each column header is a box the user can widen or narrow with the
-   browser's own resize handle; the column follows its width. */
-.col-resize {
-  min-inline-size: 4rem;
-  padding: var(--sw-space-8);
-  overflow: hidden;
-  resize: horizontal;
-  white-space: nowrap;
-}
-
-.col-reference {
-  inline-size: 9rem;
-}
-
-.col-date {
-  inline-size: 9rem;
-}
-
-.col-amount {
-  inline-size: 9rem;
-}
-
-.col-description {
-  inline-size: 16rem;
 }
 
 .entry-table .cell {

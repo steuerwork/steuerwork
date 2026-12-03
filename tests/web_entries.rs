@@ -878,3 +878,42 @@ async fn a_beleg_nr_may_stand_in_for_the_description(pool: PgPool) {
     assert!(page.contains("<h1>Einnahme: Beleg RE-2026-014</h1>"));
     assert!(page.contains("<dt>Beschreibung</dt><dd>keine</dd>"));
 }
+
+#[sqlx::test]
+async fn column_widths_come_from_their_cookie_or_the_default(pool: PgPool) {
+    let list = new_case(&pool, 2026).await;
+    let with_cookie = |cookie: &'static str| {
+        Request::get(&list)
+            .header(header::HOST, "localhost:8080")
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let widths = |body: &str| -> Vec<String> {
+        body.match_indices(r#"<col width=""#)
+            .map(|(start, _)| {
+                let value = &body[start + r#"<col width=""#.len()..];
+                value[..value.find('"').unwrap()].to_owned()
+            })
+            .collect()
+    };
+    let default = get(&pool, &list).await.body;
+    assert_eq!(
+        widths(&default),
+        ["6.0%", "18.0%", "16.0%", "16.0%", "44.0%"]
+    );
+
+    let set = send(
+        &pool,
+        with_cookie("theme=dark; entry-columns=250.120.100.470"),
+    )
+    .await;
+    assert_eq!(
+        widths(&set.body),
+        ["6.0%", "25.0%", "12.0%", "10.0%", "47.0%"]
+    );
+
+    // Widths that don't add up to the table are ignored.
+    let broken = send(&pool, with_cookie("entry-columns=500.500.500.500")).await;
+    assert_eq!(widths(&broken.body), widths(&default));
+}

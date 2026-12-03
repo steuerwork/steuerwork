@@ -160,18 +160,21 @@ test.describe("the table as a grid", () => {
     await expect(bubble).toContainText("vierstelliges Jahr");
   });
 
-  test("a column is widened with the header's resize handle", async ({ page }) => {
+  test("the table spans the content width at the remembered column widths", async ({ page, context, baseURL }) => {
     await openNewCase(page);
-    const head = page.locator(".col-date");
-    await head.scrollIntoViewIfNeeded();
+    const table = page.locator("table.entry-table");
+    const region = page.locator(".sheet-scroll");
+    const fill = async () => [(await table.boundingBox())!.width, (await region.boundingBox())!.width];
+    let [tableWidth, regionWidth] = await fill();
+    expect(Math.abs(tableWidth - regionWidth)).toBeLessThanOrEqual(1);
     const date = cell(page, "Zahlungsdatum", 1);
     const before = (await date.boundingBox())!.width;
-    const box = (await head.boundingBox())!;
-    await page.mouse.move(box.x + box.width - 4, box.y + box.height - 4);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width + 76, box.y + box.height - 4, { steps: 8 });
-    await page.mouse.up();
-    expect((await date.boundingBox())!.width).toBeGreaterThan(before + 60);
+
+    await context.addCookies([{ name: "entry-columns", value: "180.320.160.280", url: baseURL! }]);
+    await page.reload();
+    [tableWidth, regionWidth] = await fill();
+    expect(Math.abs(tableWidth - regionWidth)).toBeLessThanOrEqual(1);
+    expect((await date.boundingBox())!.width).toBeGreaterThan(before * 1.8);
   });
 });
 

@@ -177,13 +177,21 @@
       <div class="sheet-scroll" role="region" aria-labelledby="new-title">
         <table class="entry-table">
           <caption class="visually-hidden">Neue Zahlungen, eine Zeile je Zahlung</caption>
+          {% let [reference_width, date_width, amount_width, description_width] = table.column_widths() %}
+          <colgroup>
+            <col width="{{ table.row_number_width() }}">
+            <col width="{{ reference_width }}">
+            <col width="{{ date_width }}">
+            <col width="{{ amount_width }}">
+            <col width="{{ description_width }}">
+          </colgroup>
           <thead>
             <tr>
-              <th scope="col" class="row-head">Zeile</th>
-              <th scope="col"><div class="col-resize col-reference"><a href="#help-reference">Beleg-Nr.</a></div></th>
-              <th scope="col"><div class="col-resize col-date"><a href="#help-date">Zahlungsdatum</a></div></th>
-              <th scope="col" class="numeric"><div class="col-resize col-amount"><a href="#help-amount">Betrag</a></div></th>
-              <th scope="col"><div class="col-resize col-description"><a href="#help-description">Beschreibung</a></div></th>
+              <th scope="col">Zeile</th>
+              <th scope="col"><a href="#help-reference">Beleg-Nr.</a></th>
+              <th scope="col"><a href="#help-date">Zahlungsdatum</a></th>
+              <th scope="col" class="numeric"><a href="#help-amount">Betrag</a></th>
+              <th scope="col"><a href="#help-description">Beschreibung</a></th>
             </tr>
           </thead>
           <tbody>

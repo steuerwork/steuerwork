@@ -12,6 +12,7 @@
 //! date written without its year is completed to the tax year and shown
 //! completed before anything is stored.
 
+use super::columns::{self, EntryColumns};
 use super::entries::{EntryFields, TOO_LARGE};
 use crate::domain::entry::{Entry, EntryKind};
 use crate::domain::money::Eur;
@@ -106,6 +107,8 @@ pub(super) struct EntryTable {
     pub(super) nothing: bool,
     /// Some row was stored before with other values; nothing was stored.
     pub(super) conflict: bool,
+    /// How wide the columns are drawn.
+    pub(super) columns: EntryColumns,
 }
 
 impl EntryTable {
@@ -149,6 +152,16 @@ impl EntryTable {
 
     pub(super) fn has_errors(&self) -> bool {
         self.nothing || self.conflict || self.rows.iter().any(TableRow::has_errors)
+    }
+
+    /// The width of the row number column, for `<col width>`.
+    pub(super) fn row_number_width(&self) -> String {
+        columns::percent(columns::ROW_NUMBER)
+    }
+
+    /// The widths of the data columns, for `<col width>`.
+    pub(super) fn column_widths(&self) -> [String; 4] {
+        self.columns.percentages()
     }
 }
 
