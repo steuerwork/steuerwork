@@ -15,7 +15,7 @@ use crate::domain::entry::{Description, Entry, EntryKind, PaymentAmount};
 use crate::domain::money::Eur;
 
 /// Identifies an entry within its tenant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EntryId(Uuid);
 
 impl EntryId {

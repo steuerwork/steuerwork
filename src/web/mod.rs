@@ -136,9 +136,10 @@ pub fn router(origins: Origins, state: AppState) -> Router {
         .route(
             "/cases/{case}/entries/import",
             get(import::form)
-                .post(import::show_preview)
+                .post(import::submit)
                 .layer(DefaultBodyLimit::max(import::BODY_LIMIT)),
         )
+        .route("/cases/{case}/entries/import/{batch}", get(import::batch))
         .route("/cases/{case}/entries/{entry}", get(corrections::show))
         .route(
             "/cases/{case}/entries/{entry}/correct",
@@ -164,6 +165,7 @@ pub fn router(origins: Origins, state: AppState) -> Router {
 }
 
 /// What the page shell around every page needs to know.
+#[derive(Clone)]
 struct Shell {
     nav: Nav,
     theme: Theme,
@@ -175,6 +177,7 @@ struct Shell {
     case: Option<CaseContext>,
 }
 
+#[derive(Clone)]
 struct CaseContext {
     label: String,
     tax_year: Option<TaxYear>,
@@ -208,7 +211,7 @@ impl Shell {
 }
 
 /// The entry of the main navigation that the current page belongs to.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Nav {
     Overview,
     Interview,

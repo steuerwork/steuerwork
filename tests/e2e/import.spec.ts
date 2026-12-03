@@ -56,7 +56,52 @@ test.describe("without JavaScript", () => {
     await page.getByRole("link", { name: "Zurück zur Liste" }).click();
     await expect(page.getByText("Noch keine Einnahmen oder Ausgaben erfasst.")).toBeVisible();
   });
+
+  test("previewed payments are taken over, and a second paste only when ticked", async ({ page }) => {
+    await openImport(page);
+    await takeOverExpenses(page);
+    await expect(page.locator(".totals")).toContainText("51,50 €");
+    await page.getByRole("link", { name: "Zur Liste" }).click();
+    await expect(page.getByRole("cell", { name: "Fachbuch" })).toBeVisible();
+
+    await page.getByRole("link", { name: "Aus Tabelle einfügen" }).click();
+    await table(page).fill(EXPENSES);
+    await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+    await page.getByRole("combobox", { name: "Einnahme oder Ausgabe" }).selectOption("expense");
+    await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+    await expect(page.getByText("Keine Zeile zum Übernehmen.")).toBeVisible();
+    await expect(page.locator("#line-3")).toContainText("Schon erfasst als „Fachbuch“");
+    await expect(page.getByRole("link", { name: "übernommen worden" })).toBeVisible();
+
+    await page.getByRole("checkbox", { name: "Zeile 3 trotzdem übernehmen" }).check();
+    await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+    await expect(page.getByRole("checkbox", { name: "Zeile 3 trotzdem übernehmen" })).toBeChecked();
+    await page.getByRole("button", { name: "1 Zahlung übernehmen" }).click();
+    await expect(page.getByRole("heading", { name: "1 Zahlung übernommen" })).toBeVisible();
+  });
 });
+
+/** Pastes EXPENSES, previews it as expenses and takes both rows over. */
+async function takeOverExpenses(page: Page) {
+  await table(page).fill(EXPENSES);
+  await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+  await page.getByRole("combobox", { name: "Einnahme oder Ausgabe" }).selectOption("expense");
+  await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+  await page.getByRole("button", { name: "2 Zahlungen übernehmen" }).click();
+  await expect(page.getByRole("heading", { name: "2 Zahlungen übernommen" })).toBeVisible();
+}
+
+/** Takes EXPENSES over once, then previews it again, so both rows are duplicates. */
+async function previewDuplicates(page: Page) {
+  await openImport(page);
+  await takeOverExpenses(page);
+  await page.getByRole("link", { name: "Weitere Tabelle einfügen" }).click();
+  await table(page).fill(EXPENSES);
+  await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+  await page.getByRole("combobox", { name: "Einnahme oder Ausgabe" }).selectOption("expense");
+  await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+  await expect(page.getByRole("checkbox", { name: "Zeile 2 trotzdem übernehmen" })).toBeVisible();
+}
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} theme`, () => {
@@ -85,6 +130,19 @@ for (const scheme of ["light", "dark"] as const) {
       await table(page).fill('Datum;Betrag\n15.01.2026;"offen\n');
       await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
       await expect(summary).toContainText("wird nirgends geschlossen");
+      await expectNoAxeViolations(page);
+    });
+
+    test("batch page and preview with duplicates pass axe", async ({ page }) => {
+      await openImport(page);
+      await takeOverExpenses(page);
+      await expectNoAxeViolations(page);
+      await page.getByRole("link", { name: "Weitere Tabelle einfügen" }).click();
+      await table(page).fill(EXPENSES);
+      await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+      await page.getByRole("combobox", { name: "Einnahme oder Ausgabe" }).selectOption("expense");
+      await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+      await page.getByRole("checkbox", { name: "Zeile 2 trotzdem übernehmen" }).check();
       await expectNoAxeViolations(page);
     });
   });
@@ -117,6 +175,18 @@ test.describe("on a 320 px wide screen", () => {
       await table(page).fill(BANK);
       await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
       await expect(preview(page)).toHaveCount(4);
+      expect(await width()).toBeLessThanOrEqual(320);
+    });
+
+    test(`duplicates and the batch page reflow too (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await previewDuplicates(page);
+      const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+      expect(await width()).toBeLessThanOrEqual(320);
+      await page.getByRole("checkbox", { name: "Zeile 2 trotzdem übernehmen" }).check();
+      await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+      await page.getByRole("button", { name: "1 Zahlung übernehmen" }).click();
+      await expect(page.getByRole("heading", { name: "1 Zahlung übernommen" })).toBeVisible();
       expect(await width()).toBeLessThanOrEqual(320);
     });
   }

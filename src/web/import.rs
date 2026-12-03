@@ -1,11 +1,20 @@
 //! Pasting a table into a case: the pasted text, how it is read, which
-//! column holds what, and a preview of what every row would become.
+//! column holds what, a preview of what every row would become, and
+//! taking the previewed payments over.
 //!
 //! Everything travels in one form, so it works without JavaScript: each
 //! "Vorschau aktualisieren" sends the text again with the current choices.
 //! The first preview takes the choices from [`mapping::suggest`]; later
 //! ones keep what the user chose as long as the table keeps its columns.
-//! Nothing is stored here.
+//!
+//! Nothing is stored before "Zahlungen übernehmen". Then the server reads
+//! everything again and stores the payments only if they, their duplicate
+//! states and the rows ticked to include anyway are exactly what the
+//! preview showed, as a fingerprint sent with the form proves. Otherwise
+//! the new preview is shown. The form carries a batch id handed out with
+//! the empty form, so sending it twice stores the payments once.
+
+use std::collections::{HashMap, HashSet};
 
 use askama::Template;
 use axum::Form;
@@ -13,23 +22,33 @@ use axum::extract::rejection::FormRejection;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
-use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use super::entries::{kind_label, list_url};
-use super::{AppState, Nav, Shell, Theme, internal_error, render_with_status};
+use super::{
+    AppState, Nav, Shell, Theme, database_error, internal_error, not_found, render,
+    render_with_status,
+};
 use crate::domain::entry::{Description, DescriptionError, Entry, EntryKind, Totals};
 use crate::domain::period::TaxYear;
 use crate::german::{self, DateError};
 use crate::import::amount::{AmountError, NumberFormat};
+use crate::import::duplicates::{self, Duplicate};
 use crate::import::mapping::{
     self, Amounts, Column, DescriptionColumns, HEADER_SEARCH_ROWS, KindSource, Mapping, Problem,
     RowReading,
 };
 use crate::import::table::{self, Delimiter, Limits, Row, Table, TableError};
 use crate::persistence::cases::{Case, CaseId};
+use crate::persistence::entries::{self, Current, EntryId};
+use crate::persistence::imports::{self, BatchId, Imported, NewBatch, Source, Stored};
 
 pub(super) fn url(case: CaseId) -> String {
     format!("{}/import", list_url(case))
+}
+
+fn batch_url(case: CaseId, batch: BatchId) -> String {
+    format!("{}/{batch}", url(case))
 }
 
 /// The most a request to the import page may carry: the pasted text at
@@ -43,10 +62,17 @@ const LISTED_PROBLEMS: usize = 20;
 
 /// The form as sent. Every setting is optional: the first preview has
 /// none, and a missing or unknown value counts as not chosen.
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default)]
 pub(super) struct ImportForm {
     text: String,
+    /// The id the payments are stored under, handed out with the form.
+    batch: Option<String>,
+    /// The fingerprint of the preview the user saw (see [`Plan`]).
+    previewed: Option<String>,
+    /// Source lines of duplicates to take over anyway.
+    include: HashSet<usize>,
+    /// "Zahlungen übernehmen" rather than "Vorschau aktualisieren".
+    commit: bool,
     delimiter: Option<String>,
     /// Which table the column settings were made for (see
     /// [`signature`]).
@@ -64,6 +90,53 @@ pub(super) struct ImportForm {
     description2: Option<String>,
     description3: Option<String>,
     currency: Option<String>,
+}
+
+impl ImportForm {
+    /// The form from its fields as sent. `include` comes once per ticked
+    /// box; unknown fields are ignored, and of a repeated one the last
+    /// counts.
+    fn from_pairs(pairs: Vec<(String, String)>) -> Self {
+        let mut form = Self::default();
+        for (key, value) in pairs {
+            let slot = match key.as_str() {
+                "text" => {
+                    form.text = value;
+                    continue;
+                }
+                "include" => {
+                    if let Ok(line) = value.parse() {
+                        form.include.insert(line);
+                    }
+                    continue;
+                }
+                "action" => {
+                    form.commit = value == "commit";
+                    continue;
+                }
+                "batch" => &mut form.batch,
+                "previewed" => &mut form.previewed,
+                "delimiter" => &mut form.delimiter,
+                "mapped" => &mut form.mapped,
+                "format" => &mut form.format,
+                "header" => &mut form.header,
+                "date" => &mut form.date,
+                "layout" => &mut form.layout,
+                "amount" => &mut form.amount,
+                "kind" => &mut form.kind,
+                "reading" => &mut form.reading,
+                "debit" => &mut form.debit,
+                "credit" => &mut form.credit,
+                "description1" => &mut form.description1,
+                "description2" => &mut form.description2,
+                "description3" => &mut form.description3,
+                "currency" => &mut form.currency,
+                _ => continue,
+            };
+            *slot = Some(value);
+        }
+        form
+    }
 }
 
 /// How cells are split, as chosen in the form.
@@ -639,6 +712,80 @@ struct PreviewRow {
     amount: String,
     /// Empty if the row reads as a payment of the tax year.
     reasons: Vec<String>,
+    /// Why the payment may be recorded already, if it may.
+    duplicate: Option<DuplicateNote>,
+    /// A duplicate ticked to be taken over anyway.
+    included: bool,
+}
+
+/// Why a payment may be recorded already, with a link to what it
+/// matches: "{before}<a href={url}>{link}</a>{after}".
+struct DuplicateNote {
+    before: &'static str,
+    url: String,
+    link: String,
+    after: &'static str,
+}
+
+/// Which readable payments are taken over: the duplicate state of each,
+/// the payments to store, and a fingerprint of all of it.
+///
+/// The fingerprint covers every readable row with its values, its state
+/// and whether it is ticked. Equal fingerprints mean that storing now
+/// stores exactly the payments the preview showed.
+struct Plan {
+    states: Vec<Duplicate<EntryId>>,
+    to_commit: Vec<Imported>,
+    fingerprint: String,
+}
+
+fn plan(readable: &[Imported], current: &[Current], include: &HashSet<usize>) -> Plan {
+    let rows: Vec<&Entry> = readable.iter().map(|row| &row.entry).collect();
+    let states = duplicates::classify(
+        &rows,
+        current
+            .iter()
+            .filter(|current| !current.version.cancelled)
+            .map(|current| (current.id, &current.version.entry)),
+    );
+    let mut hasher = Sha256::new();
+    let mut to_commit = Vec::new();
+    for (row, state) in readable.iter().zip(&states) {
+        let included = state.is_new() || include.contains(&row.line);
+        let state_text = match state {
+            Duplicate::New => "new".to_owned(),
+            Duplicate::Exact(id) => format!("exact {id}"),
+            Duplicate::Likely(id) => format!("likely {id}"),
+            Duplicate::Repeat(index) => format!("repeat {}", readable[*index].line),
+        };
+        let entry = &row.entry;
+        let fields = [
+            row.line.to_string(),
+            entry.paid_on.to_string(),
+            kind_label(entry.kind).to_owned(),
+            entry.amount.get().cents().to_string(),
+            entry.description.as_str().to_owned(),
+            state_text,
+            included.to_string(),
+        ];
+        for field in fields {
+            hasher.update((field.len() as u64).to_le_bytes());
+            hasher.update(field.as_bytes());
+        }
+        if included {
+            to_commit.push(row.clone());
+        }
+    }
+    let fingerprint = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Plan {
+        states,
+        to_commit,
+        fingerprint,
+    }
 }
 
 /// A row that can't become a payment, named at the top of the preview.
@@ -652,24 +799,42 @@ struct Preview {
     /// The source line of the first row read, if rows above it are
     /// skipped.
     skipped_until: Option<usize>,
+    /// Rows that read as payments of the tax year, duplicates included.
     readable: usize,
     problems: Vec<Listed>,
     /// Rows with problems beyond those listed.
     more_problems: usize,
+    /// Readable rows that may be recorded already.
+    duplicates: usize,
+    /// The totals and counts of the payments to take over.
     receipts: String,
     expenses: String,
     receipt_count: usize,
     expense_count: usize,
+    /// See [`Plan`].
+    fingerprint: String,
 }
 
+impl Preview {
+    fn commit_count(&self) -> usize {
+        self.receipt_count + self.expense_count
+    }
+}
+
+/// The preview of `readings`, with the readable payments of the tax year
+/// and what [`plan`] made of them, or `None` if the payments to take over
+/// add up to more than any amount can hold.
 fn preview(
+    case: CaseId,
     table: &Table,
     mapping: &Mapping,
     readings: Vec<RowReading>,
     year: TaxYear,
-) -> Option<Preview> {
+    current: &[Current],
+    include: &HashSet<usize>,
+) -> Option<(Preview, Vec<Imported>)> {
     let rows = table.rows.get(mapping.first_row..).unwrap_or_default();
-    let mut counted: Vec<Entry> = Vec::new();
+    let mut readable: Vec<Imported> = Vec::new();
     let mut preview_rows = Vec::with_capacity(readings.len());
     for (row, reading) in rows.iter().zip(readings) {
         let preview_row = match reading.result {
@@ -689,9 +854,14 @@ fn preview(
                     description: entry.description.as_str().to_owned(),
                     amount: german::format_amount(entry.amount.get()),
                     reasons,
+                    duplicate: None,
+                    included: false,
                 };
                 if shown.reasons.is_empty() {
-                    counted.push(entry);
+                    readable.push(Imported {
+                        line: reading.line,
+                        entry,
+                    });
                 }
                 shown
             }
@@ -712,21 +882,67 @@ fn preview(
                     .iter()
                     .map(|&problem| problem_message(problem))
                     .collect(),
+                duplicate: None,
+                included: false,
             },
         };
         preview_rows.push(preview_row);
     }
-    let totals = Totals::of(&counted).ok()?;
+    let plan = plan(&readable, current, include);
+    let stored: HashMap<EntryId, &Entry> = current
+        .iter()
+        .map(|current| (current.id, &current.version.entry))
+        .collect();
+    let mut states = readable.iter().zip(&plan.states);
+    let entry_note = |before, id: EntryId, after| DuplicateNote {
+        before,
+        url: format!("{}/{id}", list_url(case)),
+        link: stored.get(&id).map_or_else(String::new, |entry| {
+            format!("„{}“", entry.description.as_str())
+        }),
+        after,
+    };
+    for shown in preview_rows.iter_mut().filter(|row| row.reasons.is_empty()) {
+        let Some((row, state)) = states.next() else {
+            break;
+        };
+        shown.duplicate = match *state {
+            Duplicate::New => None,
+            Duplicate::Exact(id) => Some(entry_note(
+                "Schon erfasst als ",
+                id,
+                ", mit gleichem Tag, Betrag, gleicher Art und Beschreibung.",
+            )),
+            Duplicate::Likely(id) => Some(entry_note(
+                "Vielleicht schon erfasst: ",
+                id,
+                " hat denselben Tag und Betrag.",
+            )),
+            Duplicate::Repeat(index) => {
+                let line = readable[index].line;
+                Some(DuplicateNote {
+                    before: "Gleiche Zahlung wie in ",
+                    url: format!("#line-{line}"),
+                    link: format!("Zeile {line}"),
+                    after: ".",
+                })
+            }
+        };
+        shown.included = shown.duplicate.is_some() && include.contains(&row.line);
+    }
+    let counted: Vec<&Entry> = plan.to_commit.iter().map(|row| &row.entry).collect();
+    let totals = Totals::of(counted.iter().copied()).ok()?;
     let count = |kind| counted.iter().filter(|entry| entry.kind == kind).count();
     let with_problems: Vec<&PreviewRow> = preview_rows
         .iter()
         .filter(|row| !row.reasons.is_empty())
         .collect();
-    Some(Preview {
+    let preview = Preview {
         skipped_until: (mapping.first_row > 0)
             .then(|| rows.first().map(|row| row.line))
             .flatten(),
-        readable: counted.len(),
+        readable: readable.len(),
+        duplicates: plan.states.iter().filter(|state| !state.is_new()).count(),
         problems: with_problems
             .iter()
             .take(LISTED_PROBLEMS)
@@ -741,7 +957,9 @@ fn preview(
         receipt_count: count(EntryKind::Receipt),
         expense_count: count(EntryKind::Expense),
         rows: preview_rows,
-    })
+        fingerprint: plan.fingerprint,
+    };
+    Some((preview, readable))
 }
 
 fn problem_message(problem: Problem) -> String {
@@ -843,6 +1061,7 @@ struct ImportPage {
     year: TaxYear,
     action: String,
     list_url: String,
+    batch: BatchId,
     text: String,
     /// Whether text was sent, so the delimiter can be chosen.
     sent: bool,
@@ -859,20 +1078,31 @@ struct ImportPage {
     /// because of the signs.
     reversed_by_sign: Option<Layout>,
     preview: Option<Preview>,
+    /// A batch of this case already holds a table with the same content.
+    same_content: Option<String>,
+    /// "Zahlungen übernehmen" was refused because the preview had
+    /// changed; this is the new one.
+    stale: bool,
+    /// "Zahlungen übernehmen" with nothing to take over.
+    nothing_to_commit: bool,
 }
 
 impl ImportPage {
     fn has_errors(&self) -> bool {
-        self.text_error.is_some() || self.errors.any() || self.format_error.is_some()
+        self.text_error.is_some()
+            || self.errors.any()
+            || self.format_error.is_some()
+            || self.nothing_to_commit
     }
 }
 
-fn empty_page(shell: Shell, case: &Case, year: TaxYear) -> ImportPage {
+fn empty_page(shell: Shell, case: &Case, year: TaxYear, batch: BatchId) -> ImportPage {
     ImportPage {
         shell: shell.with_case(case),
         year,
         action: url(case.id),
         list_url: list_url(case.id),
+        batch,
         text: String::new(),
         sent: false,
         delimiter: Vec::new(),
@@ -884,6 +1114,9 @@ fn empty_page(shell: Shell, case: &Case, year: TaxYear) -> ImportPage {
         renewed: false,
         reversed_by_sign: None,
         preview: None,
+        same_content: None,
+        stale: false,
+        nothing_to_commit: false,
     }
 }
 
@@ -900,19 +1133,24 @@ pub(super) async fn form(
     let Some(year) = case.tax_year else {
         return Redirect::to(&list_url(case.id)).into_response();
     };
+    let batch = match imports::new_id(&state.pool).await {
+        Ok(batch) => batch,
+        Err(err) => return database_error(&err),
+    };
     render_with_status(
         StatusCode::OK,
-        &empty_page(Shell::new(Nav::Entries, theme, &uri), &case, year),
+        &empty_page(Shell::new(Nav::Entries, theme, &uri), &case, year, batch),
     )
 }
 
-/// Shows the preview of the pasted text with the chosen settings.
-pub(super) async fn show_preview(
+/// Shows the preview of the pasted text with the chosen settings, or
+/// takes the previewed payments over.
+pub(super) async fn submit(
     State(state): State<AppState>,
     theme: Theme,
     uri: Uri,
     Path(case): Path<String>,
-    form: Result<Form<ImportForm>, FormRejection>,
+    form: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Response {
     let case = match super::load_case(&state, &case).await {
         Ok(case) => case,
@@ -923,33 +1161,177 @@ pub(super) async fn show_preview(
     };
     let shell = Shell::new(Nav::Entries, theme, &uri);
     let form = match form {
-        Ok(Form(form)) => form,
+        Ok(Form(pairs)) => ImportForm::from_pairs(pairs),
         Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            let batch = match imports::new_id(&state.pool).await {
+                Ok(batch) => batch,
+                Err(err) => return database_error(&err),
+            };
             // The text is gone; say why, with the limit it exceeded.
             let page = ImportPage {
                 text_error: Some(table_message(TableError::TooLarge {
                     limit: Limits::PASTE.max_bytes,
                 })),
-                ..empty_page(shell, &case, year)
+                ..empty_page(shell, &case, year, batch)
             };
             return render_with_status(StatusCode::PAYLOAD_TOO_LARGE, &page);
         }
-        Err(_) => return (StatusCode::BAD_REQUEST, "Ungültige Anfrage.").into_response(),
+        Err(_) => return bad_request(),
     };
-    let Some(page) = build(form, shell, &case, year) else {
+    let sent_batch = form.batch.as_deref().and_then(BatchId::parse);
+    let batch = match (sent_batch, form.commit) {
+        (Some(batch), _) => batch,
+        // Taking over needs the id the form was shown with.
+        (None, true) => return bad_request(),
+        (None, false) => match imports::new_id(&state.pool).await {
+            Ok(batch) => batch,
+            Err(err) => return database_error(&err),
+        },
+    };
+    if form.commit {
+        // Checked first: once stored, its own rows read as duplicates, so
+        // the preview would seem changed.
+        match imports::get(&state.pool, state.tenant, case.id, batch).await {
+            Ok(Some(_)) => return show_batch(&state, shell, &case, batch, true).await,
+            Ok(None) => {}
+            Err(err) => return database_error(&err),
+        }
+    }
+    let current = match entries::list(&state.pool, state.tenant, case.id).await {
+        Ok(current) => current,
+        Err(err) => return database_error(&err),
+    };
+    let Some(mut built) = build(&form, shell.clone(), &case, year, batch, &current) else {
         return internal_error();
     };
+    if form.commit {
+        match commit(&state, &case, &form, &mut built).await {
+            Ok(Committed::Stored) => {
+                return Redirect::to(&batch_url(case.id, batch)).into_response();
+            }
+            Ok(Committed::AlreadyStored) => {
+                return show_batch(&state, shell, &case, batch, true).await;
+            }
+            Ok(Committed::OtherCase) => return bad_request(),
+            Ok(Committed::NotNow) => {}
+            Ok(Committed::Changed) => {
+                // Show what the entries stored meanwhile make of the rows.
+                let current = match entries::list(&state.pool, state.tenant, case.id).await {
+                    Ok(current) => current,
+                    Err(err) => return database_error(&err),
+                };
+                let Some(rebuilt) = build(&form, shell, &case, year, batch, &current) else {
+                    return internal_error();
+                };
+                built = Built {
+                    page: ImportPage {
+                        stale: true,
+                        ..rebuilt.page
+                    },
+                    ..rebuilt
+                };
+            }
+            Err(err) => return database_error(&err),
+        }
+    }
+    if let Some(ready) = &built.ready {
+        match imports::find_by_content(&state.pool, state.tenant, case.id, &ready.content_hash)
+            .await
+        {
+            Ok(found) => built.page.same_content = found.map(|found| batch_url(case.id, found)),
+            Err(err) => return database_error(&err),
+        }
+    }
+    let page = built.page;
     let status = if page.has_errors() {
         StatusCode::UNPROCESSABLE_ENTITY
+    } else if page.stale {
+        StatusCode::CONFLICT
     } else {
         StatusCode::OK
     };
     render_with_status(status, &page)
 }
 
-/// The page for the sent form, or `None` if the rows add up to more than
-/// any amount can hold.
-fn build(form: ImportForm, shell: Shell, case: &Case, year: TaxYear) -> Option<ImportPage> {
+fn bad_request() -> Response {
+    (StatusCode::BAD_REQUEST, "Ungültige Anfrage.").into_response()
+}
+
+/// What came of "Zahlungen übernehmen".
+enum Committed {
+    Stored,
+    AlreadyStored,
+    OtherCase,
+    /// Not stored, and the page says why: it has errors, or the preview
+    /// changed since it was shown, or there is nothing to take over.
+    NotNow,
+    /// Not stored because the stored entries changed since the page was
+    /// built.
+    Changed,
+}
+
+async fn commit(
+    state: &AppState,
+    case: &Case,
+    form: &ImportForm,
+    built: &mut Built,
+) -> Result<Committed, sqlx::Error> {
+    let (Some(ready), Some(preview)) = (&built.ready, &built.page.preview) else {
+        return Ok(Committed::NotNow);
+    };
+    if form.previewed.as_deref() != Some(preview.fingerprint.as_str()) {
+        built.page.stale = true;
+        return Ok(Committed::NotNow);
+    }
+    if preview.commit_count() == 0 {
+        built.page.nothing_to_commit = true;
+        return Ok(Committed::NotNow);
+    }
+    let batch = NewBatch {
+        id: built.page.batch,
+        source: Source::Paste,
+        content_sha256: ready.content_hash,
+        mapping: &ready.record,
+    };
+    let previewed = &preview.fingerprint;
+    let stored = imports::store(&state.pool, state.tenant, case.id, &batch, |current| {
+        let plan = plan(&ready.readable, current, &form.include);
+        (plan.fingerprint == *previewed).then_some(plan.to_commit)
+    })
+    .await?;
+    Ok(match stored {
+        Stored::Yes(_) => Committed::Stored,
+        Stored::AlreadyStored => Committed::AlreadyStored,
+        Stored::OtherCase => Committed::OtherCase,
+        Stored::Changed => Committed::Changed,
+    })
+}
+
+/// The page for a sent form and, if it shows a preview, what taking it
+/// over needs.
+struct Built {
+    page: ImportPage,
+    ready: Option<Ready>,
+}
+
+/// What storing a previewed table needs besides the form.
+struct Ready {
+    /// The rows that read as payments of the tax year.
+    readable: Vec<Imported>,
+    record: Vec<(&'static str, String)>,
+    content_hash: [u8; 32],
+}
+
+/// The page for the sent form, or `None` if the payments add up to more
+/// than any amount can hold.
+fn build(
+    form: &ImportForm,
+    shell: Shell,
+    case: &Case,
+    year: TaxYear,
+    batch: BatchId,
+    current: &[Current],
+) -> Option<Built> {
     let choice = DelimiterChoice::parse(form.delimiter.as_deref());
     let parsed = match choice {
         DelimiterChoice::Detect => table::parse(&form.text, Limits::PASTE),
@@ -959,22 +1341,22 @@ fn build(form: ImportForm, shell: Shell, case: &Case, year: TaxYear) -> Option<I
     };
     let mut page = ImportPage {
         sent: true,
-        ..empty_page(shell, case, year)
+        text: form.text.clone(),
+        ..empty_page(shell, case, year, batch)
     };
     let table = match parsed {
         Ok(table) => table,
         Err(error) => {
             page.delimiter = delimiter_options(choice, None);
             page.text_error = Some(table_message(error));
-            page.text = form.text;
-            return Some(page);
+            return Some(Built { page, ready: None });
         }
     };
     page.delimiter = delimiter_options(choice, Some(table.delimiter));
     page.delimiter_used = Some(delimiter_name(table.delimiter));
     let same_table = form.mapped.as_deref() == Some(signature(&table).as_str());
     let choices = if same_table {
-        Choices::sent(&form, &table)
+        Choices::sent(form, &table)
     } else {
         page.renewed = form.mapped.is_some();
         let suggestion = mapping::suggest(&table);
@@ -987,6 +1369,7 @@ fn build(form: ImportForm, shell: Shell, case: &Case, year: TaxYear) -> Option<I
         }
         Choices::suggested(&suggestion)
     };
+    let mut ready = None;
     match choices.mapping() {
         Err(errors) => {
             // Errors only once the user has had the chance to choose.
@@ -1002,12 +1385,96 @@ fn build(form: ImportForm, shell: Shell, case: &Case, year: TaxYear) -> Option<I
                     conflict.column + 1
                 ));
             }
-            Ok(readings) => page.preview = Some(preview(&table, &mapping, readings, year)?),
+            Ok(readings) => {
+                let (preview, readable) = preview(
+                    case.id,
+                    &table,
+                    &mapping,
+                    readings,
+                    year,
+                    current,
+                    &form.include,
+                )?;
+                page.preview = Some(preview);
+                ready = Some(Ready {
+                    readable,
+                    record: mapping.record(&table),
+                    content_hash: table.content_hash(),
+                });
+            }
         },
     }
     page.settings = Some(settings(&table, &choices, &page.errors));
-    page.text = form.text;
-    Some(page)
+    Some(Built { page, ready })
+}
+
+#[derive(Template)]
+#[template(path = "import_batch.html")]
+struct BatchPage {
+    shell: Shell,
+    list_url: String,
+    import_url: String,
+    count: usize,
+    /// The same form was sent again; nothing more was stored.
+    repeated: bool,
+    receipts: String,
+    expenses: String,
+    receipt_count: usize,
+    expense_count: usize,
+}
+
+/// What a stored batch took over.
+pub(super) async fn batch(
+    State(state): State<AppState>,
+    theme: Theme,
+    uri: Uri,
+    Path((case, batch)): Path<(String, String)>,
+) -> Response {
+    let case = match super::load_case(&state, &case).await {
+        Ok(case) => case,
+        Err(response) => return response,
+    };
+    let Some(batch) = BatchId::parse(&batch) else {
+        return not_found().await;
+    };
+    show_batch(
+        &state,
+        Shell::new(Nav::Entries, theme, &uri),
+        &case,
+        batch,
+        false,
+    )
+    .await
+}
+
+async fn show_batch(
+    state: &AppState,
+    shell: Shell,
+    case: &Case,
+    batch: BatchId,
+    repeated: bool,
+) -> Response {
+    let stored = match imports::get(&state.pool, state.tenant, case.id, batch).await {
+        Ok(Some(stored)) => stored,
+        Ok(None) => return not_found().await,
+        Err(err) => return database_error(&err),
+    };
+    let entries: Vec<&Entry> = stored.entries.iter().map(|row| &row.entry).collect();
+    let Ok(totals) = Totals::of(entries.iter().copied()) else {
+        return internal_error();
+    };
+    let count = |kind| entries.iter().filter(|entry| entry.kind == kind).count();
+    render(&BatchPage {
+        shell: shell.with_case(case),
+        list_url: list_url(case.id),
+        import_url: url(case.id),
+        count: entries.len(),
+        repeated,
+        receipts: german::format_amount(totals.receipts),
+        expenses: german::format_amount(totals.expenses),
+        receipt_count: count(EntryKind::Receipt),
+        expense_count: count(EntryKind::Expense),
+    })
 }
 
 fn delimiter_options(chosen: DelimiterChoice, used: Option<Option<Delimiter>>) -> Vec<Opt> {
@@ -1038,27 +1505,12 @@ mod tests {
     }
 
     fn form(pairs: &[(&str, &str)]) -> ImportForm {
-        let mut form = ImportForm::default();
-        for &(key, value) in pairs {
-            let value = Some(value.to_owned());
-            match key {
-                "format" => form.format = value,
-                "header" => form.header = value,
-                "date" => form.date = value,
-                "layout" => form.layout = value,
-                "amount" => form.amount = value,
-                "kind" => form.kind = value,
-                "reading" => form.reading = value,
-                "debit" => form.debit = value,
-                "credit" => form.credit = value,
-                "description1" => form.description1 = value,
-                "description2" => form.description2 = value,
-                "description3" => form.description3 = value,
-                "currency" => form.currency = value,
-                _ => panic!("no field {key}"),
-            }
-        }
-        form
+        ImportForm::from_pairs(
+            pairs
+                .iter()
+                .map(|&(key, value)| (key.to_owned(), value.to_owned()))
+                .collect(),
+        )
     }
 
     const SHEET: &str = "Datum\tBeschreibung\tBetrag\n\
@@ -1224,6 +1676,82 @@ mod tests {
             })
             .contains("Zeile 2, Spalte 3 stehen mehr als 1.000 Zeichen")
         );
+    }
+
+    #[test]
+    fn the_fingerprint_covers_values_states_and_ticks() {
+        use crate::domain::entry::PaymentAmount;
+        use crate::domain::money::Eur;
+        use crate::persistence::entries::Version;
+
+        let entry = |cents, description| Entry {
+            kind: EntryKind::Expense,
+            paid_on: jiff::civil::date(2026, 3, 1),
+            amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
+            description: Description::parse(description).unwrap(),
+        };
+        let rows = vec![
+            Imported {
+                line: 2,
+                entry: entry(4_990, "Software"),
+            },
+            Imported {
+                line: 3,
+                entry: entry(1_000, "Porto"),
+            },
+        ];
+        let stored = |cancelled| Current {
+            id: EntryId::parse("0195f0a0-0000-7000-8000-000000000001").unwrap(),
+            version: Version {
+                number: 1,
+                entry: entry(4_990, "software"),
+                cancelled,
+            },
+        };
+        let none = HashSet::new();
+        let fresh = plan(&rows, &[], &none);
+        assert_eq!(fresh.to_commit, rows);
+        assert_eq!(plan(&rows, &[], &none).fingerprint, fresh.fingerprint);
+
+        let duplicate = plan(&rows, &[stored(false)], &none);
+        assert_eq!(duplicate.to_commit, rows[1..]);
+        assert_ne!(duplicate.fingerprint, fresh.fingerprint);
+
+        let ticked = plan(&rows, &[stored(false)], &HashSet::from([2]));
+        assert_eq!(ticked.to_commit, rows);
+        assert_ne!(ticked.fingerprint, duplicate.fingerprint);
+        assert_ne!(ticked.fingerprint, fresh.fingerprint);
+
+        // Ticking a new row changes nothing; a cancelled entry is no match.
+        assert_eq!(
+            plan(&rows, &[], &HashSet::from([3])).fingerprint,
+            fresh.fingerprint
+        );
+        assert_eq!(
+            plan(&rows, &[stored(true)], &none).fingerprint,
+            fresh.fingerprint
+        );
+
+        let mut changed = rows.clone();
+        changed[1].entry = entry(1_001, "Porto");
+        assert_ne!(plan(&changed, &[], &none).fingerprint, fresh.fingerprint);
+    }
+
+    #[test]
+    fn repeated_and_unknown_fields_are_read_as_a_browser_sends_them() {
+        let sent = form(&[
+            ("include", "4"),
+            ("include", "x"),
+            ("include", "7"),
+            ("action", "commit"),
+            ("date", "1"),
+            ("date", "2"),
+            ("surprise", "ignored"),
+        ]);
+        assert_eq!(sent.include, HashSet::from([4, 7]));
+        assert!(sent.commit);
+        assert_eq!(sent.date.as_deref(), Some("2"));
+        assert!(!form(&[("action", "preview")]).commit);
     }
 
     #[test]

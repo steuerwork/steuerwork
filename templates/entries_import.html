@@ -10,8 +10,19 @@
     {% if let Some(error) = text_error %}<li><a href="#text">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = format_error %}<li><a href="#format">{{ error }}</a></li>{% endif %}
     {% for (id, error) in errors.list() %}<li><a href="#{{ id }}">{{ error }}</a></li>{% endfor %}
+    {% if nothing_to_commit %}<li><a href="#preview-title">Keine Zahlung zum Übernehmen. Lesbare Zeilen oder angekreuzte Duplikate sind nötig.</a></li>{% endif %}
   </ul>
 </div>
+{% else if stale %}
+{% let tone = "warning" %}
+<section class="status-panel status-warning" aria-labelledby="stale-title" tabindex="-1" autofocus>
+  <h2 id="stale-title">{% include "status_icon.html" %} Nichts übernommen: die Vorschau hat sich geändert</h2>
+  <p>
+    Seit der letzten Vorschau haben sich der Text, die Einstellungen, die
+    angekreuzten Zeilen oder die gespeicherten Einträge geändert. Unten steht die
+    neue Vorschau; nach dem Prüfen erneut übernehmen.
+  </p>
+</section>
 {% endif %}
 
 <h1>Aus Tabelle einfügen</h1>
@@ -24,11 +35,18 @@
 <section class="card notice" aria-labelledby="stored-title">
   <h2 id="stored-title">Noch nichts gespeichert</h2>
   <p>
-    Diese Seite zeigt nur, was aus jeder Zeile würde. Übernehmen lassen sich die
-    Zeilen noch nicht; einzelne Zahlungen gehen über
-    „Eintrag hinzufügen“ in der <a href="{{ list_url }}">Liste</a>.
+    Die Vorschau zeigt, was aus jeder Zeile würde. Gespeichert wird erst mit
+    „Zahlungen übernehmen“ unter der Vorschau, und zwar genau das, was sie zeigt.
   </p>
 </section>
+
+{% if let Some(found) = same_content %}
+<p class="notice-inline">
+  Eine Tabelle mit demselben Inhalt ist in diesem Steuerfall schon
+  <a href="{{ found }}">übernommen worden</a>. Ihre Zeilen sind unten als schon
+  erfasst markiert.
+</p>
+{% endif %}
 
 {% if let Some(preview) = preview %}
 {% if preview.problems.is_empty() %}
@@ -54,7 +72,11 @@
 {% endif %}
 {% endif %}
 
-<form class="stack import-form" method="post" action="{{ action }}" novalidate>
+<form class="stack import-form" id="import-form" method="post" action="{{ action }}" novalidate>
+  <input type="hidden" name="batch" value="{{ batch }}">
+  {% if let Some(preview) = preview %}
+  <input type="hidden" name="previewed" value="{{ preview.fingerprint }}">
+  {% endif %}
   <div class="field field-wide">
     <label for="text">Eingefügte Tabelle</label>
     <p class="field-help" id="text-help">
@@ -177,7 +199,15 @@
       <dd><span class="amount">{{ preview.expenses }}</span> aus {{ preview.expense_count }} {% if preview.expense_count == 1 %}Zeile{% else %}Zeilen{% endif %}</dd>
     </div>
   </dl>
-  <p class="totals-note">Summen der lesbaren Zeilen im Steuerjahr {{ year }}.</p>
+  <p class="totals-note">Summen der Zahlungen, die übernommen werden.</p>
+  {% if preview.duplicates > 0 %}
+  <p>
+    {% if preview.duplicates == 1 %}Eine Zeile ist{% else %}{{ preview.duplicates }} Zeilen sind{% endif %}
+    vielleicht schon erfasst und {% if preview.duplicates == 1 %}wird{% else %}werden{% endif %}
+    nicht übernommen, außer {% if preview.duplicates == 1 %}sie ist{% else %}sie sind{% endif %}
+    angekreuzt. Nach dem Ankreuzen die Vorschau aktualisieren.
+  </p>
+  {% endif %}
   <div class="table-scroll" role="region" aria-labelledby="preview-caption" tabindex="0">
     <table class="entries import-preview">
       <caption id="preview-caption">
@@ -203,8 +233,15 @@
           <td class="description">{{ row.description }}</td>
           <td class="numeric amount">{{ row.amount }}</td>
           <td>
-            {% if row.reasons.is_empty() %}
-            Lesbar
+            {% if let Some(note) = row.duplicate %}
+            {{ note.before }}<a href="{{ note.url }}">{{ note.link }}</a>{{ note.after }}
+            {% if row.included %}Wird trotzdem übernommen.{% else %}Wird nicht übernommen.{% endif %}
+            <label class="choice include">
+              <input type="checkbox" name="include" value="{{ row.line }}" form="import-form"{% if row.included %} checked{% endif %}>
+              Zeile {{ row.line }} trotzdem übernehmen
+            </label>
+            {% else if row.reasons.is_empty() %}
+            Wird übernommen
             {% else %}
             <strong>Nicht übernehmbar:</strong>
             {% for reason in row.reasons %}{{ reason }}{% if !loop.last %} {% endif %}{% endfor %}
@@ -214,6 +251,15 @@
         {% endfor %}
       </tbody>
     </table>
+  </div>
+  <div class="form-actions">
+    {% if preview.commit_count() > 0 %}
+    <button type="submit" form="import-form" name="action" value="commit">
+      {{ preview.commit_count() }} {% if preview.commit_count() == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernehmen
+    </button>
+    {% else %}
+    <p>Keine Zeile zum Übernehmen.</p>
+    {% endif %}
   </div>
 </section>
 {% endif %}

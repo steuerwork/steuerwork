@@ -445,3 +445,319 @@ async fn without_a_sign_the_kind_is_left_to_choose(pool: PgPool) {
     assert!(reply.body.contains("Nicht jede Spalte ließ sich erkennen."));
     assert!(!reply.body.contains("error-summary"));
 }
+
+/// The value of attribute `name` in one tag.
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let start = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    let end = start + tag[start..].find('"')?;
+    Some(&tag[start..end])
+}
+
+/// What a browser sends for the import form on `body` besides the text:
+/// hidden fields, the selected option of every select, and checked radio
+/// buttons and boxes. Values in these tests need no unescaping.
+fn fields_of(body: &str) -> Vec<(String, String)> {
+    let mut fields = Vec::new();
+    for piece in body.split("<input").skip(1) {
+        let tag = &piece[..piece.find('>').unwrap()];
+        let kind = attribute(tag, "type").unwrap_or("text");
+        let sent = kind == "hidden" || (tag.contains(" checked") && kind != "text");
+        if let (true, Some(name), Some(value)) =
+            (sent, attribute(tag, "name"), attribute(tag, "value"))
+        {
+            fields.push((name.to_owned(), value.to_owned()));
+        }
+    }
+    for piece in body.split("<select").skip(1) {
+        let select = &piece[..piece.find("</select>").unwrap()];
+        let name = attribute(select, "name").unwrap();
+        if let Some(value) = selected(body, attribute(select, "id").unwrap()) {
+            fields.push((name.to_owned(), value.to_owned()));
+        }
+    }
+    fields
+}
+
+/// Sends the form on `body` again with `text`, as "Vorschau aktualisieren"
+/// or, with `commit`, as "Zahlungen übernehmen". `change` replaces or adds
+/// fields.
+async fn resend(
+    pool: &PgPool,
+    path: &str,
+    body: &str,
+    text: &str,
+    commit: bool,
+    change: &[(&str, &str)],
+) -> Reply {
+    let mut fields = fields_of(body);
+    fields.retain(|(name, _)| !change.iter().any(|(changed, _)| changed == name));
+    fields.extend(
+        change
+            .iter()
+            .map(|&(name, value)| (name.to_owned(), value.to_owned())),
+    );
+    fields.push(("text".to_owned(), text.to_owned()));
+    if commit {
+        fields.push(("action".to_owned(), "commit".to_owned()));
+    }
+    let pairs: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    post(pool, path, &pairs).await
+}
+
+/// Opens the empty form, previews `text` and returns the preview.
+async fn previewed(pool: &PgPool, import: &str, text: &str) -> Reply {
+    let empty = get(pool, import).await;
+    assert!(attribute_value(&empty.body, "batch").is_some());
+    let reply = resend(pool, import, &empty.body, text, false, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply
+}
+
+fn attribute_value<'a>(body: &'a str, name: &str) -> Option<&'a str> {
+    let start = body.find(&format!(r#"name="{name}" value=""#))? + name.len() + 15;
+    let end = start + body[start..].find('"')?;
+    Some(&body[start..end])
+}
+
+#[sqlx::test]
+async fn previewed_payments_are_taken_over_as_one_batch(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let preview = previewed(&pool, &import, SHEET).await;
+    assert!(preview.body.contains("3 Zahlungen übernehmen"));
+    assert!(preview.body.contains("Wird übernommen"));
+    let batch = attribute_value(&preview.body, "batch").unwrap().to_owned();
+    assert_eq!(stored_entries(&pool).await, 0);
+
+    let reply = resend(&pool, &import, &preview.body, SHEET, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    let batch_page = format!("{import}/{batch}");
+    assert_eq!(reply.location.as_deref(), Some(batch_page.as_str()));
+    assert_eq!(stored_entries(&pool).await, 3);
+
+    let page = get(&pool, &batch_page).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("3 Zahlungen übernommen"));
+    assert!(page.body.contains("2.000,00\u{a0}€</span> aus 2 Zahlungen"));
+    assert!(page.body.contains("49,90\u{a0}€</span> aus 1 Zahlung<"));
+    assert!(!page.body.contains("schon gespeichert"));
+
+    let list = get(&pool, import.trim_end_matches("/import")).await;
+    assert!(list.body.contains("Honorar Projekt B"));
+    assert!(list.body.contains("Software-Abonnement"));
+}
+
+#[sqlx::test]
+async fn the_same_form_sent_twice_stores_once(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let preview = previewed(&pool, &import, SHEET).await;
+    let first = resend(&pool, &import, &preview.body, SHEET, true, &[]).await;
+    assert_eq!(first.status, StatusCode::SEE_OTHER);
+    let again = resend(&pool, &import, &preview.body, SHEET, true, &[]).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert!(again.body.contains("3 Zahlungen übernommen"));
+    assert!(again.body.contains("Diese Übernahme war schon gespeichert"));
+    assert_eq!(stored_entries(&pool).await, 3);
+}
+
+#[sqlx::test]
+async fn pasting_the_same_table_again_takes_nothing_over_unless_ticked(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let preview = previewed(&pool, &import, SHEET).await;
+    let stored = resend(&pool, &import, &preview.body, SHEET, true, &[]).await;
+    let batch_page = stored.location.unwrap();
+
+    let again = previewed(&pool, &import, SHEET).await;
+    let body = &again.body;
+    assert_ne!(
+        attribute_value(body, "batch"),
+        attribute_value(&preview.body, "batch"),
+        "a new form gets a new batch"
+    );
+    assert!(body.contains(&format!(r#"<a href="{batch_page}">übernommen worden</a>"#)));
+    assert!(body.contains("Schon erfasst als <a href=\"/cases/"));
+    assert!(body.contains("„Honorar Projekt A“</a>, mit gleichem Tag"));
+    assert!(body.contains("3 Zeilen sind\n    vielleicht schon erfasst"));
+    assert!(body.contains("Keine Zeile zum Übernehmen."));
+    assert!(body.contains("0,00\u{a0}€</span> aus 0 Zeilen"));
+    assert!(
+        body.contains(r#"<input type="checkbox" name="include" value="3" form="import-form">"#)
+    );
+
+    // Nothing to take over: refused with an error, nothing stored.
+    let refused = resend(&pool, &import, body, SHEET, true, &[]).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(refused.body.contains("Keine Zahlung zum Übernehmen."));
+    assert_eq!(stored_entries(&pool).await, 3);
+
+    // Ticked, previewed, then taken over: only that row.
+    let ticked = resend(&pool, &import, body, SHEET, false, &[("include", "3")]).await;
+    assert_eq!(ticked.status, StatusCode::OK, "{}", ticked.body);
+    assert!(ticked.body.contains("Wird trotzdem übernommen."));
+    assert!(
+        ticked
+            .body
+            .contains(r#"value="3" form="import-form" checked>"#)
+    );
+    assert!(ticked.body.contains("1 Zahlung übernehmen"));
+    let reply = resend(&pool, &import, &ticked.body, SHEET, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    assert_eq!(stored_entries(&pool).await, 4);
+}
+
+#[sqlx::test]
+async fn likely_duplicates_and_repeated_rows_are_named(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = cases::list(&pool, tenant).await.unwrap()[0].id;
+    let id = entries::new_id(&pool).await.unwrap();
+    let typed = steuerwork::domain::entry::Entry {
+        kind: steuerwork::domain::entry::EntryKind::Expense,
+        paid_on: jiff::civil::date(2026, 1, 20),
+        amount: steuerwork::domain::entry::PaymentAmount::new(
+            steuerwork::domain::money::Eur::from_cents(4_990),
+        )
+        .unwrap(),
+        description: steuerwork::domain::entry::Description::parse("Lizenz").unwrap(),
+    };
+    entries::create(&pool, tenant, case, id, &typed)
+        .await
+        .unwrap();
+
+    let text = "Datum\tBeschreibung\tBetrag\n\
+                20.01.2026\tSoftware-Abonnement\t-49,90\n\
+                21.01.2026\tKaffee\t-3,50\n\
+                21.01.2026\tkaffee\t-3,50\n";
+    let reply = previewed(&pool, &import, text).await;
+    let body = &reply.body;
+    assert!(body.contains(&format!(
+        r#"Vielleicht schon erfasst: <a href="/cases/{case}/entries/{id}">„Lizenz“</a> hat denselben Tag und Betrag."#
+    )));
+    assert!(body.contains(r##"Gleiche Zahlung wie in <a href="#line-3">Zeile 3</a>."##));
+    assert!(body.contains("Zeile 4 trotzdem übernehmen"));
+    assert!(body.contains("1 Zahlung übernehmen"));
+    assert!(body.contains("3,50\u{a0}€</span> aus 1 Zeile<"));
+}
+
+#[sqlx::test]
+async fn a_changed_preview_is_shown_again_instead_of_stored(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let preview = previewed(&pool, &import, SHEET).await;
+
+    // A setting changed without updating the preview.
+    let reply = resend(
+        &pool,
+        &import,
+        &preview.body,
+        SHEET,
+        true,
+        &[("kind", "expense")],
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert!(
+        reply
+            .body
+            .contains("Nichts übernommen: die Vorschau hat sich geändert")
+    );
+    // Every row as an expense: the positive ones contradict their sign.
+    assert!(reply.body.contains("1 Zahlung übernehmen"));
+    assert_eq!(stored_entries(&pool).await, 0);
+
+    // The text changed.
+    let longer = format!("{SHEET}04.02.2026\tPorto\t-1,00\n");
+    let reply = resend(&pool, &import, &preview.body, &longer, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert!(reply.body.contains("4 Zahlungen übernehmen"));
+    assert_eq!(stored_entries(&pool).await, 0);
+
+    // An entry was stored in between that matches a row.
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = cases::list(&pool, tenant).await.unwrap()[0].id;
+    let typed = steuerwork::domain::entry::Entry {
+        kind: steuerwork::domain::entry::EntryKind::Receipt,
+        paid_on: jiff::civil::date(2026, 2, 3),
+        amount: steuerwork::domain::entry::PaymentAmount::new(
+            steuerwork::domain::money::Eur::from_cents(80_000),
+        )
+        .unwrap(),
+        description: steuerwork::domain::entry::Description::parse("Honorar Projekt B").unwrap(),
+    };
+    let id = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, tenant, case, id, &typed)
+        .await
+        .unwrap();
+    let reply = resend(&pool, &import, &preview.body, SHEET, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert!(reply.body.contains("Schon erfasst als"));
+    assert!(reply.body.contains("2 Zahlungen übernehmen"));
+    assert_eq!(stored_entries(&pool).await, 1);
+
+    // Taken over from the new preview.
+    let reply = resend(&pool, &import, &reply.body, SHEET, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    assert_eq!(stored_entries(&pool).await, 3);
+}
+
+#[sqlx::test]
+async fn taking_over_needs_the_batch_of_this_case(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let other = new_case(&pool).await;
+    let preview = previewed(&pool, &import, SHEET).await;
+
+    let without = resend(&pool, &import, &preview.body, SHEET, true, &[("batch", "")]).await;
+    assert_eq!(without.status, StatusCode::BAD_REQUEST);
+
+    let stored = resend(&pool, &import, &preview.body, SHEET, true, &[]).await;
+    assert_eq!(stored.status, StatusCode::SEE_OTHER);
+    let elsewhere = previewed(&pool, &other, SHEET).await;
+    let batch = attribute_value(&preview.body, "batch").unwrap();
+    let reused = resend(
+        &pool,
+        &other,
+        &elsewhere.body,
+        SHEET,
+        true,
+        &[("batch", batch)],
+    )
+    .await;
+    assert_eq!(reused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(stored_entries(&pool).await, 3);
+}
+
+#[sqlx::test]
+async fn unknown_and_foreign_batches_are_not_found(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let other = new_case(&pool).await;
+    let preview = previewed(&pool, &import, SHEET).await;
+    let stored = resend(&pool, &import, &preview.body, SHEET, true, &[]).await;
+    let batch_page = stored.location.unwrap();
+    let batch = batch_page.rsplit('/').next().unwrap();
+    assert_eq!(get(&pool, &batch_page).await.status, StatusCode::OK);
+
+    // The app serves the only tenant there is when it starts.
+    let app = common::app(pool.clone(), 8080).await;
+    let stranger = persistence::create_tenant(&pool, "Anderer Haushalt")
+        .await
+        .unwrap();
+    let label = CaseLabel::parse("Fremder Fall").unwrap();
+    let foreign = cases::create(&pool, stranger, &label, TaxYear::new(2026).unwrap())
+        .await
+        .unwrap();
+    for path in [
+        format!("{other}/{batch}"),
+        format!("/cases/{foreign}/entries/import/{batch}"),
+        format!("{import}/0195f0a0-0000-7000-8000-000000000000"),
+        format!("{import}/not-a-batch"),
+        format!("{}/{}", import, batch.to_uppercase()),
+    ] {
+        let request = Request::get(&path)
+            .header(header::HOST, "localhost:8080")
+            .body(Body::empty())
+            .unwrap();
+        let reply = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(reply.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}

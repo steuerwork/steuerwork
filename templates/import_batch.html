@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}{{ count }} {% if count == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernommen – Einnahmen und Ausgaben{% endblock %}
+
+{% block content %}
+<h1>Aus Tabelle übernommen</h1>
+
+{% let tone = "success" %}
+<section class="status-panel status-success" aria-labelledby="state-title"{% if repeated %} tabindex="-1" autofocus{% endif %}>
+  <h2 id="state-title">{% include "status_icon.html" %} {{ count }} {% if count == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernommen</h2>
+  {% if repeated %}
+  <p>
+    Diese Übernahme war schon gespeichert, zum Beispiel weil das Formular zweimal
+    abgeschickt wurde. Keine Zahlung ist doppelt gespeichert.
+  </p>
+  {% else %}
+  <p>Die Zahlungen stehen jetzt in der Liste der Einnahmen und Ausgaben.</p>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="totals-title">
+  <h2 id="totals-title">Übernommene Summen</h2>
+  <dl class="totals">
+    <div>
+      <dt>Einnahmen</dt>
+      <dd><span class="amount">{{ receipts }}</span> aus {{ receipt_count }} {% if receipt_count == 1 %}Zahlung{% else %}Zahlungen{% endif %}</dd>
+    </div>
+    <div>
+      <dt>Ausgaben</dt>
+      <dd><span class="amount">{{ expenses }}</span> aus {{ expense_count }} {% if expense_count == 1 %}Zahlung{% else %}Zahlungen{% endif %}</dd>
+    </div>
+  </dl>
+  <p class="totals-note">So wie übernommen; spätere Korrekturen zeigt die Liste.</p>
+</section>
+
+<p class="actions">
+  <a class="button" href="{{ list_url }}">Zur Liste</a>
+  <a class="button button-secondary" href="{{ import_url }}">Weitere Tabelle einfügen</a>
+</p>
+{% endblock %}

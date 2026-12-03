@@ -935,6 +935,13 @@ tr.rejected strong {
   color: var(--sw-danger);
 }
 
+/* The box to take a duplicate over anyway, under its explanation. */
+.import-preview .include {
+  margin-block-start: var(--sw-space-8);
+  inline-size: max-content;
+  max-inline-size: 100%;
+}
+
  no longer counts. The "Storniert" text says
    so; the line through it only repeats that. */
 tr.cancelled .amount {
