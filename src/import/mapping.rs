@@ -43,8 +43,44 @@ pub enum Amounts {
     DebitCredit { debit: Column, credit: Column },
 }
 
+/// The columns a description is put together from, in order: one to
+/// [`DescriptionColumns::MAX`] different columns, such as the counterparty
+/// and then the purpose of a bank transfer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DescriptionColumns(Vec<Column>);
+
+impl DescriptionColumns {
+    pub const MAX: usize = 3;
+
+    /// `None` unless there are one to [`Self::MAX`] columns, each once.
+    pub fn new(columns: Vec<Column>) -> Option<Self> {
+        let distinct = columns.iter().collect::<HashSet<_>>().len() == columns.len();
+        ((1..=Self::MAX).contains(&columns.len()) && distinct).then_some(Self(columns))
+    }
+
+    pub fn columns(&self) -> &[Column] {
+        &self.0
+    }
+
+    /// The cells of a row joined by " – ", with empty cells left out and
+    /// every run of whitespace, line breaks included, made one space.
+    fn text(&self, row: &Row) -> String {
+        self.0
+            .iter()
+            .map(|&column| {
+                cell(row, column)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" – ")
+    }
+}
+
 /// A complete, confirmed mapping.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mapping {
     /// The index in [`Table::rows`] of the first row to read. Rows before
     /// it, a header and anything above it, are not read.
@@ -52,14 +88,15 @@ pub struct Mapping {
     /// The day the money was paid.
     pub date: Column,
     pub amounts: Amounts,
-    pub description: Column,
+    pub description: DescriptionColumns,
     /// A column naming the currency of each row, if there is one.
     pub currency: Option<Column>,
     pub format: NumberFormat,
 }
 
-/// What [`suggest`] recognised. Anything it couldn't tell is `None`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What [`suggest`] recognised. Anything it couldn't tell is `None` or
+/// empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Suggestion {
     /// The index in [`Table::rows`] of the header row.
     pub header: Option<usize>,
@@ -71,7 +108,8 @@ pub struct Suggestion {
     pub debit_credit: Option<(Column, Column)>,
     /// Only for a single amount column.
     pub kind: Option<KindSource>,
-    pub description: Option<Column>,
+    /// The counterparty, if a header names one, then the purpose.
+    pub description: Vec<Column>,
     pub currency: Option<Column>,
     /// German unless the amounts read only as English.
     pub format: NumberFormat,
@@ -99,7 +137,7 @@ impl Suggestion {
             first_row: self.first_row(),
             date: self.date?,
             amounts,
-            description: self.description?,
+            description: DescriptionColumns::new(self.description.clone())?,
             currency: self.currency,
             format: self.format,
         })
@@ -114,6 +152,7 @@ enum Role {
     Debit,
     Credit,
     Kind,
+    Counterparty,
     Description,
     Currency,
 }
@@ -169,6 +208,20 @@ const HEADERS: &[(&str, Role, u8)] = &[
     ("einnahmenausgaben", Role::Kind, 0),
     ("debitcredit", Role::Kind, 0),
     ("creditdebit", Role::Kind, 0),
+    ("auftraggeberzahlungsempfaenger", Role::Counterparty, 0),
+    ("beguenstigterzahlungspflichtiger", Role::Counterparty, 0),
+    ("empfaengerzahlungspflichtiger", Role::Counterparty, 0),
+    ("zahlungsempfaenger", Role::Counterparty, 0),
+    ("zahlungsempfaengerin", Role::Counterparty, 0),
+    ("zahlungspflichtiger", Role::Counterparty, 0),
+    ("zahlungspflichtige", Role::Counterparty, 0),
+    ("zahlungsbeteiligter", Role::Counterparty, 0),
+    ("beguenstigter", Role::Counterparty, 0),
+    ("auftraggeber", Role::Counterparty, 0),
+    ("empfaenger", Role::Counterparty, 0),
+    ("counterparty", Role::Counterparty, 0),
+    ("payee", Role::Counterparty, 0),
+    ("payer", Role::Counterparty, 0),
     ("verwendungszweck", Role::Description, 0),
     ("vorgangverwendungszweck", Role::Description, 0),
     ("beschreibung", Role::Description, 0),
@@ -286,7 +339,7 @@ pub fn suggest(table: &Table) -> Suggestion {
         .iter()
         .take(HEADER_SEARCH_ROWS)
         .position(is_header);
-    let mut best: [Option<(u8, Column)>; 7] = [None; 7];
+    let mut best: [Option<(u8, Column)>; 8] = [None; 8];
     // Columns whose header names them are never guessed from their cells,
     // even when another column took their role.
     let mut taken = HashSet::new();
@@ -311,7 +364,7 @@ pub fn suggest(table: &Table) -> Suggestion {
             column,
             reversed: false,
         }),
-        description: found(Role::Description),
+        description: Vec::new(),
         currency: found(Role::Currency),
         format: NumberFormat::German,
         reversed_by_sign: false,
@@ -371,8 +424,8 @@ pub fn suggest(table: &Table) -> Suggestion {
         }
     }
     reverse_if_every_sign_contradicts(&mut suggestion, data);
-    if suggestion.description.is_none() {
-        suggestion.description = (0..columns)
+    let purpose = found(Role::Description).or_else(|| {
+        (0..columns)
             .filter(|c| !taken.contains(c))
             .filter(|&c| !all_cells(c, &reads_as_amount))
             .map(|c| {
@@ -382,8 +435,12 @@ pub fn suggest(table: &Table) -> Suggestion {
             .filter(|&(length, _)| length > 0)
             // The longest; the leftmost of equals.
             .min_by_key(|&(length, c)| (std::cmp::Reverse(length), c))
-            .map(|(_, c)| c);
-    }
+            .map(|(_, c)| c)
+    });
+    suggestion.description = [found(Role::Counterparty), purpose]
+        .into_iter()
+        .flatten()
+        .collect();
     suggestion
 }
 
@@ -506,7 +563,7 @@ pub enum Problem {
     NoCurrency,
     /// The currency cell names something other than the euro.
     NotEuro,
-    /// The description cell.
+    /// The description cells, put together.
     Description(DescriptionError),
 }
 
@@ -585,7 +642,7 @@ fn read_row(row: &Row, mapping: &Mapping, signed: &HashSet<Column>) -> Result<En
             problems.push(Problem::NotEuro);
         }
     }
-    let description = Description::parse(cell(row, mapping.description))
+    let description = Description::parse(&mapping.description.text(row))
         .map_err(|error| problems.push(Problem::Description(error)))
         .ok();
     match (date, payment, description) {
@@ -736,7 +793,7 @@ mod tests {
                 amount: Some(2),
                 debit_credit: None,
                 kind: Some(KindSource::Sign),
-                description: Some(1),
+                description: vec![1],
                 currency: None,
                 format: NumberFormat::German,
                 reversed_by_sign: false,
@@ -777,7 +834,7 @@ mod tests {
             .mapping()
             .unwrap()
         };
-        assert_eq!(mapping.description, 1, "guessed from the cells");
+        assert_eq!(mapping.description.columns(), [1], "guessed from the cells");
         assert_eq!(
             entries(&read(&table, &mapping).unwrap()),
             [
@@ -810,20 +867,30 @@ mod tests {
                     column: 7,
                     reversed: false
                 }),
-                description: Some(4),
+                description: vec![2, 4],
                 currency: Some(5),
                 format: NumberFormat::German,
                 reversed_by_sign: false,
             },
-            "booking day over value date, purpose over booking text, S/H column found by its cells"
+            "booking day over value date, counterparty and purpose over booking text, S/H column found by its cells"
         );
         let readings = read(&table, &suggestion.mapping().unwrap()).unwrap();
         assert_eq!(readings.iter().map(|r| r.line).collect::<Vec<_>>(), [6, 7]);
         assert_eq!(
             entries(&readings),
             [
-                (Receipt, date(2026, 1, 2), 119_000, "Rechnung 2026-001"),
-                (Expense, date(2026, 1, 5), 5990, "Server Januar"),
+                (
+                    Receipt,
+                    date(2026, 1, 2),
+                    119_000,
+                    "Beispiel AG – Rechnung 2026-001"
+                ),
+                (
+                    Expense,
+                    date(2026, 1, 5),
+                    5990,
+                    "Hosting GmbH – Server Januar"
+                ),
             ]
         );
     }
@@ -885,6 +952,10 @@ mod tests {
             ("Waehrung", Role::Currency),
             ("Verwendungszweck", Role::Description),
             (" Beschreibung ", Role::Description),
+            ("Auftraggeber/Zahlungsempfänger", Role::Counterparty),
+            ("Beguenstigter/Zahlungspflichtiger", Role::Counterparty),
+            ("Zahlungsempfänger*in", Role::Counterparty),
+            ("Payee", Role::Counterparty),
         ] {
             assert_eq!(
                 recognise(header).map(|(role, _)| role),
@@ -931,7 +1002,7 @@ mod tests {
             first_row: 0,
             date: 0,
             amounts: Amounts::Single { amount: 2, kind },
-            description: 1,
+            description: DescriptionColumns::new(vec![1]).unwrap(),
             currency: None,
             format: NumberFormat::German,
         }
@@ -1243,5 +1314,51 @@ mod tests {
             ..mapping
         };
         assert_eq!(read(&table, &past_the_end), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn puts_a_description_together_from_several_columns() {
+        let table = tsv(
+            "01.02.2026\tBeispiel AG\t5,00\t\"Rechnung   2026-001\n SVWZ+Beratung\"\n\
+             02.02.2026\t\t5,00\tKontoführung\n\
+             03.02.2026\tHosting GmbH\t5,00\t \n\
+             04.02.2026\t\t5,00\t\n",
+        );
+        let mapping = Mapping {
+            description: DescriptionColumns::new(vec![1, 3]).unwrap(),
+            ..mapping(KindSource::Fixed(Expense))
+        };
+        let readings = read(&table, &mapping).unwrap();
+        let descriptions: Vec<_> = readings
+            .iter()
+            .map(|reading| {
+                reading
+                    .result
+                    .as_ref()
+                    .map(|entry| entry.description.as_str().to_owned())
+                    .map_err(Clone::clone)
+            })
+            .collect();
+        assert_eq!(
+            descriptions,
+            [
+                Ok("Beispiel AG – Rechnung 2026-001 SVWZ+Beratung".to_owned()),
+                Ok("Kontoführung".to_owned()),
+                Ok("Hosting GmbH".to_owned()),
+                Err(vec![Problem::Description(DescriptionError::Empty)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn takes_one_to_three_different_description_columns() {
+        assert!(DescriptionColumns::new(vec![]).is_none());
+        assert!(DescriptionColumns::new(vec![2, 2]).is_none());
+        assert!(DescriptionColumns::new(vec![0, 1, 2, 3]).is_none());
+        assert_eq!(
+            DescriptionColumns::new(vec![4, 0, 2]).unwrap().columns(),
+            [4, 0, 2],
+            "in the order chosen"
+        );
     }
 }
