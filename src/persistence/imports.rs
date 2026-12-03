@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::TenantId;
 use super::cases::CaseId;
 use super::entries::{self, Current, Row, decode, kind_code};
-use crate::domain::entry::Entry;
+use crate::domain::entry::{Entry, Reference};
 use crate::import::file::{FileName, SourceFile};
 
 /// Identifies an import batch within its tenant.
@@ -176,6 +176,7 @@ pub async fn store(
     let mut days = Vec::with_capacity(rows.len());
     let mut cents = Vec::with_capacity(rows.len());
     let mut descriptions = Vec::with_capacity(rows.len());
+    let mut references = Vec::with_capacity(rows.len());
     for row in &rows {
         let line = i32::try_from(row.line)
             .map_err(|_| sqlx::Error::Protocol("source line out of range".into()))?;
@@ -184,21 +185,24 @@ pub async fn store(
         days.push(row.entry.paid_on.to_string());
         cents.push(row.entry.amount.get().cents());
         descriptions.push(row.entry.description.as_str());
+        references.push(row.entry.reference.as_ref().map(Reference::as_str));
     }
     // One statement for all rows: each gets an entry with a fresh id and
     // its first version, matched up by the source line.
     sqlx::query(
         "WITH row AS ( \
-             SELECT * FROM unnest($4::integer[], $5::text[], $6::text[], $7::bigint[], $8::text[]) \
-                 AS r (line, kind, paid_on, amount_cents, description) \
+             SELECT * FROM unnest($4::integer[], $5::text[], $6::text[], $7::bigint[], \
+                 $8::text[], $9::text[]) \
+                 AS r (line, kind, paid_on, amount_cents, description, reference) \
          ), new AS ( \
              INSERT INTO entry (tenant_id, case_id, id, import_batch_id, source_line) \
              SELECT $1, $2, uuidv7(), $3, line FROM row \
              RETURNING id, source_line \
          ) \
          INSERT INTO entry_version \
-             (tenant_id, entry_id, version, kind, paid_on, amount_cents, description) \
-         SELECT $1, new.id, 1, row.kind, row.paid_on::date, row.amount_cents, row.description \
+             (tenant_id, entry_id, version, kind, paid_on, amount_cents, description, reference) \
+         SELECT $1, new.id, 1, row.kind, row.paid_on::date, row.amount_cents, row.description, \
+             row.reference \
          FROM new JOIN row ON row.line = new.source_line",
     )
     .bind(tenant.0)
@@ -209,6 +213,7 @@ pub async fn store(
     .bind(days)
     .bind(cents)
     .bind(descriptions)
+    .bind(references)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -247,7 +252,7 @@ pub async fn get(
     };
     let rows: Vec<LineRow> = sqlx::query_as(
         "SELECT e.source_line, v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
-             v.amount_cents, v.description, v.cancelled \
+             v.amount_cents, v.description, v.cancelled, v.reference \
          FROM entry e JOIN entry_version v \
              ON v.tenant_id = e.tenant_id AND v.entry_id = e.id AND v.version = 1 \
          WHERE e.tenant_id = $1 AND e.case_id = $2 AND e.import_batch_id = $3 \
@@ -261,8 +266,17 @@ pub async fn get(
     let entries = rows
         .into_iter()
         .map(
-            |(line, id, version, kind, paid_on, cents, description, cancelled)| {
-                let row: Row = (id, version, kind, paid_on, cents, description, cancelled);
+            |(line, id, version, kind, paid_on, cents, description, cancelled, reference)| {
+                let row: Row = (
+                    id,
+                    version,
+                    kind,
+                    paid_on,
+                    cents,
+                    description,
+                    cancelled,
+                    reference,
+                );
                 Ok(Imported {
                     line: usize::try_from(line)
                         .map_err(|_| sqlx::Error::Decode("negative source line".into()))?,
@@ -279,7 +293,17 @@ pub async fn get(
 }
 
 /// source_line, then the columns of [`Row`].
-type LineRow = (i32, Uuid, i32, String, String, i64, String, bool);
+type LineRow = (
+    i32,
+    Uuid,
+    i32,
+    String,
+    String,
+    i64,
+    String,
+    bool,
+    Option<String>,
+);
 
 /// The latest batch of a case whose table had this content hash, if any.
 pub async fn find_by_content(

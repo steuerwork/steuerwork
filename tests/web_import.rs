@@ -704,6 +704,7 @@ async fn likely_duplicates_and_repeated_rows_are_named(pool: PgPool) {
     let case = cases::list(&pool, tenant).await.unwrap()[0].id;
     let id = entries::new_id(&pool).await.unwrap();
     let typed = steuerwork::domain::entry::Entry {
+        reference: None,
         kind: steuerwork::domain::entry::EntryKind::Expense,
         paid_on: jiff::civil::date(2026, 1, 20),
         amount: steuerwork::domain::entry::PaymentAmount::new(
@@ -767,6 +768,7 @@ async fn a_changed_preview_is_shown_again_instead_of_stored(pool: PgPool) {
     let tenant = persistence::single_tenant(&pool).await.unwrap();
     let case = cases::list(&pool, tenant).await.unwrap()[0].id;
     let typed = steuerwork::domain::entry::Entry {
+        reference: None,
         kind: steuerwork::domain::entry::EntryKind::Receipt,
         paid_on: jiff::civil::date(2026, 2, 3),
         amount: steuerwork::domain::entry::PaymentAmount::new(

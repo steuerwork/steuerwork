@@ -720,6 +720,7 @@ fn read_row(row: &Row, mapping: &Mapping, signed: &HashSet<Column>) -> Result<En
     match (date, payment, description) {
         (Some(paid_on), Some((kind, amount)), Some(description)) if problems.is_empty() => {
             Ok(Entry {
+                reference: None,
                 kind,
                 paid_on,
                 amount,

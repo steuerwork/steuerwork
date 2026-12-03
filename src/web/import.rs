@@ -1981,6 +1981,7 @@ mod tests {
         use crate::persistence::entries::Version;
 
         let entry = |cents, description| Entry {
+            reference: None,
             kind: EntryKind::Expense,
             paid_on: jiff::civil::date(2026, 3, 1),
             amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),

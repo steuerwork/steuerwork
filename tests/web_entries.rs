@@ -435,6 +435,7 @@ async fn unknown_and_foreign_cases_are_not_found(pool: PgPool) {
         .unwrap();
     let id = entries::new_id(&pool).await.unwrap();
     let entry = Entry {
+        reference: None,
         kind: EntryKind::Receipt,
         paid_on: jiff::civil::Date::constant(2026, 3, 15),
         amount: PaymentAmount::new(Eur::from_cents(100)).unwrap(),

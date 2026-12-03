@@ -240,6 +240,7 @@ impl EntryFields {
         let description = Description::parse(&self.description).map_err(description_message);
         match (kind, paid_on, amount, description) {
             (Ok(kind), Ok(paid_on), Ok(amount), Ok(description)) => Ok(Entry {
+                reference: None,
                 kind,
                 paid_on,
                 amount,

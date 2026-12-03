@@ -4,7 +4,7 @@
 use jiff::civil::Date;
 use sqlx::PgPool;
 use steuerwork::domain::case::CaseLabel;
-use steuerwork::domain::entry::{Description, Entry, EntryKind, PaymentAmount, Totals};
+use steuerwork::domain::entry::{Description, Entry, EntryKind, PaymentAmount, Reference, Totals};
 use steuerwork::domain::money::Eur;
 use steuerwork::domain::period::TaxYear;
 use steuerwork::persistence::cases::{self, CaseId};
@@ -13,6 +13,7 @@ use steuerwork::persistence::{self, TenantId};
 
 fn entry(kind: EntryKind, paid_on: Date, cents: i64, description: &str) -> Entry {
     Entry {
+        reference: None,
         kind,
         paid_on,
         amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
@@ -412,4 +413,71 @@ async fn table_entries_never_land_in_another_case_or_tenant(pool: PgPool) {
         .unwrap();
     assert_eq!(stored, CreatedAll::Yes(1));
     assert_eq!(entries::list(&pool, tenant, case).await.unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn a_reference_is_kept_with_its_version(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    let with_reference = Entry {
+        reference: Reference::parse_optional("RE-2026-014").unwrap(),
+        ..receipt()
+    };
+    let created = entries::create(&pool, tenant, case, id, &with_reference).await;
+    assert_eq!(created.unwrap(), Created::Yes);
+    let without = Entry {
+        reference: None,
+        ..with_reference.clone()
+    };
+    let saved = entries::correct(&pool, tenant, case, id, 1, &without).await;
+    assert_eq!(saved.unwrap(), Saved::Yes);
+
+    let history = entries::history(&pool, tenant, case, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(history[0].entry, with_reference);
+    assert_eq!(history[1].entry.reference, None);
+
+    let ids = entries::new_ids(&pool, 2).await.unwrap();
+    let table = vec![(ids[0], with_reference.clone()), (ids[1], expense())];
+    let stored = entries::create_all(&pool, tenant, case, &table)
+        .await
+        .unwrap();
+    assert_eq!(stored, CreatedAll::Yes(2));
+    let again = entries::create_all(&pool, tenant, case, &table)
+        .await
+        .unwrap();
+    assert_eq!(again, CreatedAll::AlreadyStored);
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(
+        list.iter()
+            .filter(|current| current.version.entry.reference.is_some())
+            .count(),
+        1
+    );
+}
+
+#[sqlx::test]
+async fn the_database_refuses_invalid_references(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = entries::new_id(&pool).await.unwrap();
+    entries::create(&pool, tenant, case, id, &receipt())
+        .await
+        .unwrap();
+    for reference in ["", " RE ", "RE\t1", &"x".repeat(51)] {
+        let result = sqlx::query(
+            "INSERT INTO entry_version \
+                 (tenant_id, entry_id, version, kind, paid_on, amount_cents, description, reference) \
+             SELECT tenant_id, entry_id, 2, kind, paid_on, amount_cents, description, $2 \
+             FROM entry_version WHERE entry_id = $1::text::uuid",
+        )
+        .bind(id.to_string())
+        .bind(reference)
+        .execute(&pool)
+        .await;
+        assert!(result.is_err(), "{reference:?}");
+    }
 }

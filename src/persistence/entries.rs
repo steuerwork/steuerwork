@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::TenantId;
 use super::cases::CaseId;
-use crate::domain::entry::{Description, Entry, EntryKind, PaymentAmount};
+use crate::domain::entry::{Description, Entry, EntryKind, PaymentAmount, Reference};
 use crate::domain::money::Eur;
 
 /// Identifies an entry within its tenant.
@@ -110,7 +110,7 @@ pub async fn list(
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT * FROM ( \
              SELECT DISTINCT ON (v.entry_id) v.entry_id, v.version, v.kind, \
-                 to_char(v.paid_on, 'YYYY-MM-DD'), v.amount_cents, v.description, v.cancelled \
+                 to_char(v.paid_on, 'YYYY-MM-DD'), v.amount_cents, v.description, v.cancelled, v.reference \
              FROM entry e JOIN entry_version v \
                  ON v.tenant_id = e.tenant_id AND v.entry_id = e.id \
              WHERE e.tenant_id = $1 AND e.case_id = $2 \
@@ -142,7 +142,7 @@ pub async fn history(
 ) -> Result<Option<Vec<Version>>, sqlx::Error> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
-             v.amount_cents, v.description, v.cancelled \
+             v.amount_cents, v.description, v.cancelled, v.reference \
          FROM entry e JOIN entry_version v \
              ON v.tenant_id = e.tenant_id AND v.entry_id = e.id \
          WHERE e.tenant_id = $1 AND e.case_id = $2 AND e.id = $3 \
@@ -232,12 +232,16 @@ pub async fn create_all(
         .iter()
         .map(|(_, entry)| entry.description.as_str())
         .collect();
+    let references: Vec<Option<&str>> = new
+        .iter()
+        .map(|(_, entry)| entry.reference.as_ref().map(Reference::as_str))
+        .collect();
     sqlx::query(
         "INSERT INTO entry_version \
-             (tenant_id, entry_id, version, kind, paid_on, amount_cents, description) \
-         SELECT $1, id, 1, kind, paid_on::date, amount_cents, description \
-         FROM unnest($2::uuid[], $3::text[], $4::text[], $5::bigint[], $6::text[]) \
-             AS r (id, kind, paid_on, amount_cents, description)",
+             (tenant_id, entry_id, version, kind, paid_on, amount_cents, description, reference) \
+         SELECT $1, id, 1, kind, paid_on::date, amount_cents, description, reference \
+         FROM unnest($2::uuid[], $3::text[], $4::text[], $5::bigint[], $6::text[], $7::text[]) \
+             AS r (id, kind, paid_on, amount_cents, description, reference)",
     )
     .bind(tenant.0)
     .bind(&ids)
@@ -245,6 +249,7 @@ pub async fn create_all(
     .bind(days)
     .bind(cents)
     .bind(descriptions)
+    .bind(references)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -262,7 +267,7 @@ async fn already_stored(
     let ids: Vec<Uuid> = new.iter().map(|(id, _)| id.0).collect();
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
-             v.amount_cents, v.description, v.cancelled \
+             v.amount_cents, v.description, v.cancelled, v.reference \
          FROM entry e JOIN entry_version v \
              ON v.tenant_id = e.tenant_id AND v.entry_id = e.id AND v.version = 1 \
          WHERE e.tenant_id = $1 AND e.case_id = $2 AND e.id = ANY($3)",
@@ -357,8 +362,9 @@ async fn insert_version(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO entry_version \
-             (tenant_id, entry_id, version, kind, paid_on, amount_cents, description, cancelled) \
-         VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8)",
+             (tenant_id, entry_id, version, kind, paid_on, amount_cents, description, cancelled, \
+              reference) \
+         VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9)",
     )
     .bind(tenant.0)
     .bind(id.0)
@@ -368,6 +374,7 @@ async fn insert_version(
     .bind(entry.amount.get().cents())
     .bind(entry.description.as_str())
     .bind(cancelled)
+    .bind(entry.reference.as_ref().map(Reference::as_str))
     .execute(tx)
     .await?;
     Ok(())
@@ -381,11 +388,11 @@ pub(super) fn kind_code(kind: EntryKind) -> &'static str {
 }
 
 /// entry_id, version, kind, paid_on as ISO text, amount_cents,
-/// description, cancelled.
-pub(super) type Row = (Uuid, i32, String, String, i64, String, bool);
+/// description, cancelled, reference.
+pub(super) type Row = (Uuid, i32, String, String, i64, String, bool, Option<String>);
 
 pub(super) fn decode(
-    (_, number, kind, paid_on, cents, description, cancelled): Row,
+    (_, number, kind, paid_on, cents, description, cancelled, reference): Row,
 ) -> Result<Version, sqlx::Error> {
     let kind = match kind.as_str() {
         "receipt" => EntryKind::Receipt,
@@ -399,9 +406,12 @@ pub(super) fn decode(
         .map_err(|err| invalid(format!("stored amount is invalid: {err:?}")))?;
     let description = Description::parse(&description)
         .map_err(|err| invalid(format!("stored description is invalid: {err:?}")))?;
+    let reference = Reference::parse_optional(reference.as_deref().unwrap_or_default())
+        .map_err(|err| invalid(format!("stored reference is invalid: {err:?}")))?;
     Ok(Version {
         number,
         entry: Entry {
+            reference,
             kind,
             paid_on,
             amount,

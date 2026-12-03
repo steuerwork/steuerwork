@@ -54,6 +54,50 @@ impl Description {
     }
 }
 
+/// The number or other identifier of the document behind a payment, as
+/// written on it, such as an invoice number "RE-2026-014". Optional: it
+/// helps to find the document, the tax rules don't depend on it. Several
+/// payments may name the same document, for example when an invoice is
+/// paid in parts.
+///
+/// It is trimmed, not empty, at most [`Reference::MAX_CHARS`] characters
+/// long and free of control characters. The database checks the same.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference(String);
+
+/// Why a text is not a valid document reference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReferenceError {
+    /// More than [`Reference::MAX_CHARS`] characters after trimming.
+    TooLong,
+    /// A control character, such as a tab or line break.
+    Control,
+}
+
+impl Reference {
+    /// The most characters (Unicode scalar values) a reference may have.
+    pub const MAX_CHARS: usize = 50;
+
+    /// Validates an optional reference, removing surrounding whitespace.
+    /// Nothing but whitespace means there is none.
+    pub fn parse_optional(text: &str) -> Result<Option<Self>, ReferenceError> {
+        let text = text.trim();
+        if text.is_empty() {
+            Ok(None)
+        } else if text.chars().count() > Self::MAX_CHARS {
+            Err(ReferenceError::TooLong)
+        } else if text.chars().any(char::is_control) {
+            Err(ReferenceError::Control)
+        } else {
+            Ok(Some(Self(text.to_owned())))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The amount of one payment: more than zero and at most
 /// [`PaymentAmount::MAX`]. Whether it adds or subtracts follows from the
 /// [`EntryKind`], never from a sign.
@@ -93,6 +137,8 @@ impl PaymentAmount {
 /// One payment as recorded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    /// The document behind the payment, if one is named.
+    pub reference: Option<Reference>,
     pub kind: EntryKind,
     /// The day the money was received or paid.
     pub paid_on: Date,
@@ -146,8 +192,26 @@ impl Totals {
 mod tests {
     use super::*;
 
+    #[test]
+    fn references_are_optional_trimmed_and_bounded() {
+        assert_eq!(Reference::parse_optional("  "), Ok(None));
+        let reference = Reference::parse_optional(" RE-2026-014 ").unwrap().unwrap();
+        assert_eq!(reference.as_str(), "RE-2026-014");
+        let longest = "ä".repeat(Reference::MAX_CHARS);
+        assert!(Reference::parse_optional(&longest).unwrap().is_some());
+        assert_eq!(
+            Reference::parse_optional(&format!("{longest}x")),
+            Err(ReferenceError::TooLong)
+        );
+        assert_eq!(
+            Reference::parse_optional("RE\t14"),
+            Err(ReferenceError::Control)
+        );
+    }
+
     fn entry(kind: EntryKind, paid_on: Date, cents: i64) -> Entry {
         Entry {
+            reference: None,
             kind,
             paid_on,
             amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),

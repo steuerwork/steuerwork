@@ -254,6 +254,7 @@ mod tests {
 
     fn entry(kind: EntryKind, paid_on: Date, cents: i64) -> Entry {
         Entry {
+            reference: None,
             kind,
             paid_on,
             amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),

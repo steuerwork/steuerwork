@@ -15,6 +15,7 @@ use steuerwork::persistence::{self, TenantId};
 
 fn entry(kind: EntryKind, day: i8, cents: i64, description: &str) -> Entry {
     Entry {
+        reference: None,
         kind,
         paid_on: Date::new(2026, 3, day).unwrap(),
         amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
