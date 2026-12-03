@@ -14,6 +14,9 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Checkboxes, radio buttons and other native controls in the brand
+     colour; it keeps at least 3:1 against every surface in both themes. */
+  accent-color: var(--sw-primary);
 }
 
 body {
@@ -31,6 +34,7 @@ h2,
 h3 {
   margin-block: 0 var(--sw-space-12);
   font-weight: var(--sw-font-weight-bold);
+  text-wrap: balance;
 }
 
 h1 {
@@ -51,6 +55,7 @@ h3 {
 p {
   margin-block: 0 var(--sw-space-16);
   max-inline-size: var(--sw-reading-width);
+  text-wrap: pretty;
 }
 
 p:last-child {
@@ -163,7 +168,6 @@ input[type="radio"] {
   inline-size: 1.25rem;
   block-size: 1.25rem;
   margin: 0;
-  accent-color: var(--sw-primary);
 }
 
 /* Page shell. One column on small screens; from 64rem the navigation
@@ -957,7 +961,11 @@ table.entries .description {
   font-weight: var(--sw-font-weight-semibold);
 }
 
+/* The line number stays in view while a wide preview scrolls sideways. */
 .import-preview tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--sw-surface);
   font-weight: var(--sw-font-weight-regular);
 }
 

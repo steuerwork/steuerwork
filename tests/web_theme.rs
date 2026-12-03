@@ -56,11 +56,13 @@ async fn without_cookie_the_page_follows_the_system(pool: PgPool) {
 async fn cookie_sets_the_theme_on_the_root_element(pool: PgPool) {
     let dark = page_with_cookie(&pool, Some("theme=dark")).await;
     assert!(dark.contains(r#"<html lang="de" data-theme="dark">"#));
+    assert!(dark.contains(r#"<meta name="color-scheme" content="dark">"#));
     assert!(pressed(&dark, "dark"));
     assert!(!pressed(&dark, "system"));
 
     let light = page_with_cookie(&pool, Some("andere=1; theme=light")).await;
     assert!(light.contains(r#"<html lang="de" data-theme="light">"#));
+    assert!(light.contains(r#"<meta name="color-scheme" content="light">"#));
     assert!(pressed(&light, "light"));
 }
 
@@ -68,6 +70,7 @@ async fn cookie_sets_the_theme_on_the_root_element(pool: PgPool) {
 async fn unknown_cookie_values_fall_back_to_system(pool: PgPool) {
     let page = page_with_cookie(&pool, Some(r#"theme="><script>"#)).await;
     assert!(page.contains(r#"<html lang="de">"#));
+    assert!(page.contains(r#"<meta name="color-scheme" content="light dark">"#));
     assert!(!page.contains("<script>"));
 }
 

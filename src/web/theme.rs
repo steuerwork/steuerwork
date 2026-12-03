@@ -51,6 +51,17 @@ impl Theme {
         }
     }
 
+    /// The `<meta name="color-scheme">` content: which schemes the page
+    /// may be shown in, so the browser paints its canvas and native
+    /// controls right from the start.
+    pub(super) fn color_scheme(self) -> &'static str {
+        match self {
+            Theme::System => "light dark",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+
     pub(super) fn label(self) -> &'static str {
         match self {
             Theme::System => "System",
