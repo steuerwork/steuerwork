@@ -44,26 +44,30 @@ async fn get(pool: &PgPool, path: &str) -> Reply {
     send(pool, request).await
 }
 
-fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+const BOUNDARY: &str = "----steuerwork-test-boundary";
+const MULTIPART: &str = "multipart/form-data; boundary=----steuerwork-test-boundary";
+
+/// The fields as a browser sends them in a `multipart/form-data` body.
+fn multipart(fields: &[(&str, &str)]) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    body.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+    body
 }
 
 async fn post(pool: &PgPool, path: &str, fields: &[(&str, &str)]) -> Reply {
-    let body = fields
-        .iter()
-        .map(|(key, value)| format!("{key}={}", encode(value)))
-        .collect::<Vec<_>>()
-        .join("&");
     let request = Request::post(path)
         .header(header::HOST, "localhost:8080")
         .header("sec-fetch-site", "same-origin")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body))
+        .header(header::CONTENT_TYPE, MULTIPART)
+        .body(Body::from(multipart(fields)))
         .unwrap();
     send(pool, request).await
 }
@@ -368,6 +372,46 @@ async fn a_text_over_the_limit_is_refused_in_german(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn only_a_multipart_form_is_read(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let urlencoded = Request::post(&import)
+        .header(header::HOST, "localhost:8080")
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("text=a%09b"))
+        .unwrap();
+    assert_eq!(
+        send(&pool, urlencoded).await.status,
+        StatusCode::BAD_REQUEST
+    );
+
+    let broken = Request::post(&import)
+        .header(header::HOST, "localhost:8080")
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, MULTIPART)
+        .body(Body::from(format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nno closing boundary"
+        )))
+        .unwrap();
+    assert_eq!(send(&pool, broken).await.status, StatusCode::BAD_REQUEST);
+
+    let not_utf8 = [
+        format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n")
+            .into_bytes(),
+        b"B\xFCro\r\n".to_vec(),
+        format!("--{BOUNDARY}--\r\n").into_bytes(),
+    ]
+    .concat();
+    let request = Request::post(&import)
+        .header(header::HOST, "localhost:8080")
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, MULTIPART)
+        .body(Body::from(not_utf8))
+        .unwrap();
+    assert_eq!(send(&pool, request).await.status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test]
 async fn a_case_without_year_gets_no_import(pool: PgPool) {
     let id: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO tax_case (tenant_id, label) SELECT id, 'Ohne Jahr' FROM tenant RETURNING id",
@@ -405,9 +449,9 @@ async fn unknown_and_foreign_cases_are_not_found(pool: PgPool) {
         for request in [
             Request::get(&import).body(Body::empty()),
             Request::post(&import)
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(header::CONTENT_TYPE, MULTIPART)
                 .header("sec-fetch-site", "same-origin")
-                .body(Body::from(format!("text={}", encode(SHEET)))),
+                .body(Body::from(multipart(&[("text", SHEET)]))),
         ] {
             let mut request = request.unwrap();
             request
@@ -425,8 +469,8 @@ async fn a_post_from_another_site_is_refused(pool: PgPool) {
     let request = Request::post(&import)
         .header(header::HOST, "localhost:8080")
         .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(format!("text={}", encode(SHEET))))
+        .header(header::CONTENT_TYPE, MULTIPART)
+        .body(Body::from(multipart(&[("text", SHEET)])))
         .unwrap();
     let reply = send(&pool, request).await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);

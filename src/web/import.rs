@@ -4,6 +4,8 @@
 //!
 //! Everything travels in one form, so it works without JavaScript: each
 //! "Vorschau aktualisieren" sends the text again with the current choices.
+//! The form is sent as `multipart/form-data`, so the text isn't
+//! percent-encoded on the way.
 //! The first preview takes the choices from [`mapping::suggest`]; later
 //! ones keep what the user chose as long as the table keeps its columns.
 //!
@@ -17,9 +19,8 @@
 use std::collections::{HashMap, HashSet};
 
 use askama::Template;
-use axum::Form;
-use axum::extract::rejection::FormRejection;
-use axum::extract::{Path, State};
+use axum::extract::multipart::{MultipartError, MultipartRejection};
+use axum::extract::{Multipart, Path, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use sha2::{Digest, Sha256};
@@ -52,9 +53,9 @@ fn batch_url(case: CaseId, batch: BatchId) -> String {
 }
 
 /// The most a request to the import page may carry: the pasted text at
-/// its limit, percent-encoded, which at worst triples it, plus the
-/// settings. The text limit itself is checked when the table is read.
-pub(super) const BODY_LIMIT: usize = 3 * Limits::PASTE.max_bytes + 64 * 1024;
+/// its limit plus the settings. The text limit itself is checked when the
+/// table is read.
+pub(super) const BODY_LIMIT: usize = Limits::PASTE.max_bytes + 64 * 1024;
 
 /// Rows with problems named one by one at the top of the preview; the
 /// table shows every row anyway.
@@ -93,6 +94,18 @@ pub(super) struct ImportForm {
 }
 
 impl ImportForm {
+    /// Reads the fields of the form as the browser sent them.
+    async fn read(mut multipart: Multipart) -> Result<Self, FormError> {
+        let mut pairs = Vec::new();
+        while let Some(field) = multipart.next_field().await.map_err(FormError::from)? {
+            let name = field.name().unwrap_or_default().to_owned();
+            let bytes = field.bytes().await.map_err(FormError::from)?;
+            let value = String::from_utf8(bytes.into()).map_err(|_| FormError::Invalid)?;
+            pairs.push((name, value));
+        }
+        Ok(Self::from_pairs(pairs))
+    }
+
     /// The form from its fields as sent. `include` comes once per ticked
     /// box; unknown fields are ignored, and of a repeated one the last
     /// counts.
@@ -136,6 +149,24 @@ impl ImportForm {
             *slot = Some(value);
         }
         form
+    }
+}
+
+/// Why a sent form could not be read.
+enum FormError {
+    /// The request is larger than [`BODY_LIMIT`].
+    TooLarge,
+    /// Not a form that a browser sends for this page.
+    Invalid,
+}
+
+impl From<MultipartError> for FormError {
+    fn from(error: MultipartError) -> Self {
+        if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            Self::TooLarge
+        } else {
+            Self::Invalid
+        }
     }
 }
 
@@ -1151,7 +1182,7 @@ pub(super) async fn submit(
     theme: Theme,
     uri: Uri,
     Path(case): Path<String>,
-    form: Result<Form<Vec<(String, String)>>, FormRejection>,
+    multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
     let case = match super::load_case(&state, &case).await {
         Ok(case) => case,
@@ -1161,9 +1192,12 @@ pub(super) async fn submit(
         return Redirect::to(&list_url(case.id)).into_response();
     };
     let shell = Shell::new(Nav::Entries, theme, &uri);
-    let form = match form {
-        Ok(Form(pairs)) => ImportForm::from_pairs(pairs),
-        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+    let Ok(multipart) = multipart else {
+        return bad_request();
+    };
+    let form = match ImportForm::read(multipart).await {
+        Ok(form) => form,
+        Err(FormError::TooLarge) => {
             let batch = match imports::new_id(&state.pool).await {
                 Ok(batch) => batch,
                 Err(err) => return database_error(&err),
@@ -1177,7 +1211,7 @@ pub(super) async fn submit(
             };
             return render_with_status(StatusCode::PAYLOAD_TOO_LARGE, &page);
         }
-        Err(_) => return bad_request(),
+        Err(FormError::Invalid) => return bad_request(),
     };
     let sent_batch = form.batch.as_deref().and_then(BatchId::parse);
     let batch = match (sent_batch, form.commit) {

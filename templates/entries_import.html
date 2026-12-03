@@ -72,7 +72,7 @@
 {% endif %}
 {% endif %}
 
-<form class="stack import-form" id="import-form" method="post" action="{{ action }}" novalidate>
+<form class="stack import-form" id="import-form" method="post" action="{{ action }}" enctype="multipart/form-data" novalidate>
   <input type="hidden" name="batch" value="{{ batch }}">
   {% if let Some(preview) = preview %}
   <input type="hidden" name="previewed" value="{{ preview.fingerprint }}">
