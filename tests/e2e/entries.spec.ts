@@ -176,6 +176,57 @@ test.describe("the table as a grid", () => {
     expect(Math.abs(tableWidth - regionWidth)).toBeLessThanOrEqual(1);
     expect((await date.boundingBox())!.width).toBeGreaterThan(before * 1.8);
   });
+
+  test("dragging a column line moves width between its neighbours and is remembered", async ({ page }) => {
+    await openNewCase(page);
+    const table = page.locator("table.entry-table");
+    const width = async (column: string) => (await cell(page, column, 1).boundingBox())!.width;
+    const tableBefore = (await table.boundingBox())!.width;
+    const [date, amount, reference] = [await width("Zahlungsdatum"), await width("Betrag in Euro"), await width("Beleg-Nr.")];
+
+    const line = page.getByRole("separator", { name: "Grenze zwischen Zahlungsdatum und Betrag" });
+    await line.scrollIntoViewIfNeeded();
+    const box = (await line.boundingBox())!;
+    const y = box.y + 20;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 60, y, { steps: 6 });
+    await page.mouse.up();
+
+    expect(await width("Zahlungsdatum")).toBeGreaterThan(date + 50);
+    expect(await width("Betrag in Euro")).toBeLessThan(amount - 50);
+    expect(Math.abs((await width("Beleg-Nr.")) - reference)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await table.boundingBox())!.width - tableBefore)).toBeLessThanOrEqual(1);
+
+    const dragged = await width("Zahlungsdatum");
+    await page.reload();
+    expect(Math.abs((await width("Zahlungsdatum")) - dragged)).toBeLessThanOrEqual(2);
+  });
+
+  test("a focused column line moves with the arrow keys", async ({ page }) => {
+    await openNewCase(page);
+    const line = page.getByRole("separator", { name: "Grenze zwischen Beleg-Nr. und Zahlungsdatum" });
+    await expect(line).toHaveAttribute("aria-valuenow", "18");
+    await line.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(line).toHaveAttribute("aria-valuenow", "20");
+    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 20 Prozent, Zahlungsdatum 14 Prozent");
+    await page.keyboard.press("Home");
+    await expect(line).toHaveAttribute("aria-valuenow", "8");
+    await page.keyboard.press("End");
+    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 26 Prozent, Zahlungsdatum 8 Prozent");
+  });
+});
+
+test.describe("column lines without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the table keeps the rendered widths and shows no movable lines", async ({ page }) => {
+    await openNewCase(page);
+    await expect(page.locator(".col-separator")).toHaveCount(0);
+    await expect(page.locator("table.entry-table col").nth(1)).toHaveAttribute("width", "18.0%");
+  });
 });
 
 for (const scheme of ["light", "dark"] as const) {

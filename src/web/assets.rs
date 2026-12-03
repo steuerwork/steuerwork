@@ -17,6 +17,7 @@ const CSS: &str = "text/css; charset=utf-8";
 const TEXT: &str = "text/plain; charset=utf-8";
 const WOFF2: &str = "font/woff2";
 const SVG: &str = "image/svg+xml";
+const JS: &str = "text/javascript; charset=utf-8";
 
 const ASSETS: &[Asset] = &[
     Asset {
@@ -28,6 +29,12 @@ const ASSETS: &[Asset] = &[
         path: "css/base.css",
         content_type: CSS,
         body: include_bytes!("../../static/css/base.css"),
+    },
+    // Compiled from ui/src by `npm run build` in ui/; see ui/package.json.
+    Asset {
+        path: "js/entry-table.js",
+        content_type: JS,
+        body: include_bytes!("../../static/js/entry-table.js"),
     },
     // The logo, in the primary colour of each theme. Also the favicon.
     Asset {

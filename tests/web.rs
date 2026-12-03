@@ -98,6 +98,17 @@ async fn stylesheets_are_served_as_css(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn page_scripts_are_served_as_javascript(pool: PgPool) {
+    let (status, headers, body) = get(&pool, "/static/js/entry-table.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
+    assert!(body.contains("entry-columns"));
+}
+
+#[sqlx::test]
 async fn stylesheets_never_uppercase_text(pool: PgPool) {
     for path in ["/static/css/tokens.css", "/static/css/base.css"] {
         let (_, _, body) = get(&pool, path).await;

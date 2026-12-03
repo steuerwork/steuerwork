@@ -1134,10 +1134,49 @@ table.calculation tfoot td {
 .entry-table thead th {
   position: relative;
   padding: var(--sw-space-8);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: bottom;
+}
+
+.entry-table thead th > a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The line between two columns, added by the script: drag it, or move it
+   with the arrow keys while it has focus. It covers the column line over
+   the whole table and shows it in the primary colour while in use. */
+.col-separator {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: -0.375rem;
+  z-index: 3;
+  inline-size: 0.75rem;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.col-separator::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(50% - 1px);
+  inline-size: 2px;
+}
+
+.col-separator:is(:hover, :focus-visible, .is-dragging)::after {
+  background: var(--sw-primary);
+}
+
+.col-separator:focus-visible {
+  outline-offset: 0;
+}
+
+@media (forced-colors: active) {
+  .col-separator:is(:hover, :focus-visible, .is-dragging)::after {
+    background: Highlight;
+  }
 }
 
 .entry-table tbody th {

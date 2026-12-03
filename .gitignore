@@ -17,3 +17,7 @@
 /tests/e2e/node_modules/
 /tests/e2e/test-results/
 /tests/e2e/playwright-report/
+
+# Script build: installed packages. The compiled output in static/js is
+# committed.
+/ui/node_modules/

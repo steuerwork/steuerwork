@@ -1,0 +1,12 @@
+{
+  "name": "steuerwork-ui",
+  "private": true,
+  "description": "Builds the small scripts that make SteuerWork's pages more comfortable. Build only; the compiled JavaScript is committed under static/js and served by the application.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

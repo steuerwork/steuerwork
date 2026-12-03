@@ -20,8 +20,9 @@ const COOKIE: &str = "entry-columns";
 /// The share of the row number column, in tenths of a percent.
 pub(super) const ROW_NUMBER: u16 = 60;
 
-/// The least a data column may take, in tenths of a percent.
-const MIN: u16 = 80;
+/// The least a data column may take, in tenths of a percent. The script
+/// that moves the column lines reads it from the table.
+pub(super) const MIN: u16 = 80;
 
 /// The widths of the four data columns (Beleg-Nr., Zahlungsdatum, Betrag,
 /// Beschreibung), in tenths of a percent of the table's width. They add

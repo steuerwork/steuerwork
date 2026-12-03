@@ -24,6 +24,18 @@ updates:
       actions:
         patterns: ["*"]
 
+  # The script build; only its compiled output is served.
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      ui:
+        patterns: ["*"]
+
   # Browser tests only; npm is never part of the application.
   - package-ecosystem: npm
     directory: /tests/e2e

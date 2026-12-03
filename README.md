@@ -68,6 +68,16 @@ npx playwright test                              # starts the server itself
 
 Automated checks find some accessibility problems, but passing them is no proof of WCAG conformance.
 
+### Page scripts
+
+Every page works without JavaScript. A few small scripts add comfort, such as movable column lines in the entry table. Their TypeScript source is in `ui/src/`, and the compiled JavaScript in `static/js/` is committed, so building SteuerWork needs no Node.js. After changing a script, compile it with Node.js at the version in [`ui/.nvmrc`](ui/.nvmrc) and commit both; CI checks that they match:
+
+```sh
+cd ui
+npm ci --ignore-scripts
+npm run build
+```
+
 ### Running
 
 `serve` needs a PostgreSQL database (18 or newer), named in `STEUERWORK_DATABASE_URL`. It waits up to about two minutes for the database to answer and brings the schema up to date on start. Until accounts exist, every instance has exactly one tenant, created by the first migration.
@@ -104,7 +114,8 @@ A container is the one exception: its own loopback is unreachable from the host,
 | `templates/` | Askama page templates, compiled into the binary |
 | `Containerfile`, `compose.yaml` | Container image and development Compose setup |
 | `migrations/` | PostgreSQL schema migrations, forward-only and compiled into the binary |
-| `static/` | CSS and other browser assets, compiled into the binary and served from the application origin |
+| `static/` | CSS, compiled scripts and other browser assets, compiled into the binary and served from the application origin |
+| `ui/` | TypeScript source of the page scripts and their build; only the output in `static/js/` is served |
 | `tests/` | Integration tests; `tests/e2e/` holds the Playwright browser tests |
 | `rules/` | Reviewed tax parameters with their legal sources, by year |
 | `knowledge/de-DE/` | Original German help articles |

@@ -154,6 +154,12 @@ impl EntryTable {
         self.nothing || self.conflict || self.rows.iter().any(TableRow::has_errors)
     }
 
+    /// The least share of a data column, for the script that moves the
+    /// column lines.
+    pub(super) fn column_min(&self) -> u16 {
+        columns::MIN
+    }
+
     /// The width of the row number column, for `<col width>`.
     pub(super) fn row_number_width(&self) -> String {
         columns::percent(columns::ROW_NUMBER)
