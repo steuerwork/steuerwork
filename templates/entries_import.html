@@ -56,7 +56,7 @@
 {% if preview.problems.is_empty() %}
 {% let tone = "success" %}
 <section class="status-panel status-success" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Alle {{ preview.readable }} Zeilen lesbar</h2>
+  <h2 id="state-title">{% include "status_icon.html" %} {% if preview.readable == 1 %}Die Zeile ist lesbar{% else %}Alle {{ preview.readable }} Zeilen lesbar{% endif %}</h2>
   <p><a href="#preview-title">Zur Vorschau</a></p>
 </section>
 {% else %}

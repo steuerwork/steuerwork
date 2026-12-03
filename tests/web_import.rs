@@ -1031,7 +1031,7 @@ async fn a_newly_chosen_file_replaces_the_carried_copy(pool: PgPool) {
     assert!(!reply.body.contains("Honorar Müller"));
     // Suggested anew for the new file, without the preamble of the old one.
     assert_eq!(selected(&reply.body, "header"), Some("0"));
-    assert!(reply.body.contains("Alle 1 Zeilen lesbar"));
+    assert!(reply.body.contains("Die Zeile ist lesbar</h2>"));
     assert!(!reply.body.contains("Die Spalten haben sich geändert"));
 }
 
