@@ -1050,7 +1050,8 @@ fn table_message(error: TableError) -> String {
         TableError::Utf16
         | TableError::NotUtf8 { .. }
         | TableError::NotWindows1252 { .. }
-        | TableError::LooksLikeUtf8 => "Der Text ist nicht lesbar.".to_owned(),
+        | TableError::LooksLikeUtf8
+        | TableError::Spreadsheet => "Der Text ist nicht lesbar.".to_owned(),
     }
 }
 

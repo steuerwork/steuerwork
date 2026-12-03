@@ -157,6 +157,9 @@ pub enum TableError {
     /// A file read as Windows-1252 that is valid UTF-8 with characters
     /// beyond ASCII, so reading it as Windows-1252 would garble them.
     LooksLikeUtf8,
+    /// A spreadsheet document rather than text: a ZIP archive, as ODS and
+    /// XLSX files are, or an old binary Excel file.
+    Spreadsheet,
 }
 
 impl fmt::Display for TableError {
@@ -185,6 +188,7 @@ impl fmt::Display for TableError {
             Self::NotUtf8 { line } => write!(f, "line {line}: not UTF-8"),
             Self::NotWindows1252 { line } => write!(f, "line {line}: not Windows-1252"),
             Self::LooksLikeUtf8 => write!(f, "UTF-8 read as Windows-1252"),
+            Self::Spreadsheet => write!(f, "a spreadsheet document, not text"),
         }
     }
 }
@@ -207,6 +211,8 @@ pub enum Encoding {
 /// The encoding is never guessed, because a wrong guess would change
 /// descriptions without any visible error. A file that doesn't fit the
 /// chosen encoding is refused instead, and so is UTF-16 in either case.
+/// So are spreadsheet documents, recognised by their first bytes, which
+/// would otherwise fail somewhere inside with a confusing reason.
 pub fn decode(
     bytes: &[u8],
     encoding: Encoding,
@@ -219,6 +225,12 @@ pub fn decode(
     }
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         return Err(TableError::Utf16);
+    }
+    // A ZIP local file header (ODS, XLSX) or an OLE compound file (XLS).
+    if bytes.starts_with(b"PK\x03\x04")
+        || bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
+    {
+        return Err(TableError::Spreadsheet);
     }
     match encoding {
         Encoding::Utf8 => decode_utf8(bytes).map(Cow::Borrowed),
@@ -324,6 +336,28 @@ pub fn parse_with(
 ) -> Result<Table, TableError> {
     check_size(text, limits)?;
     parse_unchecked(text, delimiter, limits)
+}
+
+/// Reads an uploaded file in the chosen encoding (see [`decode`]) with
+/// the detected delimiter (see [`parse`]).
+///
+/// The byte limit applies to the file, not to the decoded text, which is
+/// longer when Windows-1252 characters take two or three bytes in UTF-8.
+pub fn parse_file(bytes: &[u8], encoding: Encoding, limits: Limits) -> Result<Table, TableError> {
+    let text = decode(bytes, encoding, limits)?;
+    parse_unchecked(&text, detect(&text), limits)
+}
+
+/// Reads an uploaded file like [`parse_file`], with a delimiter chosen by
+/// the user (see [`parse_with`]).
+pub fn parse_file_with(
+    bytes: &[u8],
+    encoding: Encoding,
+    delimiter: Option<Delimiter>,
+    limits: Limits,
+) -> Result<Table, TableError> {
+    let text = decode(bytes, encoding, limits)?;
+    parse_unchecked(&text, delimiter, limits)
 }
 
 fn check_size(text: &str, limits: Limits) -> Result<(), TableError> {
@@ -935,6 +969,58 @@ mod tests {
                 Err(TableError::TooLarge { limit: 100 })
             );
         }
+    }
+
+    #[test]
+    fn spreadsheet_documents_are_refused_in_either_encoding() {
+        let documents: [&[u8]; 2] = [
+            b"PK\x03\x04\x14\0\0\0mimetypeapplication/vnd.oasis",
+            b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1\0\0",
+        ];
+        for document in documents {
+            for encoding in [Encoding::Utf8, Encoding::Windows1252] {
+                assert_eq!(
+                    decode(document, encoding, Limits::FILE),
+                    Err(TableError::Spreadsheet)
+                );
+            }
+        }
+        // Text that merely starts with the same letters is text.
+        assert_eq!(utf8(b"PK;Betrag\n").unwrap(), "PK;Betrag\n");
+    }
+
+    #[test]
+    fn files_are_decoded_then_split() {
+        let table = parse_file(
+            b"Text;Betrag\nB\xFCro;12,50\n",
+            Encoding::Windows1252,
+            Limits::FILE,
+        )
+        .unwrap();
+        assert_eq!(table.delimiter, Some(Delimiter::Semicolon));
+        assert_eq!(table.rows[1].cells, ["Büro", "12,50"]);
+        let single = parse_file_with(b"a;b\n", Encoding::Utf8, None, Limits::FILE).unwrap();
+        assert_eq!(single.rows[0].cells, ["a;b"]);
+        assert_eq!(
+            parse_file(b"a;\xFC\n", Encoding::Utf8, Limits::FILE),
+            Err(TableError::NotUtf8 { line: 1 })
+        );
+    }
+
+    #[test]
+    fn the_file_limit_counts_bytes_of_the_file_not_of_the_decoded_text() {
+        // Fifty "€" are 50 bytes in Windows-1252 but 150 in UTF-8.
+        let file = [b"a;".as_slice(), &[0x80; 50]].concat();
+        let limits = Limits {
+            max_bytes: 100,
+            ..Limits::FILE
+        };
+        let table = parse_file(&file, Encoding::Windows1252, limits).unwrap();
+        assert_eq!(table.rows[0].cells[1], "€".repeat(50));
+        assert_eq!(
+            parse_file(&[b'a'; 101], Encoding::Utf8, limits),
+            Err(TableError::TooLarge { limit: 100 })
+        );
     }
 
     #[test]
