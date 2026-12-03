@@ -898,22 +898,18 @@ async fn column_widths_come_from_their_cookie_or_the_default(pool: PgPool) {
             .collect()
     };
     let default = get(&pool, &list).await.body;
-    assert_eq!(
-        widths(&default),
-        ["6.0%", "18.0%", "16.0%", "16.0%", "44.0%"]
-    );
+    assert_eq!(widths(&default), ["56", "136", "120", "136"]);
+    assert!(default.contains("<col>"), "Beschreibung takes the rest");
+    assert!(!default.contains("is-wide"));
 
-    let set = send(
-        &pool,
-        with_cookie("theme=dark; entry-columns=250.120.100.470"),
-    )
-    .await;
-    assert_eq!(
-        widths(&set.body),
-        ["6.0%", "25.0%", "12.0%", "10.0%", "47.0%"]
-    );
+    let set = send(&pool, with_cookie("theme=dark; entry-columns=200.96.150")).await;
+    assert_eq!(widths(&set.body), ["56", "200", "96", "150"]);
 
-    // Widths that don't add up to the table are ignored.
-    let broken = send(&pool, with_cookie("entry-columns=500.500.500.500")).await;
+    let wide = send(&pool, with_cookie("entry-columns=136.120.136.2400")).await;
+    assert_eq!(widths(&wide.body), ["56", "136", "120", "136", "2400"]);
+    assert!(wide.body.contains(r#"class="sheet-scroll is-wide""#));
+
+    // Widths out of bounds are ignored.
+    let broken = send(&pool, with_cookie("entry-columns=20.20.20")).await;
     assert_eq!(widths(&broken.body), widths(&default));
 }

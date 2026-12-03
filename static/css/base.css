@@ -1094,9 +1094,11 @@ table.calculation tfoot td {
   margin-block-end: 0;
 }
 
-/* The table scrolls sideways on its own when its columns are wider than
-   the page; no padding, so a cell's bubble shows within it. */
-.sheet-scroll {
+/* The table is as wide as the content, so the page alone scrolls and
+   the header row can stick to the top of the window. Only once
+   Beschreibung has been widened beyond the content does the table scroll
+   sideways in its own area; the script then keeps the header in view. */
+.sheet-scroll.is-wide {
   overflow-x: auto;
 }
 
@@ -1112,14 +1114,19 @@ table.calculation tfoot td {
 .entry-table {
   inline-size: 100%;
   table-layout: fixed;
-  border: 1px solid var(--sw-control-border);
-  border-collapse: collapse;
+  border-block-start: 1px solid var(--sw-control-border);
+  border-inline-start: 1px solid var(--sw-control-border);
+  border-collapse: separate;
+  border-spacing: 0;
   background: var(--sw-surface);
 }
 
+/* Each cell draws the lines to its right and below, so a header cell
+   that sticks to the top keeps its own. */
 .entry-table :is(th, td) {
   padding: 0;
-  border: 1px solid var(--sw-control-border);
+  border-block-end: 1px solid var(--sw-control-border);
+  border-inline-end: 1px solid var(--sw-control-border);
 }
 
 .entry-table thead th,
@@ -1128,11 +1135,13 @@ table.calculation tfoot td {
   font-weight: var(--sw-font-weight-semibold);
 }
 
-/* The columns' widths come from the table's <col> elements and always
-   add up to its full width; a long heading is cut rather than widening
-   its column. */
+/* The columns' widths come from the table's <col> elements; a long
+   heading is cut rather than widening its column. The header row sticks
+   to the top of the window while the rows scroll by. */
 .entry-table thead th {
-  position: relative;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
   padding: var(--sw-space-8);
   white-space: nowrap;
   vertical-align: bottom;
@@ -1167,6 +1176,16 @@ table.calculation tfoot td {
 
 .col-separator:is(:hover, :focus-visible, .is-dragging)::after {
   background: var(--sw-primary);
+}
+
+/* The table's right edge, which widens Beschreibung: inside the table,
+   so it doesn't make the content wider. */
+.col-separator.col-separator-end {
+  inset-inline-end: 0;
+}
+
+.col-separator.col-separator-end::after {
+  inset-inline: auto 0;
 }
 
 .col-separator:focus-visible {

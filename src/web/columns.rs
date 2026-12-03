@@ -1,13 +1,16 @@
 //! The widths of the entry table's columns, as the user set them.
 //!
-//! The table always spans the content width. Its first column, the row
-//! number, takes a fixed share; the four data columns share the rest, in
-//! tenths of a percent of the table's width. Dragging the line between two
-//! columns, or moving it with the arrow keys, is done by a small script
-//! that writes the widths into a cookie of their own; the server reads it
-//! and renders the widths, so they hold across pages and reloads without
-//! the script having to run first. Without a valid cookie, and without
-//! JavaScript, the default widths apply.
+//! Like a spreadsheet, columns have widths of their own, in CSS pixels.
+//! The row number, Beleg-Nr., Zahlungsdatum and Betrag have fixed widths;
+//! Beschreibung takes the rest of the content width, so the table starts
+//! out exactly as wide as the content. Once Beschreibung has been widened
+//! beyond that, it has a width of its own and the table becomes wider than
+//! the content and scrolls sideways.
+//!
+//! A small script moves the column lines and writes the widths into a
+//! cookie of their own; the server reads it and renders the widths, so
+//! they hold across pages and reloads without the script running first.
+//! Without a valid cookie, and without JavaScript, the defaults apply.
 
 use std::convert::Infallible;
 
@@ -17,48 +20,68 @@ use axum::http::request::Parts;
 
 const COOKIE: &str = "entry-columns";
 
-/// The share of the row number column, in tenths of a percent.
-pub(super) const ROW_NUMBER: u16 = 60;
+/// The width of the row number column.
+pub(super) const ROW_NUMBER: u16 = 56;
 
-/// The least a data column may take, in tenths of a percent. The script
-/// that moves the column lines reads it from the table.
-pub(super) const MIN: u16 = 80;
+/// The least width of any data column. The script that moves the column
+/// lines reads it from the table.
+pub(super) const MIN: u16 = 64;
 
-/// The widths of the four data columns (Beleg-Nr., Zahlungsdatum, Betrag,
-/// Beschreibung), in tenths of a percent of the table's width. They add
-/// up to the table's width without the row number column.
+/// The most width of the three fixed data columns.
+const MAX: u16 = 1_600;
+
+/// The most width Beschreibung may be given.
+const MAX_DESCRIPTION: u16 = 6_400;
+
+/// The widths of Beleg-Nr., Zahlungsdatum and Betrag, and Beschreibung's
+/// own width if it has been widened beyond the content width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct EntryColumns(pub(super) [u16; 4]);
+pub(super) struct EntryColumns {
+    pub(super) fixed: [u16; 3],
+    pub(super) description: Option<u16>,
+}
 
 impl EntryColumns {
-    pub(super) const DEFAULT: Self = Self([180, 160, 160, 440]);
+    /// Wide enough for a typical invoice number, a date and a large
+    /// amount with its sign.
+    pub(super) const DEFAULT: Self = Self {
+        fixed: [136, 120, 136],
+        description: None,
+    };
 
-    /// Reads the cookie's value, such as `180.160.160.440`; anything that
-    /// isn't four widths of at least the minimum adding up to the whole is
-    /// refused, so a stale or edited cookie can't break the layout.
+    /// Reads the cookie's value, such as `136.120.136` or, with a widened
+    /// Beschreibung, `136.120.136.900`. Anything else is refused, so a
+    /// stale or edited cookie can't break the layout.
     fn parse(value: &str) -> Option<Self> {
-        let mut widths = [0; 4];
-        let mut parts = value.split('.');
-        for width in &mut widths {
-            let part = parts.next()?;
+        let parts: Vec<&str> = value.split('.').collect();
+        let number = |part: &str, max: u16| -> Option<u16> {
             if part.is_empty() || part.len() > 4 || !part.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
-            *width = part.parse().ok().filter(|&width| width >= MIN)?;
-        }
-        let total: u16 = widths.iter().sum();
-        (parts.next().is_none() && total == 1000 - ROW_NUMBER).then_some(Self(widths))
+            part.parse()
+                .ok()
+                .filter(|width| (MIN..=max).contains(width))
+        };
+        let (fixed, description) = match parts.as_slice() {
+            [a, b, c] => ([*a, *b, *c], None),
+            [a, b, c, d] => ([*a, *b, *c], Some(number(d, MAX_DESCRIPTION)?)),
+            _ => return None,
+        };
+        Some(Self {
+            fixed: [
+                number(fixed[0], MAX)?,
+                number(fixed[1], MAX)?,
+                number(fixed[2], MAX)?,
+            ],
+            description,
+        })
     }
 
-    /// The widths for `<col width>`, such as `18.0%`. A presentational
-    /// attribute rather than a style, so the CSP needs no inline styles.
-    pub(super) fn percentages(&self) -> [String; 4] {
-        self.0.map(percent)
+    /// Whether Beschreibung has a width of its own, which may make the
+    /// table wider than the content.
+    pub(super) fn widened(&self) -> bool {
+        self.description.is_some()
     }
-}
-
-pub(super) fn percent(tenths: u16) -> String {
-    format!("{}.{}%", tenths / 10, tenths % 10)
 }
 
 impl Default for EntryColumns {
@@ -89,34 +112,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_fills_the_table() {
-        let [a, b, c, d] = EntryColumns::DEFAULT.0;
-        assert_eq!(ROW_NUMBER + a + b + c + d, 1000);
-        assert!(EntryColumns::DEFAULT.0.iter().all(|&width| width >= MIN));
-        assert_eq!(
-            EntryColumns::DEFAULT.percentages(),
-            ["18.0%", "16.0%", "16.0%", "44.0%"]
-        );
-        assert_eq!(percent(ROW_NUMBER), "6.0%");
-        assert_eq!(percent(95), "9.5%");
+    fn defaults_leave_the_rest_to_beschreibung() {
+        let columns = EntryColumns::DEFAULT;
+        assert_eq!(columns.description, None);
+        assert!(!columns.widened());
+        assert!(columns.fixed.iter().all(|&width| width >= MIN));
     }
 
     #[test]
-    fn widths_are_read_only_when_they_add_up() {
+    fn widths_are_read_only_within_their_bounds() {
         assert_eq!(
-            EntryColumns::parse("250.120.100.470"),
-            Some(EntryColumns([250, 120, 100, 470]))
+            EntryColumns::parse("200.96.150"),
+            Some(EntryColumns {
+                fixed: [200, 96, 150],
+                description: None
+            })
+        );
+        assert_eq!(
+            EntryColumns::parse("136.120.136.2400"),
+            Some(EntryColumns {
+                fixed: [136, 120, 136],
+                description: Some(2_400)
+            })
         );
         for value in [
             "",
-            "180.160.160",
-            "180.160.160.440.0",
-            "181.160.160.440",
-            "79.261.160.440",
-            "180.160.160.+440",
-            "180.160.160.44O",
-            "18000.0.0.0",
-            "180,160,160,440",
+            "136.120",
+            "136.120.136.900.1",
+            "63.120.136",
+            "1601.120.136",
+            "136.120.136.6401",
+            "136.120.+136",
+            "136.12O.136",
+            "180.160.160.440.",
+            "136,120,136",
         ] {
             assert_eq!(EntryColumns::parse(value), None, "{value:?}");
         }

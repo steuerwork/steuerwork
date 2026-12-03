@@ -174,16 +174,16 @@
       </dl>
     </aside>
     <form class="sheet" id="entry-table" method="post" action="{{ list_url }}" novalidate>
-      <div class="sheet-scroll" role="region" aria-labelledby="new-title">
+      <div class="sheet-scroll{% if table.columns.widened() %} is-wide{% endif %}" role="region" aria-labelledby="new-title">
         <table class="entry-table" data-column-min="{{ table.column_min() }}">
           <caption class="visually-hidden">Neue Zahlungen, eine Zeile je Zahlung</caption>
-          {% let [reference_width, date_width, amount_width, description_width] = table.column_widths() %}
+          {% let [reference_width, date_width, amount_width] = table.column_widths() %}
           <colgroup>
             <col width="{{ table.row_number_width() }}">
             <col width="{{ reference_width }}">
             <col width="{{ date_width }}">
             <col width="{{ amount_width }}">
-            <col width="{{ description_width }}">
+            <col{% if let Some(width) = table.description_width() %} width="{{ width }}"{% endif %}>
           </colgroup>
           <thead>
             <tr>

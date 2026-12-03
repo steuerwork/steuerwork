@@ -161,13 +161,20 @@ impl EntryTable {
     }
 
     /// The width of the row number column, for `<col width>`.
-    pub(super) fn row_number_width(&self) -> String {
-        columns::percent(columns::ROW_NUMBER)
+    pub(super) fn row_number_width(&self) -> u16 {
+        columns::ROW_NUMBER
     }
 
-    /// The widths of the data columns, for `<col width>`.
-    pub(super) fn column_widths(&self) -> [String; 4] {
-        self.columns.percentages()
+    /// The widths of Beleg-Nr., Zahlungsdatum and Betrag, for
+    /// `<col width>`.
+    pub(super) fn column_widths(&self) -> [u16; 3] {
+        self.columns.fixed
+    }
+
+    /// Beschreibung's own width, if it has been widened; otherwise it
+    /// takes the rest of the content width.
+    pub(super) fn description_width(&self) -> Option<u16> {
+        self.columns.description
     }
 }
 

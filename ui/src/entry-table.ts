@@ -1,101 +1,146 @@
 // Movable column lines for the entry table.
 //
-// The table spans the content width; its columns are shares of it, in
-// tenths of a percent, given by its <col width> attributes, which the
-// server renders from the "entry-columns" cookie. This script puts a
-// separator on each line between two data columns. Dragging it, or the
-// arrow keys while it has focus, move width from one neighbour to the
-// other, so the table keeps its width. The new shares go into the cookie,
-// so the server renders them from then on.
+// Like a spreadsheet, columns have widths of their own, in CSS pixels,
+// given by the table's <col width> attributes, which the server renders
+// from the "entry-columns" cookie. Beschreibung, the last column, takes
+// the rest of the content width unless it has been widened beyond it.
+//
+// This script puts a separator on each column line. The lines between two
+// columns move width from one neighbour to the other. The table's right
+// edge widens or narrows Beschreibung: beyond the content width the table
+// grows and scrolls sideways; it never gets narrower than the content.
+// Each line moves by dragging it or with the arrow keys while it has
+// focus. The new widths go into the cookie.
+//
+// The header row sticks to the top of the window by CSS while the table
+// fits the content. A table wider than the content scrolls sideways in an
+// area of its own, where CSS can't keep the header at the window's top,
+// so the script moves the header itself then.
 //
 // Without this script the table keeps the widths the server rendered.
 
 const COOKIE = "entry-columns";
 const COOKIE_MAX_AGE = 365 * 24 * 60 * 60;
-/** Tenths of a percent moved by one arrow key press, and with Shift. */
-const STEP = 10;
-const BIG_STEP = 50;
-
-function tenths(width: string | null): number | null {
-  const match = /^(\d{1,3})\.(\d)%$/.exec(width ?? "");
-  return match ? Number(match[1]) * 10 + Number(match[2]) : null;
-}
-
-function percent(value: number): string {
-  return `${Math.floor(value / 10)}.${value % 10}%`;
-}
+/** Pixels moved by one arrow key press, and with Shift. */
+const STEP = 8;
+const BIG_STEP = 40;
+/** The column Beschreibung, which takes the rest of the content width. */
+const LAST = 4;
 
 function enhance(table: HTMLTableElement): void {
+  const area = table.parentElement;
   const min = Number(table.dataset["columnMin"]);
   const columns = Array.from(table.querySelectorAll<HTMLTableColElement>("colgroup > col"));
   const headers = Array.from(table.querySelectorAll<HTMLTableCellElement>("thead th"));
-  const widths = columns.map((column) => tenths(column.getAttribute("width")));
-  if (!Number.isInteger(min) || columns.length < 3 || headers.length !== columns.length) {
+  if (!area || !Number.isInteger(min) || columns.length !== LAST + 1 || headers.length !== columns.length) {
     return;
   }
-  // The first column, the row number, keeps its share.
-  const shares: number[] = [];
-  for (const width of widths) {
-    if (width === null) {
-      return;
-    }
-    shares.push(width);
+  // Widths of the row number and the three fixed data columns, and
+  // Beschreibung's own width if it has one.
+  const widths = columns.slice(0, LAST).map((column) => Number(column.getAttribute("width")));
+  if (widths.some((width) => !Number.isInteger(width) || width <= 0)) {
+    return;
   }
+  const own = columns[LAST]?.getAttribute("width");
+  let description: number | null = own ? Number(own) : null;
   const names = headers.map((header) => header.textContent?.trim() ?? "");
+  const rtl = getComputedStyle(table).direction === "rtl";
+
+  /** What Beschreibung gets when it takes the rest of the content. */
+  const rest = (): number => area.clientWidth - widths.reduce((sum, width) => sum + width, 0) - 1;
+  const descriptionWidth = (): number => description ?? Math.max(rest(), min);
 
   const separators: HTMLElement[] = [];
 
-  const render = (): void => {
-    shares.forEach((share, index) => columns[index]?.setAttribute("width", percent(share)));
-    // From the top of the header to the bottom of the table, not the
-    // table's full height: the header starts inside the table's border,
-    // and a separator reaching below the table would make its scroll
-    // area scroll vertically.
-    const bottom = table.getBoundingClientRect().bottom;
-    separators.forEach((separator, index) => {
+  const placeHeader = (): void => {
+    // Only a table that scrolls sideways needs this; otherwise CSS keeps
+    // the header at the top of the window.
+    const wide = area.classList.contains("is-wide");
+    const tableBox = table.getBoundingClientRect();
+    const headerHeight = headers[0]?.getBoundingClientRect().height ?? 0;
+    const shift = wide ? Math.min(Math.max(-tableBox.top, 0), tableBox.height - headerHeight) : 0;
+    for (const header of headers) {
+      header.style.transform = shift > 0 ? `translateY(${shift}px)` : "";
+    }
+    const bottom = tableBox.bottom;
+    for (const separator of separators) {
       const top = separator.parentElement?.getBoundingClientRect().top ?? bottom;
       separator.style.blockSize = `${Math.max(0, bottom - top)}px`;
+    }
+  };
+
+  const render = (): void => {
+    // A Beschreibung narrower than the rest of the content takes the rest.
+    if (description !== null && description <= rest()) {
+      description = null;
+    }
+    widths.forEach((width, index) => columns[index]?.setAttribute("width", String(width)));
+    if (description === null) {
+      columns[LAST]?.removeAttribute("width");
+    } else {
+      columns[LAST]?.setAttribute("width", String(description));
+    }
+    area.classList.toggle("is-wide", description !== null);
+    separators.forEach((separator, index) => {
       const left = index + 1;
-      const right = left + 1;
-      const leftShare = shares[left] ?? 0;
-      const rightShare = shares[right] ?? 0;
-      separator.setAttribute("aria-valuemin", String(Math.ceil(min / 10)));
-      separator.setAttribute("aria-valuemax", String(Math.floor((leftShare + rightShare - min) / 10)));
-      separator.setAttribute("aria-valuenow", String(Math.round(leftShare / 10)));
+      const leftWidth = left === LAST ? descriptionWidth() : (widths[left] ?? 0);
+      if (left === LAST) {
+        separator.setAttribute("aria-valuemin", String(Math.max(rest(), min)));
+        separator.setAttribute("aria-valuemax", "6400");
+        separator.setAttribute("aria-valuenow", String(leftWidth));
+        separator.setAttribute("aria-valuetext", `${names[LAST]} ${leftWidth} Pixel breit`);
+        return;
+      }
+      const rightWidth = left + 1 === LAST ? descriptionWidth() : (widths[left + 1] ?? 0);
+      separator.setAttribute("aria-valuemin", String(min));
+      separator.setAttribute("aria-valuemax", String(leftWidth + rightWidth - min));
+      separator.setAttribute("aria-valuenow", String(leftWidth));
       separator.setAttribute(
         "aria-valuetext",
-        `${names[left]} ${Math.round(leftShare / 10)} Prozent, ${names[right]} ${Math.round(rightShare / 10)} Prozent`,
+        `${names[left]} ${leftWidth} Pixel, ${names[left + 1]} ${rightWidth} Pixel breit`,
       );
     });
+    placeHeader();
   };
 
   const save = (): void => {
-    const data = shares.slice(1).join(".");
+    const data = [...widths.slice(1), ...(description === null ? [] : [description])].join(".");
     document.cookie = `${COOKIE}=${data}; Path=/; Max-Age=${COOKIE_MAX_AGE}; SameSite=Lax`;
   };
 
-  /** Moves `delta` tenths from the column right of line `left` to the one left of it. */
-  const move = (left: number, from: readonly number[], delta: number): void => {
-    const right = left + 1;
-    const total = (from[left] ?? 0) + (from[right] ?? 0);
-    const next = Math.min(Math.max((from[left] ?? 0) + delta, min), total - min);
-    shares[left] = next;
-    shares[right] = total - next;
+  /** Moves line `left` (after column `left`) by `delta` pixels from where it was. */
+  const move = (left: number, from: readonly number[], fromDescription: number, delta: number): void => {
+    if (left === LAST) {
+      description = Math.min(Math.max(fromDescription + delta, min), 6400);
+    } else {
+      const right = left + 1;
+      const rightFrom = right === LAST ? fromDescription : (from[right] ?? 0);
+      const total = (from[left] ?? 0) + rightFrom;
+      const next = Math.min(Math.max((from[left] ?? 0) + delta, min), total - min);
+      widths[left] = next;
+      if (right === LAST) {
+        // Beschreibung keeps its own width only if it has one.
+        description = description === null ? null : total - next;
+      } else {
+        widths[right] = total - next;
+      }
+    }
     render();
   };
 
-  const rtl = getComputedStyle(table).direction === "rtl";
-
-  for (let left = 1; left < columns.length - 1; left += 1) {
+  for (let left = 1; left <= LAST; left += 1) {
     const header = headers[left];
     if (!header) {
       continue;
     }
     const separator = document.createElement("div");
-    separator.className = "col-separator";
+    separator.className = left === LAST ? "col-separator col-separator-end" : "col-separator";
     separator.setAttribute("role", "separator");
     separator.setAttribute("aria-orientation", "vertical");
-    separator.setAttribute("aria-label", `Grenze zwischen ${names[left]} und ${names[left + 1]}`);
+    separator.setAttribute(
+      "aria-label",
+      left === LAST ? `Rechter Rand von ${names[LAST]}` : `Grenze zwischen ${names[left]} und ${names[left + 1]}`,
+    );
     separator.tabIndex = 0;
 
     separator.addEventListener("pointerdown", (event) => {
@@ -106,11 +151,10 @@ function enhance(table: HTMLTableElement): void {
       separator.setPointerCapture(event.pointerId);
       separator.classList.add("is-dragging");
       const start = event.clientX;
-      const from = [...shares];
-      const width = table.getBoundingClientRect().width;
+      const from = [...widths];
+      const fromDescription = descriptionWidth();
       const onMove = (moved: PointerEvent): void => {
-        const pixels = (moved.clientX - start) * (rtl ? -1 : 1);
-        move(left, from, Math.round((pixels / width) * 1000));
+        move(left, from, fromDescription, Math.round((moved.clientX - start) * (rtl ? -1 : 1)));
       };
       const onUp = (): void => {
         separator.removeEventListener("pointermove", onMove);
@@ -127,8 +171,6 @@ function enhance(table: HTMLTableElement): void {
     separator.addEventListener("keydown", (event) => {
       const step = event.shiftKey ? BIG_STEP : STEP;
       const forward = rtl ? -1 : 1;
-      const from = [...shares];
-      const total = (from[left] ?? 0) + (from[left + 1] ?? 0);
       let delta: number;
       switch (event.key) {
         case "ArrowLeft":
@@ -138,16 +180,16 @@ function enhance(table: HTMLTableElement): void {
           delta = step * forward;
           break;
         case "Home":
-          delta = min - (from[left] ?? 0);
+          delta = -10_000;
           break;
         case "End":
-          delta = total - min - (from[left] ?? 0);
+          delta = left === LAST ? 0 : 10_000;
           break;
         default:
           return;
       }
       event.preventDefault();
-      move(left, from, delta);
+      move(left, [...widths], descriptionWidth(), delta);
       save();
     });
 
@@ -156,7 +198,21 @@ function enhance(table: HTMLTableElement): void {
   }
 
   render();
-  new ResizeObserver(render).observe(table);
+  new ResizeObserver(render).observe(area);
+  let pending = false;
+  addEventListener(
+    "scroll",
+    () => {
+      if (!pending) {
+        pending = true;
+        requestAnimationFrame(() => {
+          pending = false;
+          placeHeader();
+        });
+      }
+    },
+    { passive: true },
+  );
 }
 
 for (const table of document.querySelectorAll<HTMLTableElement>("table.entry-table")) {

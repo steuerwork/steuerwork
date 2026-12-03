@@ -163,19 +163,42 @@ test.describe("the table as a grid", () => {
   test("the table spans the content width at the remembered column widths", async ({ page, context, baseURL }) => {
     await openNewCase(page);
     const table = page.locator("table.entry-table");
-    const region = page.locator(".sheet-scroll");
-    const fill = async () => [(await table.boundingBox())!.width, (await region.boundingBox())!.width];
-    let [tableWidth, regionWidth] = await fill();
-    expect(Math.abs(tableWidth - regionWidth)).toBeLessThanOrEqual(1);
+    const area = page.locator(".sheet-scroll");
+    const spans = async () => {
+      const [tableBox, areaBox] = [(await table.boundingBox())!, (await area.boundingBox())!];
+      expect(Math.abs(tableBox.width - areaBox.width)).toBeLessThanOrEqual(1);
+    };
+    await spans();
     const date = cell(page, "Zahlungsdatum", 1);
-    const before = (await date.boundingBox())!.width;
+    expect(Math.abs((await date.boundingBox())!.width - 120)).toBeLessThanOrEqual(2);
 
-    await context.addCookies([{ name: "entry-columns", value: "180.320.160.280", url: baseURL! }]);
+    await context.addCookies([{ name: "entry-columns", value: "136.240.136", url: baseURL! }]);
     await page.reload();
-    [tableWidth, regionWidth] = await fill();
-    expect(Math.abs(tableWidth - regionWidth)).toBeLessThanOrEqual(1);
-    expect((await date.boundingBox())!.width).toBeGreaterThan(before * 1.8);
+    await spans();
+    expect(Math.abs((await date.boundingBox())!.width - 240)).toBeLessThanOrEqual(2);
   });
+
+  test("the column lines don't make the table scroll", async ({ page }) => {
+    await openNewCase(page);
+    await expect(page.locator(".col-separator")).toHaveCount(4);
+    const [scrollHeight, clientHeight, scrollWidth, clientWidth] = await page
+      .locator(".sheet-scroll")
+      .evaluate((element) => [element.scrollHeight, element.clientHeight, element.scrollWidth, element.clientWidth]);
+    expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+
+  /** Drags a column line by `dx` pixels. */
+  async function drag(page: Page, name: string, dx: number) {
+    const line = page.getByRole("separator", { name });
+    await line.scrollIntoViewIfNeeded();
+    const box = (await line.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + 20];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 6 });
+    await page.mouse.up();
+  }
 
   test("dragging a column line moves width between its neighbours and is remembered", async ({ page }) => {
     await openNewCase(page);
@@ -184,17 +207,9 @@ test.describe("the table as a grid", () => {
     const tableBefore = (await table.boundingBox())!.width;
     const [date, amount, reference] = [await width("Zahlungsdatum"), await width("Betrag in Euro"), await width("Beleg-Nr.")];
 
-    const line = page.getByRole("separator", { name: "Grenze zwischen Zahlungsdatum und Betrag" });
-    await line.scrollIntoViewIfNeeded();
-    const box = (await line.boundingBox())!;
-    const y = box.y + 20;
-    await page.mouse.move(box.x + box.width / 2, y);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 60, y, { steps: 6 });
-    await page.mouse.up();
-
-    expect(await width("Zahlungsdatum")).toBeGreaterThan(date + 50);
-    expect(await width("Betrag in Euro")).toBeLessThan(amount - 50);
+    await drag(page, "Grenze zwischen Zahlungsdatum und Betrag", 40);
+    expect(await width("Zahlungsdatum")).toBeGreaterThan(date + 30);
+    expect(await width("Betrag in Euro")).toBeLessThan(amount - 30);
     expect(Math.abs((await width("Beleg-Nr.")) - reference)).toBeLessThanOrEqual(1);
     expect(Math.abs((await table.boundingBox())!.width - tableBefore)).toBeLessThanOrEqual(1);
 
@@ -203,29 +218,66 @@ test.describe("the table as a grid", () => {
     expect(Math.abs((await width("Zahlungsdatum")) - dragged)).toBeLessThanOrEqual(2);
   });
 
-  test("the column lines don't make the table scroll", async ({ page }) => {
+  test("the right edge widens Beschreibung beyond the content, and no narrower than it", async ({ page }) => {
     await openNewCase(page);
-    await expect(page.locator(".col-separator")).toHaveCount(3);
-    const [scrollHeight, clientHeight, scrollWidth, clientWidth] = await page
-      .locator(".sheet-scroll")
-      .evaluate((element) => [element.scrollHeight, element.clientHeight, element.scrollWidth, element.clientWidth]);
-    expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
-    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    const table = page.locator("table.entry-table");
+    const area = page.locator(".sheet-scroll");
+    const areaWidth = (await area.boundingBox())!.width;
+
+    await drag(page, "Rechter Rand von Beschreibung", 300);
+    await expect(area).toHaveClass(/is-wide/);
+    expect((await table.boundingBox())!.width).toBeGreaterThan(areaWidth + 250);
+    const scrolls = await area.evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(scrolls).toBe(true);
+    await page.reload();
+    expect((await table.boundingBox())!.width).toBeGreaterThan(areaWidth + 250);
+
+    await drag(page, "Rechter Rand von Beschreibung", -2000);
+    await expect(area).not.toHaveClass(/is-wide/);
+    expect(Math.abs((await table.boundingBox())!.width - areaWidth)).toBeLessThanOrEqual(1);
+  });
+
+  test("the header row stays at the top of the window while the rows scroll", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 400 });
+    await openNewCase(page);
+    const header = page.locator("table.entry-table thead th").nth(2);
+    const rows = page.locator("table.entry-table tbody tr");
+    await page.getByRole("button", { name: "Weitere Zeilen" }).click();
+    await expect(rows).toHaveCount(10);
+    // Scroll so the table starts above the window.
+    await rows.nth(6).scrollIntoViewIfNeeded();
+    await page.evaluate(() => scrollBy(0, 150));
+    const top = async () => (await header.boundingBox())!.y;
+    await expect.poll(top).toBeLessThanOrEqual(1);
+    expect(await top()).toBeGreaterThanOrEqual(-1);
+
+    // Also when the table scrolls sideways in its own area.
+    await drag(page, "Rechter Rand von Beschreibung", 400);
+    await page.evaluate(() => scrollBy(0, 1));
+    await rows.nth(6).scrollIntoViewIfNeeded();
+    await page.evaluate(() => scrollBy(0, 150));
+    await expect.poll(top).toBeLessThanOrEqual(1);
+    expect(await top()).toBeGreaterThanOrEqual(-1);
   });
 
   test("a focused column line moves with the arrow keys", async ({ page }) => {
     await openNewCase(page);
     const line = page.getByRole("separator", { name: "Grenze zwischen Beleg-Nr. und Zahlungsdatum" });
-    await expect(line).toHaveAttribute("aria-valuenow", "18");
+    await expect(line).toHaveAttribute("aria-valuenow", "136");
     await line.focus();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
-    await expect(line).toHaveAttribute("aria-valuenow", "20");
-    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 20 Prozent, Zahlungsdatum 14 Prozent");
+    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 152 Pixel, Zahlungsdatum 104 Pixel breit");
     await page.keyboard.press("Home");
-    await expect(line).toHaveAttribute("aria-valuenow", "8");
+    await expect(line).toHaveAttribute("aria-valuenow", "64");
     await page.keyboard.press("End");
-    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 26 Prozent, Zahlungsdatum 8 Prozent");
+    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 192 Pixel, Zahlungsdatum 64 Pixel breit");
+
+    const edge = page.getByRole("separator", { name: "Rechter Rand von Beschreibung" });
+    const before = Number(await edge.getAttribute("aria-valuenow"));
+    await edge.focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(edge).toHaveAttribute("aria-valuenow", String(before + 40));
   });
 });
 
@@ -235,7 +287,7 @@ test.describe("column lines without JavaScript", () => {
   test("the table keeps the rendered widths and shows no movable lines", async ({ page }) => {
     await openNewCase(page);
     await expect(page.locator(".col-separator")).toHaveCount(0);
-    await expect(page.locator("table.entry-table col").nth(1)).toHaveAttribute("width", "18.0%");
+    await expect(page.locator("table.entry-table col").nth(1)).toHaveAttribute("width", "136");
   });
 });
 
