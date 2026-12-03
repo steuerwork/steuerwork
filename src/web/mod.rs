@@ -5,6 +5,7 @@ mod calculation;
 mod cases;
 mod corrections;
 mod entries;
+mod entry_table;
 mod import;
 mod interview;
 mod interview_text;
@@ -132,7 +133,6 @@ pub fn router(origins: Origins, state: AppState) -> Router {
             "/cases/{case}/entries",
             get(entries::list).post(entries::create),
         )
-        .route("/cases/{case}/entries/new", get(entries::new))
         .route(
             "/cases/{case}/entries/import",
             get(import::form)

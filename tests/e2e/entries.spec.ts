@@ -20,18 +20,22 @@ async function openNewCase(page: Page) {
 
 type Kind = "Einnahme" | "Ausgabe";
 
-async function fillEntry(page: Page, kind: Kind, date: string, amount: string, description: string) {
-  await page.getByRole("radio", { name: kind, exact: true }).check();
-  await page.getByRole("textbox", { name: "Zahlungsdatum" }).fill(date);
-  await page.getByRole("textbox", { name: "Betrag in Euro" }).fill(amount);
-  await page.getByRole("textbox", { name: "Beschreibung" }).fill(description);
+/** The control of a cell in the table for new payments. */
+const cell = (page: Page, column: string, row: number) =>
+  page.getByRole(column === "Art" ? "combobox" : "textbox", { name: `${column}, Zeile ${row}`, exact: true });
+
+async function fillEntry(page: Page, kind: Kind, date: string, amount: string, description: string, row = 1) {
+  await cell(page, "Art", row).selectOption({ label: kind });
+  await cell(page, "Zahlungsdatum", row).fill(date);
+  await cell(page, "Betrag in Euro", row).fill(amount);
+  await cell(page, "Beschreibung", row).fill(description);
 }
 
+/** Saves one payment through the first row of the table. */
 async function addEntry(page: Page, kind: Kind, date: string, amount: string, description: string) {
-  await page.getByRole("link", { name: "Eintrag hinzufügen" }).click();
   await fillEntry(page, kind, date, amount, description);
-  await page.getByRole("button", { name: "Speichern" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Einnahmen und Ausgaben");
+  await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+  await expect(page.getByRole("heading", { name: "1 Zahlung gespeichert" })).toBeVisible();
 }
 
 /** The sum shown for "Einnahmen" or "Ausgaben". */
@@ -48,7 +52,7 @@ test.describe("without JavaScript", () => {
 
     await page.getByRole("link", { name: "Honorar Projekt A" }).click();
     await page.getByRole("link", { name: "Korrigieren" }).click();
-    await expect(page.getByRole("textbox", { name: "Betrag in Euro" })).toHaveValue("30000,00");
+    await expect(page.getByRole("textbox", { name: "Betrag in Euro" })).toHaveValue("30.000,00");
     await page.getByRole("textbox", { name: "Betrag in Euro" }).fill("29.000");
     await page.getByRole("button", { name: "Korrektur speichern" }).click();
 
@@ -96,6 +100,41 @@ test.describe("without JavaScript", () => {
   });
 });
 
+test.describe("the table without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("stores all filled rows at once, or none while one is wrong", async ({ page }) => {
+    await openNewCase(page);
+    await fillEntry(page, "Einnahme", "15.03.2026", "1200", "Honorar Projekt A", 1);
+    await fillEntry(page, "Ausgabe", "1.2.2025", "49,90", "Software", 3);
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.locator(".error-summary")).toContainText("Zeile 3, Zahlungsdatum: Ein Zahlungsdatum im Jahr 2026 eingeben.");
+    await expect(page.getByText("Noch keine Einnahmen oder Ausgaben erfasst.")).toBeVisible();
+    await expect(cell(page, "Betrag in Euro", 1)).toHaveValue("1.200,00");
+
+    await cell(page, "Zahlungsdatum", 3).fill("1.2.");
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: "Daten ergänzt, noch nichts gespeichert" })).toBeVisible();
+    await expect(cell(page, "Zahlungsdatum", 3)).toHaveValue("01.02.2026");
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: "2 Zahlungen gespeichert" })).toBeVisible();
+    await expect(page.locator("table.entries tbody tr")).toHaveCount(2);
+    await expect(total(page, "Ausgaben")).toHaveText("49,90 € aus 1 Eintrag");
+    await expect(cell(page, "Art", 1)).toHaveValue("");
+  });
+
+  test("more rows keep what was typed", async ({ page }) => {
+    await openNewCase(page);
+    await fillEntry(page, "Ausgabe", "02.01.2026", "5", "Porto", 5);
+    await page.getByRole("button", { name: "Weitere Zeilen" }).click();
+    await expect(cell(page, "Beschreibung", 10)).toBeVisible();
+    await expect(cell(page, "Beschreibung", 5)).toHaveValue("Porto");
+    await fillEntry(page, "Einnahme", "03.01.2026", "10", "Erstattung", 10);
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: "2 Zahlungen gespeichert" })).toBeVisible();
+  });
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} theme`, () => {
     test.use({ colorScheme: scheme });
@@ -131,25 +170,23 @@ for (const scheme of ["light", "dark"] as const) {
       await openNewCase(page);
       await expectNoAxeViolations(page);
 
-      await page.getByRole("link", { name: "Eintrag hinzufügen" }).click();
-      await expectNoAxeViolations(page);
-
-      await page.getByRole("textbox", { name: "Betrag in Euro" }).fill("12.50");
-      await page.getByRole("button", { name: "Speichern" }).click();
+      await cell(page, "Betrag in Euro", 2).fill("12.50");
+      await page.getByRole("button", { name: "Zahlungen speichern" }).click();
       await expect(page).toHaveTitle(/^Fehler: /);
       const summary = page.locator(".error-summary");
       await expect(summary).toBeFocused();
       await expect(summary.getByRole("link")).toHaveCount(4);
       await expectNoAxeViolations(page);
 
-      const amount = page.getByRole("textbox", { name: "Betrag in Euro" });
+      const amount = cell(page, "Betrag in Euro", 2);
       await expect(amount).toHaveValue("12.50");
       await expect(amount).toHaveAccessibleDescription(/Cent mit einem Komma abtrennen/);
-      await summary.getByRole("link", { name: /Cent mit einem Komma/ }).click();
+      await expect(amount).toHaveAccessibleDescription(/Ob Geld ein- oder ausging, sagt die Art/);
+      await summary.getByRole("link", { name: /Zeile 2, Betrag: Cent mit einem Komma/ }).click();
       await expect(amount).toBeFocused();
 
-      await fillEntry(page, "Einnahme", "15.03.2026", "12,50", "Honorar");
-      await page.getByRole("button", { name: "Speichern" }).click();
+      await fillEntry(page, "Einnahme", "15.03.2026", "12,50", "Honorar", 2);
+      await page.getByRole("button", { name: "Zahlungen speichern" }).click();
       await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
       await expectNoAxeViolations(page);
     });
@@ -158,29 +195,32 @@ for (const scheme of ["light", "dark"] as const) {
 
 test("a double click on save stores the entry once", async ({ page }) => {
   await openNewCase(page);
-  await page.getByRole("link", { name: "Eintrag hinzufügen" }).click();
   await fillEntry(page, "Ausgabe", "02.01.2026", "49,90", "Fachbuch");
-  await page.getByRole("button", { name: "Speichern" }).dblclick();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Einnahmen und Ausgaben");
+  await page.getByRole("button", { name: "Zahlungen speichern" }).dblclick();
+  await expect(page.getByRole("heading", { name: "1 Zahlung gespeichert" })).toBeVisible();
   await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
   await expect(total(page, "Ausgaben")).toHaveText("49,90 € aus 1 Eintrag");
 });
 
 test("the keyboard alone adds an entry", async ({ page }) => {
   await openNewCase(page);
-  await page.getByRole("link", { name: "Eintrag hinzufügen" }).focus();
+  await page.getByRole("link", { name: "Zahlungen eintragen" }).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("radio", { name: "Einnahme", exact: true }).focus();
-  await page.keyboard.press("Space");
+  await expect(page).toHaveURL(/#new-title$/);
+  await cell(page, "Art", 1).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page, "Art", 1)).toHaveValue("receipt");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("textbox", { name: "Zahlungsdatum" })).toBeFocused();
+  await expect(cell(page, "Zahlungsdatum", 1)).toBeFocused();
   await page.keyboard.type("15.03.2026");
   await page.keyboard.press("Tab");
   await page.keyboard.type("100");
   await page.keyboard.press("Tab");
   await page.keyboard.type("Honorar");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Speichern" })).toBeFocused();
+  await expect(cell(page, "Art", 2)).toBeFocused();
+  // Enter in a field saves, as with any form.
+  await cell(page, "Beschreibung", 1).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
 });
@@ -194,10 +234,8 @@ test.describe("on a 320 px wide screen", () => {
       await openNewCase(page);
       const width = () => page.evaluate(() => document.documentElement.scrollWidth);
 
-      await page.getByRole("link", { name: "Eintrag hinzufügen" }).click();
-      expect(await width()).toBeLessThanOrEqual(320);
       await fillEntry(page, "Ausgabe", "01.02.2026", "1.234.567,89", "Eine recht lange Beschreibung einer Zahlung");
-      await page.getByRole("button", { name: "Speichern" }).click();
+      await page.getByRole("button", { name: "Zahlungen speichern" }).click();
       await expect(page.locator("table.entries tbody tr")).toHaveCount(1);
       expect(await width()).toBeLessThanOrEqual(320);
 
@@ -205,9 +243,8 @@ test.describe("on a 320 px wide screen", () => {
       // wraps inside the table instead of widening it.
       const reference = "SVWZ+" + "RE2026014KUNDENNUMMER4711".repeat(4);
       const longest = (reference + " " + "Leistungszeitraum Januar bis März ".repeat(10)).slice(0, 300).trim();
-      await page.getByRole("link", { name: "Eintrag hinzufügen" }).click();
       await fillEntry(page, "Einnahme", "02.02.2026", "1,00", longest);
-      await page.getByRole("button", { name: "Speichern" }).click();
+      await page.getByRole("button", { name: "Zahlungen speichern" }).click();
       await expect(page.locator("table.entries tbody tr")).toHaveCount(2);
       expect(await width()).toBeLessThanOrEqual(320);
       const cell = page.locator("table.entries td.description").filter({ hasText: "SVWZ+" });

@@ -1032,6 +1032,181 @@ table.calculation tfoot td {
   overflow-wrap: anywhere;
 }
 
+/* The table for new payments (PLAN §6.4): one native control per cell.
+   The column help stands beside the table when both fit, otherwise
+   before it; below the width where its columns fit, every row becomes a
+   card with visible labels. */
+.entry-sheet {
+  container: entry-sheet / inline-size;
+}
+
+.sheet-layout {
+  display: grid;
+  gap: var(--sw-space-24);
+}
+
+@container entry-sheet (inline-size >= 64rem) {
+  .sheet-layout {
+    grid-template-columns: minmax(0, 1fr) 18rem;
+    grid-template-areas: "table help";
+    align-items: start;
+  }
+
+  .sheet-layout .column-help {
+    grid-area: help;
+  }
+
+  .sheet-layout .sheet {
+    grid-area: table;
+  }
+}
+
+.column-help {
+  padding: var(--sw-space-16);
+  border-radius: var(--sw-radius-card);
+  background: var(--sw-surface-muted);
+}
+
+.column-help h3 {
+  margin-block-end: var(--sw-space-8);
+}
+
+.column-help dl {
+  margin: 0;
+}
+
+.column-help dt {
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+.column-help dd {
+  margin: 0 0 var(--sw-space-12);
+  max-inline-size: var(--sw-reading-width);
+}
+
+.column-help dd:last-child {
+  margin-block-end: 0;
+}
+
+.sheet-scroll {
+  overflow-x: auto;
+}
+
+.sheet {
+  container: entry-table / inline-size;
+  display: grid;
+  gap: var(--sw-space-16);
+}
+
+.entry-table {
+  table-layout: fixed;
+}
+
+.entry-table .col-row {
+  inline-size: 4rem;
+}
+
+.entry-table .col-kind {
+  inline-size: 10rem;
+}
+
+.entry-table .col-date {
+  inline-size: 9.5rem;
+}
+
+.entry-table .col-amount {
+  inline-size: 9.5rem;
+}
+
+.entry-table input,
+.entry-table select {
+  inline-size: 100%;
+}
+
+.entry-table .numeric input {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The row number stands level with the controls, also above an error. */
+.entry-table tbody th {
+  padding-block-start: calc(var(--sw-space-8) + (var(--sw-target-min) - 1lh) / 2);
+  font-weight: var(--sw-font-weight-regular);
+}
+
+.entry-table .field-error {
+  margin-block-start: var(--sw-space-4);
+  text-align: start;
+}
+
+/* Every control has a label; the column header shows it while the
+   columns stand side by side, so the label is only for screen readers
+   then. The same goes for the word before the row number. */
+.cell-label,
+.sheet-row-prefix {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@container entry-table (inline-size < 44rem) {
+  .entry-table,
+  .entry-table tbody,
+  .entry-table tr,
+  .entry-table th,
+  .entry-table td {
+    display: block;
+  }
+
+  .entry-table thead,
+  .entry-table colgroup {
+    display: none;
+  }
+
+  .entry-table tbody tr {
+    display: grid;
+    gap: var(--sw-space-12);
+    margin-block-end: var(--sw-space-16);
+    padding: var(--sw-space-16);
+    border: 1px solid var(--sw-border);
+    border-radius: var(--sw-radius-card);
+  }
+
+  .entry-table tbody th,
+  .entry-table td {
+    padding: 0;
+    border: 0;
+    text-align: start;
+  }
+
+  .entry-table tbody th {
+    font-weight: var(--sw-font-weight-semibold);
+  }
+
+  .cell-label,
+  .sheet-row-prefix {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+
+  .cell-label {
+    display: block;
+    margin-block-end: var(--sw-space-4);
+    font-weight: var(--sw-font-weight-semibold);
+  }
+}
+
 @media (forced-colors: active) {
   .card,
   .notice,

@@ -1,10 +1,9 @@
-//! Receipts and expenses of a case: the list with its totals, the form for
-//! a new entry, and the fields that the correction form shares with it.
+//! Receipts and expenses of a case: the list with its totals, the table
+//! for new payments (see [`super::entry_table`]), and the fields that the
+//! correction form shares with it.
 //!
 //! The list shows what the database holds, the latest version of every
-//! entry. A form for a new entry carries an id handed out when it was
-//! shown, so sending it twice, by a double click or a reload, stores the
-//! payment once.
+//! entry.
 
 use askama::Template;
 use axum::Form;
@@ -13,9 +12,8 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
-use super::{
-    AppState, Nav, Shell, Theme, database_error, internal_error, render, render_with_status,
-};
+use super::entry_table::{self, Action, Checked, EntryTable};
+use super::{AppState, Nav, Shell, Theme, database_error, internal_error, render_with_status};
 use crate::domain::eligibility::{self, Status};
 use crate::domain::entry::{
     Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError, Totals,
@@ -23,7 +21,8 @@ use crate::domain::entry::{
 use crate::domain::period::TaxYear;
 use crate::german::{self, AmountError, DateError};
 use crate::persistence::cases::{Case, CaseId};
-use crate::persistence::entries::{self, Created, EntryId};
+use crate::persistence::eligibility::Answers;
+use crate::persistence::entries::{self, CreatedAll};
 
 pub(super) fn list_url(case: CaseId) -> String {
     format!("/cases/{case}/entries")
@@ -55,7 +54,7 @@ struct ListPage {
     /// Where the case stands in the eligibility interview.
     status: Status,
     interview_url: String,
-    new_url: String,
+    list_url: String,
     import_url: String,
     calculation_url: String,
     rows: Vec<Row>,
@@ -63,6 +62,16 @@ struct ListPage {
     expenses: String,
     receipt_count: usize,
     expense_count: usize,
+    /// The table for new payments, if the case has a tax year.
+    table: Option<EntryTable>,
+    /// Payments just stored from the table.
+    saved: Option<usize>,
+}
+
+impl ListPage {
+    fn has_errors(&self) -> bool {
+        self.table.as_ref().is_some_and(EntryTable::has_errors)
+    }
 }
 
 pub(super) async fn list(
@@ -75,6 +84,34 @@ pub(super) async fn list(
         Ok(loaded) => loaded,
         Err(response) => return response,
     };
+    let table = match case.tax_year {
+        Some(_) => match entries::new_ids(&state.pool, entry_table::EMPTY_ROWS).await {
+            Ok(ids) => Some(EntryTable::empty(&ids)),
+            Err(err) => return database_error(&err),
+        },
+        None => None,
+    };
+    // Set by the redirect after storing; only a count, so harmless.
+    let saved = uri.query().and_then(|query| {
+        query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("saved="))
+            .and_then(|count| count.parse().ok())
+    });
+    let shell = Shell::new(Nav::Entries, theme, &uri);
+    list_page(&state, shell, &case, &answers, table, saved, StatusCode::OK).await
+}
+
+/// The entries page with `table` below the list.
+async fn list_page(
+    state: &AppState,
+    shell: Shell,
+    case: &Case,
+    answers: &Answers,
+    table: Option<EntryTable>,
+    saved: Option<usize>,
+    status: StatusCode,
+) -> Response {
     let current = match entries::list(&state.pool, state.tenant, case.id).await {
         Ok(current) => current,
         Err(err) => return database_error(&err),
@@ -106,20 +143,25 @@ pub(super) async fn list(
             }
         })
         .collect();
-    render(&ListPage {
-        shell: Shell::new(Nav::Entries, theme, &uri).with_case(&case),
-        year: case.tax_year,
-        status: eligibility::check(case.tax_year, |q| answers.get(q)).status(),
-        interview_url: format!("/cases/{}/interview", case.id),
-        new_url: format!("{}/new", list_url(case.id)),
-        import_url: super::import::url(case.id),
-        calculation_url: super::calculation::url(case.id),
-        rows,
-        receipts: german::format_amount(totals.receipts),
-        expenses: german::format_amount(totals.expenses),
-        receipt_count: count(EntryKind::Receipt),
-        expense_count: count(EntryKind::Expense),
-    })
+    render_with_status(
+        status,
+        &ListPage {
+            shell: shell.with_case(case),
+            year: case.tax_year,
+            status: eligibility::check(case.tax_year, |q| answers.get(q)).status(),
+            interview_url: format!("/cases/{}/interview", case.id),
+            list_url: list_url(case.id),
+            import_url: super::import::url(case.id),
+            calculation_url: super::calculation::url(case.id),
+            rows,
+            receipts: german::format_amount(totals.receipts),
+            expenses: german::format_amount(totals.expenses),
+            receipt_count: count(EntryKind::Receipt),
+            expense_count: count(EntryKind::Expense),
+            table,
+            saved,
+        },
+    )
 }
 
 /// The entries that count: the latest version of each, without cancelled
@@ -252,123 +294,76 @@ fn description_message(err: DescriptionError) -> &'static str {
     }
 }
 
-#[derive(Template)]
-#[template(path = "entry_new.html")]
-struct NewPage {
-    shell: Shell,
-    year: TaxYear,
-    action: String,
-    list_url: String,
-    id: EntryId,
-    form: EntryFields,
-    errors: FieldErrors,
-    /// An entry with this form's id was stored before, with other values.
-    already_saved: bool,
-}
-
-impl NewPage {
-    fn has_errors(&self) -> bool {
-        self.errors.any() || self.already_saved
-    }
-}
-
-pub(super) async fn new(
-    State(state): State<AppState>,
-    theme: Theme,
-    uri: Uri,
-    Path(case): Path<String>,
-) -> Response {
-    let case = match super::load_case(&state, &case).await {
-        Ok(case) => case,
-        Err(response) => return response,
-    };
-    let Some(year) = case.tax_year else {
-        return Redirect::to(&list_url(case.id)).into_response();
-    };
-    let id = match entries::new_id(&state.pool).await {
-        Ok(id) => id,
-        Err(err) => return database_error(&err),
-    };
-    render(&new_page(
-        Shell::new(Nav::Entries, theme, &uri),
-        &case,
-        year,
-        id,
-    ))
-}
-
-fn new_page(shell: Shell, case: &Case, year: TaxYear, id: EntryId) -> NewPage {
-    NewPage {
-        shell: shell.with_case(case),
-        year,
-        action: list_url(case.id),
-        list_url: list_url(case.id),
-        id,
-        form: EntryFields::default(),
-        errors: FieldErrors::default(),
-        already_saved: false,
-    }
-}
-
-#[derive(Deserialize)]
-pub(super) struct NewEntryForm {
-    /// The id handed out with the form.
-    entry: String,
-    #[serde(flatten)]
-    fields: EntryFields,
-}
-
-/// Stores a new entry and returns to the list. Invalid input shows the
-/// form again with every error and the entered values.
+/// Stores the filled rows of the table for new payments and returns to
+/// the list, or shows the table again with what is wrong, with more rows,
+/// or with completed dates to check.
 pub(super) async fn create(
     State(state): State<AppState>,
     theme: Theme,
     uri: Uri,
     Path(case): Path<String>,
-    Form(form): Form<NewEntryForm>,
+    Form(pairs): Form<Vec<(String, String)>>,
 ) -> Response {
-    let case = match super::load_case(&state, &case).await {
-        Ok(case) => case,
+    let (case, answers) = match super::interview::load(&state, &case).await {
+        Ok(loaded) => loaded,
         Err(response) => return response,
     };
     let Some(year) = case.tax_year else {
         return Redirect::to(&list_url(case.id)).into_response();
     };
-    let Some(id) = EntryId::parse(&form.entry) else {
+    let Some((mut table, action)) = entry_table::read(&pairs) else {
         return (StatusCode::BAD_REQUEST, "Ungültige Anfrage.").into_response();
     };
     let shell = Shell::new(Nav::Entries, theme, &uri);
-    let entry = match form.fields.parse(year) {
-        Ok(entry) => entry,
-        Err(errors) => {
-            let page = NewPage {
-                form: form.fields,
-                errors,
-                ..new_page(shell, &case, year, id)
+    if action == Action::MoreRows {
+        if table.can_grow() {
+            match entries::new_ids(&state.pool, entry_table::EMPTY_ROWS).await {
+                Ok(ids) => table.add_rows(&ids),
+                Err(err) => return database_error(&err),
+            }
+        }
+        return list_page(
+            &state,
+            shell,
+            &case,
+            &answers,
+            Some(table),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    }
+    let ready = match entry_table::check(&mut table, year) {
+        Checked::Ready(ready) => ready,
+        Checked::NotYet => {
+            let status = if table.has_errors() {
+                StatusCode::UNPROCESSABLE_ENTITY
+            } else {
+                StatusCode::OK
             };
-            return render_with_status(StatusCode::UNPROCESSABLE_ENTITY, &page);
+            return list_page(&state, shell, &case, &answers, Some(table), None, status).await;
         }
     };
-    match entries::create(&state.pool, state.tenant, case.id, id, &entry).await {
-        // See other: reloading the list must not send the form again.
-        Ok(Created::Yes) => Redirect::to(&list_url(case.id)).into_response(),
-        Ok(Created::AlreadyExists) => {
-            // Sent twice: the stored entry is the one to keep. If it holds
-            // what was sent, nothing more is to do.
-            let history = entries::history(&state.pool, state.tenant, case.id, id).await;
-            let first = match history {
-                Ok(history) => history.and_then(|versions| versions.into_iter().next()),
-                Err(err) => return database_error(&err),
-            };
-            if first.is_some_and(|first| first.entry == entry) {
-                return Redirect::to(&list_url(case.id)).into_response();
-            }
-            let page = NewPage {
-                form: form.fields,
-                already_saved: true,
-                ..new_page(shell, &case, year, id)
-            };
-            render_with_status(StatusCode::CONFLICT, &page)
+    match entries::create_all(&state.pool, state.tenant, case.id, &ready).await {
+        // See other: reloading the list must not send the table again.
+        Ok(CreatedAll::Yes(count)) => {
+            Redirect::to(&format!("{}?saved={count}", list_url(case.id))).into_response()
+        }
+        Ok(CreatedAll::AlreadyStored) => {
+            Redirect::to(&format!("{}?saved={}", list_url(case.id), ready.len())).into_response()
+        }
+        Ok(CreatedAll::Conflict) => {
+            table.conflict = true;
+            list_page(
+                &state,
+                shell,
+                &case,
+                &answers,
+                Some(table),
+                None,
+                StatusCode::CONFLICT,
+            )
+            .await
         }
         Err(err) => database_error(&err),
     }

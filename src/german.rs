@@ -123,13 +123,13 @@ pub fn format_amount(amount: Eur) -> String {
     )
 }
 
-/// Writes an amount without grouping or currency, such as `1234,50`.
-/// Forms use it to show a stored amount for editing, and [`parse_amount`]
-/// reads it back unless it is negative.
+/// Writes an amount for a form field, without the currency, such as
+/// `1.234,50`. Forms use it to show a stored or typed amount in its usual
+/// form, and [`parse_amount`] reads it back unless it is negative.
 pub fn amount_for_input(amount: Eur) -> String {
     let cents = amount.cents().unsigned_abs();
     let sign = if amount.is_negative() { "-" } else { "" };
-    format!("{sign}{},{:02}", cents / 100, cents % 100)
+    format!("{sign}{},{:02}", group_thousands(cents / 100), cents % 100)
 }
 
 fn group_thousands(number: u64) -> String {
@@ -431,7 +431,11 @@ mod tests {
             let amount = Eur::from_cents(amount);
             assert_eq!(parse_amount(&amount_for_input(amount)), Ok(amount));
         }
-        assert_eq!(amount_for_input(Eur::from_cents(123_450)), "1234,50");
+        assert_eq!(amount_for_input(Eur::from_cents(123_450)), "1.234,50");
+        assert_eq!(
+            amount_for_input(Eur::from_cents(99_999_999_999)),
+            "999.999.999,99"
+        );
     }
 
     #[test]

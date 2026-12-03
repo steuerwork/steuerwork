@@ -16,6 +16,10 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - An answer outside that scope, and every „Weiß nicht“, blocks the case and explains why. Each question says why it is asked; every answer can be changed later.
 - If an answer was changed in another tab in the meantime, saving shows the stored answer instead of overwriting it.
 - Each tax case has a page for its Einnahmen und Ausgaben: every payment is entered with its kind, payment date, amount and description, and the page adds up receipts and expenses.
+- New payments are entered in a table on the Einnahmen und Ausgaben page, one row per payment, also without JavaScript. A „Spalten“ panel explains each column once for all rows.
+- Saving the table stores every filled row at once, or none while any row is wrong: each wrong cell is marked and listed, and everything typed stays. Empty rows are left out.
+- A payment date without its year, such as 15.3., is completed to the tax year and shown for checking before anything is stored.
+- Amounts in forms are shown with thousands separators, such as 1.200,00.
 - Amounts are entered the German way, such as 1.234,50. An amount that could be read two ways, such as 12.50, is refused with an example instead of being guessed.
 - Only payments made in the case's tax year can be entered, and the payment date counts, not the invoice date.
 - Saving the same form twice, for example by a double click, records the payment only once.

@@ -1,12 +1,49 @@
 {% extends "base.html" %}
 
-{% block title %}Einnahmen und Ausgaben{% endblock %}
+{% block title %}{% if has_errors() %}Fehler: {% endif %}Einnahmen und Ausgaben{% endblock %}
 
 {% block content %}
+{% if let Some(table) = table %}
+{% if table.has_errors() %}
+<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
+  <h2 id="errors-title">Nichts gespeichert</h2>
+  {% if table.conflict %}
+  <p>
+    Einige dieser Zeilen wurden schon einmal gespeichert, mit anderen Angaben. Damit
+    keine Zahlung doppelt zählt, ist nichts gespeichert. Die gespeicherten Zahlungen
+    stehen in der Liste; für weitere Zahlungen die Seite neu öffnen.
+  </p>
+  {% else if table.nothing %}
+  <ul><li><a href="#kind-1">Keine Zahlung eingetragen. Mindestens eine Zeile ausfüllen.</a></li></ul>
+  {% else %}
+  <p>Gespeichert wird erst, wenn alle ausgefüllten Zeilen stimmen. Alle Angaben stehen noch in der Tabelle.</p>
+  <ul>
+    {% for error in table.errors() %}<li><a href="#{{ error.target }}">{{ error.text }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% else if table.completed %}
+{% let tone = "warning" %}
+<section class="status-panel status-warning" aria-labelledby="completed-title" tabindex="-1" autofocus>
+  <h2 id="completed-title">{% include "status_icon.html" %} Daten ergänzt, noch nichts gespeichert</h2>
+  <p>
+    Daten ohne Jahr sind um das Steuerjahr {{ year.unwrap() }} ergänzt. Die ergänzten
+    Zahlungsdaten in der <a href="#new-title">Tabelle</a> prüfen und erneut speichern.
+  </p>
+</section>
+{% endif %}
+{% endif %}
+{% if let Some(count) = saved %}
+{% let tone = "success" %}
+<section class="status-panel status-success" role="status" aria-labelledby="saved-title">
+  <h2 id="saved-title">{% include "status_icon.html" %} {% if *count == 1 %}1 Zahlung{% else %}{{ count }} Zahlungen{% endif %} gespeichert</h2>
+</section>
+{% endif %}
+
 <h1>Einnahmen und Ausgaben</h1>
 <p class="lead">
-  Jede Zahlung einzeln erfassen: Einnahmen, die eingegangen sind, und Ausgaben,
-  die bezahlt wurden. Es zählt der Tag der Zahlung, nicht das Rechnungsdatum.
+  Einnahmen, die eingegangen sind, und Ausgaben, die bezahlt wurden, eine Zeile je
+  Zahlung. Es zählt der Tag der Zahlung, nicht das Rechnungsdatum.
 </p>
 
 {% match status %}
@@ -35,7 +72,7 @@
 
 {% if year.is_some() %}
 <p class="actions">
-  <a class="button" href="{{ new_url }}">Eintrag hinzufügen</a>
+  <a class="button" href="#new-title">Zahlungen eintragen</a>
   <a class="button button-secondary" href="{{ import_url }}">Aus Tabelle einfügen</a>
 </p>
 {% else %}
@@ -96,4 +133,111 @@
   </div>
   {% endif %}
 </section>
+
+{% if let Some(table) = table %}
+{% let year = year.unwrap() %}
+<section class="card entry-sheet" aria-labelledby="new-title">
+  <h2 id="new-title">Neue Zahlungen</h2>
+  <p>
+    Eine Zeile je Zahlung. Leere Zeilen bleiben außen vor. Gespeichert wird erst,
+    wenn alle ausgefüllten Zeilen stimmen, dann alle zusammen.
+  </p>
+  <div class="sheet-layout">
+    <aside class="column-help" aria-labelledby="columns-title">
+      <h3 id="columns-title">Spalten</h3>
+      <dl>
+        <dt>Art</dt>
+        <dd id="help-kind">Einnahme: Geld ist eingegangen. Ausgabe: Geld wurde bezahlt.</dd>
+        <dt>Zahlungsdatum</dt>
+        <dd id="help-date">
+          Der Tag, an dem das Geld floss, im Jahr {{ year }}, nicht das Rechnungsdatum.
+          Als 15.03.{{ year }} eingeben; „15.3.“ wird zu 15.03.{{ year }} ergänzt.
+          Zweistellige Jahre sind nicht eindeutig und werden nicht angenommen.
+        </dd>
+        <dt>Betrag in Euro</dt>
+        <dd id="help-amount">
+          Ohne Vorzeichen, Komma vor den Cent, Punkte nur zwischen Tausendern, zum
+          Beispiel 1.234,50. Ob Geld ein- oder ausging, sagt die Art.
+        </dd>
+        <dt>Beschreibung</dt>
+        <dd id="help-description">
+          Wofür, zum Beispiel Rechnungsnummer und Kunde. Höchstens
+          {{ Description::MAX_CHARS }} Zeichen.
+        </dd>
+      </dl>
+    </aside>
+    <form class="sheet" id="entry-table" method="post" action="{{ list_url }}" novalidate>
+      <div class="sheet-scroll" role="region" aria-labelledby="new-title">
+        <table class="entry-table">
+          <caption class="visually-hidden">Neue Zahlungen, eine Zeile je Zahlung</caption>
+          <colgroup>
+            <col class="col-row">
+            <col class="col-kind">
+            <col class="col-date">
+            <col class="col-amount">
+            <col>
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">Zeile</th>
+              <th scope="col"><a href="#help-kind">Art</a></th>
+              <th scope="col"><a href="#help-date">Zahlungsdatum</a></th>
+              <th scope="col" class="numeric"><a href="#help-amount">Betrag</a></th>
+              <th scope="col"><a href="#help-description">Beschreibung</a></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in table.rows %}
+            {% let n = row.number %}
+            <tr id="row-{{ n }}">
+              <th scope="row">
+                <span class="sheet-row-prefix">Zeile </span>{{ n }}
+                <input type="hidden" name="entry" value="{{ row.id }}">
+              </th>
+              <td>
+                <span class="cell-label" aria-hidden="true">Art</span>
+                <select id="kind-{{ n }}" name="kind" aria-label="Art, Zeile {{ n }}" aria-describedby="help-kind{% if row.kind_error.is_some() %} kind-{{ n }}-error{% endif %}"
+                  {%- if row.kind_error.is_some() %} aria-invalid="true"{% endif %}>
+                  <option value=""{% if row.kind.is_empty() %} selected{% endif %}>Bitte wählen</option>
+                  <option value="receipt"{% if row.kind == "receipt" %} selected{% endif %}>Einnahme</option>
+                  <option value="expense"{% if row.kind == "expense" %} selected{% endif %}>Ausgabe</option>
+                </select>
+                {% if let Some(error) = row.kind_error %}<p class="field-error" id="kind-{{ n }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>{% endif %}
+              </td>
+              <td>
+                <span class="cell-label" aria-hidden="true">Zahlungsdatum</span>
+                <input type="text" id="date-{{ n }}" name="date" aria-label="Zahlungsdatum, Zeile {{ n }}" value="{{ row.date }}" autocomplete="off"
+                  aria-describedby="help-date{% if row.date_error.is_some() %} date-{{ n }}-error{% endif %}"
+                  {%- if row.date_error.is_some() %} aria-invalid="true"{% endif %}>
+                {% if let Some(error) = row.date_error %}<p class="field-error" id="date-{{ n }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>{% endif %}
+              </td>
+              <td class="numeric">
+                <span class="cell-label" aria-hidden="true">Betrag in Euro</span>
+                <input type="text" id="amount-{{ n }}" name="amount" aria-label="Betrag in Euro, Zeile {{ n }}" value="{{ row.amount }}" autocomplete="off" inputmode="decimal"
+                  aria-describedby="help-amount{% if row.amount_error.is_some() %} amount-{{ n }}-error{% endif %}"
+                  {%- if row.amount_error.is_some() %} aria-invalid="true"{% endif %}>
+                {% if let Some(error) = row.amount_error %}<p class="field-error" id="amount-{{ n }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>{% endif %}
+              </td>
+              <td>
+                <span class="cell-label" aria-hidden="true">Beschreibung</span>
+                <input type="text" id="description-{{ n }}" name="description" aria-label="Beschreibung, Zeile {{ n }}" value="{{ row.description }}" autocomplete="off"
+                  aria-describedby="help-description{% if row.description_error.is_some() %} description-{{ n }}-error{% endif %}"
+                  {%- if row.description_error.is_some() %} aria-invalid="true"{% endif %}>
+                {% if let Some(error) = row.description_error %}<p class="field-error" id="description-{{ n }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="form-actions">
+        <button type="submit" name="action" value="save">Zahlungen speichern</button>
+        {% if table.can_grow() %}
+        <button type="submit" class="button button-secondary" name="action" value="more">Weitere Zeilen</button>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</section>
+{% endif %}
 {% endblock %}

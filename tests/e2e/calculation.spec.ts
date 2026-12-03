@@ -32,13 +32,12 @@ async function answerFitting(page: Page) {
 }
 
 async function addEntry(page: Page, kind: "Einnahme" | "Ausgabe", date: string, amount: string, description: string) {
-  await page.getByRole("link", { name: "Eintrag hinzufügen" }).click();
-  await page.getByRole("radio", { name: kind, exact: true }).check();
-  await page.getByRole("textbox", { name: "Zahlungsdatum" }).fill(date);
-  await page.getByRole("textbox", { name: "Betrag in Euro" }).fill(amount);
-  await page.getByRole("textbox", { name: "Beschreibung" }).fill(description);
-  await page.getByRole("button", { name: "Speichern" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Einnahmen und Ausgaben");
+  await page.getByRole("combobox", { name: "Art, Zeile 1", exact: true }).selectOption({ label: kind });
+  await page.getByRole("textbox", { name: "Zahlungsdatum, Zeile 1", exact: true }).fill(date);
+  await page.getByRole("textbox", { name: "Betrag in Euro, Zeile 1", exact: true }).fill(amount);
+  await page.getByRole("textbox", { name: "Beschreibung, Zeile 1", exact: true }).fill(description);
+  await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+  await expect(page.getByRole("heading", { name: "1 Zahlung gespeichert" })).toBeVisible();
 }
 
 /** An eligible case with 30,000 € received and 6,000 € paid, on its calculation page. */
