@@ -1,4 +1,5 @@
-//! Import batches: payments taken over from a pasted table in one go.
+//! Import batches: payments taken over from a pasted table or an
+//! uploaded file in one go.
 //!
 //! A batch is stored in one transaction with all its entries, or not at
 //! all. Its id is handed out with the import form, so sending the same
@@ -13,6 +14,7 @@ use super::TenantId;
 use super::cases::CaseId;
 use super::entries::{self, Current, Row, decode, kind_code};
 use crate::domain::entry::Entry;
+use crate::import::file::{FileName, SourceFile};
 
 /// Identifies an import batch within its tenant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,9 +37,26 @@ impl std::fmt::Display for BatchId {
 }
 
 /// Where the rows of a batch came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     Paste,
+    Csv(SourceFile),
+}
+
+impl Source {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Paste => "paste",
+            Self::Csv(_) => "csv",
+        }
+    }
+
+    fn file(&self) -> Option<&SourceFile> {
+        match self {
+            Self::Paste => None,
+            Self::Csv(file) => Some(file),
+        }
+    }
 }
 
 /// A batch about to be stored.
@@ -80,6 +99,7 @@ pub enum Stored {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Batch {
     pub id: BatchId,
+    pub source: Source,
     pub entries: Vec<Imported>,
 }
 
@@ -136,18 +156,19 @@ pub async fn store(
         .map(|(name, value)| (*name, value.as_str()))
         .unzip();
     sqlx::query(
-        "INSERT INTO import_batch (tenant_id, case_id, id, source, content_sha256, mapping) \
-         VALUES ($1, $2, $3, $4, $5, jsonb_object($6::text[], $7::text[]))",
+        "INSERT INTO import_batch \
+             (tenant_id, case_id, id, source, content_sha256, mapping, file_name, file_sha256) \
+         VALUES ($1, $2, $3, $4, $5, jsonb_object($6::text[], $7::text[]), $8, $9)",
     )
     .bind(tenant.0)
     .bind(case.uuid())
     .bind(batch.id.0)
-    .bind(match batch.source {
-        Source::Paste => "paste",
-    })
+    .bind(batch.source.code())
     .bind(&batch.content_sha256[..])
     .bind(names)
     .bind(values)
+    .bind(batch.source.file().map(|file| file.name.as_str()))
+    .bind(batch.source.file().map(|file| &file.sha256[..]))
     .execute(&mut *tx)
     .await?;
     let mut lines = Vec::with_capacity(rows.len());
@@ -202,17 +223,28 @@ pub async fn get(
     case: CaseId,
     id: BatchId,
 ) -> Result<Option<Batch>, sqlx::Error> {
-    let exists: Option<i32> = sqlx::query_scalar(
-        "SELECT 1 FROM import_batch WHERE tenant_id = $1 AND case_id = $2 AND id = $3",
+    let found: Option<(String, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT source, file_name, file_sha256 FROM import_batch \
+         WHERE tenant_id = $1 AND case_id = $2 AND id = $3",
     )
     .bind(tenant.0)
     .bind(case.uuid())
     .bind(id.0)
     .fetch_optional(pool)
     .await?;
-    if exists.is_none() {
+    let Some((source, file_name, file_sha256)) = found else {
         return Ok(None);
-    }
+    };
+    let source = match (source.as_str(), file_name, file_sha256) {
+        ("paste", None, None) => Source::Paste,
+        ("csv", Some(name), Some(hash)) => Source::Csv(SourceFile {
+            name: FileName::from_stored(name),
+            sha256: hash
+                .try_into()
+                .map_err(|_| sqlx::Error::Decode("file hash of the wrong length".into()))?,
+        }),
+        _ => return Err(sqlx::Error::Decode("unknown import source".into())),
+    };
     let rows: Vec<LineRow> = sqlx::query_as(
         "SELECT e.source_line, v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
              v.amount_cents, v.description, v.cancelled \
@@ -239,7 +271,11 @@ pub async fn get(
             },
         )
         .collect::<Result<_, sqlx::Error>>()?;
-    Ok(Some(Batch { id, entries }))
+    Ok(Some(Batch {
+        id,
+        source,
+        entries,
+    }))
 }
 
 /// source_line, then the columns of [`Row`].

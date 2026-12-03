@@ -7,6 +7,7 @@ use steuerwork::domain::case::CaseLabel;
 use steuerwork::domain::entry::{Description, Entry, EntryKind, PaymentAmount};
 use steuerwork::domain::money::Eur;
 use steuerwork::domain::period::TaxYear;
+use steuerwork::import::file::{FileName, SourceFile};
 use steuerwork::persistence::cases::{self, CaseId};
 use steuerwork::persistence::entries::{self, Created};
 use steuerwork::persistence::imports::{self, BatchId, Imported, NewBatch, Source, Stored};
@@ -81,6 +82,7 @@ async fn a_batch_stores_its_entries_with_their_lines(pool: PgPool) {
         .unwrap()
         .unwrap();
     assert_eq!(got.id, id);
+    assert_eq!(got.source, Source::Paste);
     assert_eq!(got.entries, rows());
 
     let recorded: (String, String) =
@@ -108,6 +110,82 @@ async fn a_batch_stores_its_entries_with_their_lines(pool: PgPool) {
             .unwrap(),
         None
     );
+}
+
+#[sqlx::test]
+async fn a_file_batch_keeps_the_name_and_hash_of_its_file(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = imports::new_id(&pool).await.unwrap();
+    let mapping = mapping();
+    let file = SourceFile::new(FileName::clean("Umsätze März.csv"), b"Datum;Betrag\n");
+    let batch = NewBatch {
+        source: Source::Csv(file.clone()),
+        ..batch(id, &mapping)
+    };
+    let stored = imports::store(&pool, tenant, case, &batch, |_| Some(rows())).await;
+    assert_eq!(stored.unwrap(), Stored::Yes(2));
+
+    let got = imports::get(&pool, tenant, case, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.source, Source::Csv(file));
+    assert_eq!(got.entries, rows());
+    let source: String = sqlx::query_scalar("SELECT source FROM import_batch")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(source, "csv");
+}
+
+#[sqlx::test]
+async fn the_database_refuses_file_data_that_does_not_fit_the_source(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let insert = |source: &'static str, name: Option<&'static str>, hash: Option<Vec<u8>>| {
+        sqlx::query(
+            "INSERT INTO import_batch \
+                 (tenant_id, case_id, id, source, content_sha256, mapping, file_name, file_sha256) \
+             SELECT tenant_id, id, uuidv7(), $2, $3, '{}', $4, $5 \
+             FROM tax_case WHERE id = $1::text::uuid",
+        )
+        .bind(case.to_string())
+        .bind(source)
+        .bind(&HASH[..])
+        .bind(name)
+        .bind(hash)
+        .execute(&pool)
+    };
+    assert!(insert("csv", None, None).await.is_err());
+    assert!(insert("csv", Some("a.csv"), None).await.is_err());
+    assert!(
+        insert("csv", Some("a.csv"), Some(vec![1; 31]))
+            .await
+            .is_err()
+    );
+    assert!(
+        insert("csv", Some("a\nb.csv"), Some(vec![1; 32]))
+            .await
+            .is_err()
+    );
+    assert!(insert("csv", Some(""), Some(vec![1; 32])).await.is_err());
+    assert!(
+        insert("paste", Some("a.csv"), Some(vec![1; 32]))
+            .await
+            .is_err()
+    );
+    assert!(
+        insert("ods", Some("a.ods"), Some(vec![1; 32]))
+            .await
+            .is_err()
+    );
+    assert!(
+        insert("csv", Some("a.csv"), Some(vec![1; 32]))
+            .await
+            .is_ok()
+    );
+    assert!(insert("paste", None, None).await.is_ok());
 }
 
 #[sqlx::test]

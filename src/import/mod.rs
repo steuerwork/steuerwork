@@ -4,9 +4,11 @@
 //! their source lines. [`mapping`] then proposes which column holds what
 //! and, once the user has confirmed it, reads each row into a payment or
 //! the reasons it can't be one, with [`amount`] reading the amount cells.
-//! [`duplicates`] tells which of those payments may be recorded already.
+//! [`duplicates`] tells which of those payments may be recorded already,
+//! and [`file`] what is kept of an uploaded file.
 
 pub mod amount;
 pub mod duplicates;
+pub mod file;
 pub mod mapping;
 pub mod table;
