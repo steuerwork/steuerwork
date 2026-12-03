@@ -14,7 +14,7 @@
     stehen in der Liste; für weitere Zahlungen die Seite neu öffnen.
   </p>
   {% else if table.nothing %}
-  <ul><li><a href="#kind-1">Keine Zahlung eingetragen. Mindestens eine Zeile ausfüllen.</a></li></ul>
+  <ul><li><a href="#date-1">Keine Zahlung eingetragen. Mindestens eine Zeile ausfüllen.</a></li></ul>
   {% else %}
   <p>Gespeichert wird erst, wenn alle ausgefüllten Zeilen stimmen. Alle Angaben stehen noch in der Tabelle.</p>
   <ul>
@@ -148,8 +148,11 @@
     <aside class="column-help" aria-labelledby="columns-title">
       <h3 id="columns-title">Spalten</h3>
       <dl>
-        <dt>Art</dt>
-        <dd id="help-kind">Einnahme: Geld ist eingegangen. Ausgabe: Geld wurde bezahlt.</dd>
+        <dt>Beleg-Nr.</dt>
+        <dd id="help-reference">
+          Freiwillig: die Nummer des Belegs, zum Beispiel der Rechnung, höchstens
+          {{ Reference::MAX_CHARS }} Zeichen. Mehrere Zahlungen dürfen denselben Beleg nennen.
+        </dd>
         <dt>Zahlungsdatum</dt>
         <dd id="help-date">
           Der Tag, an dem das Geld floss, im Jahr {{ year }}, nicht das Rechnungsdatum.
@@ -158,12 +161,13 @@
         </dd>
         <dt>Betrag in Euro</dt>
         <dd id="help-amount">
-          Ohne Vorzeichen, Komma vor den Cent, Punkte nur zwischen Tausendern, zum
-          Beispiel 1.234,50. Ob Geld ein- oder ausging, sagt die Art.
+          Eingegangenes Geld ohne Vorzeichen, zum Beispiel 1.200,00; bezahltes mit
+          Minus davor, zum Beispiel -49,90. Komma oder Punkt vor den Cent; 15,- sind
+          volle Euro.
         </dd>
         <dt>Beschreibung</dt>
         <dd id="help-description">
-          Wofür, zum Beispiel Rechnungsnummer und Kunde. Höchstens
+          Wofür, zum Beispiel Leistung und Kunde. Höchstens
           {{ Description::MAX_CHARS }} Zeichen.
         </dd>
       </dl>
@@ -174,7 +178,7 @@
           <caption class="visually-hidden">Neue Zahlungen, eine Zeile je Zahlung</caption>
           <colgroup>
             <col class="col-row">
-            <col class="col-kind">
+            <col class="col-reference">
             <col class="col-date">
             <col class="col-amount">
             <col>
@@ -182,54 +186,62 @@
           <thead>
             <tr>
               <th scope="col">Zeile</th>
-              <th scope="col"><a href="#help-kind">Art</a></th>
+              <th scope="col"><a href="#help-reference">Beleg-Nr.</a></th>
               <th scope="col"><a href="#help-date">Zahlungsdatum</a></th>
               <th scope="col" class="numeric"><a href="#help-amount">Betrag</a></th>
               <th scope="col"><a href="#help-description">Beschreibung</a></th>
             </tr>
           </thead>
-          <tbody>
-            {% for row in table.rows %}
-            {% let n = row.number %}
+          {% for row in table.rows %}
+          {% let n = row.number %}
+          <tbody{% if row.has_errors() %} class="has-errors"{% endif %}>
             <tr id="row-{{ n }}">
               <th scope="row">
                 <span class="sheet-row-prefix">Zeile </span>{{ n }}
                 <input type="hidden" name="entry" value="{{ row.id }}">
               </th>
               <td>
-                <span class="cell-label" aria-hidden="true">Art</span>
-                <select id="kind-{{ n }}" name="kind" aria-label="Art, Zeile {{ n }}" aria-describedby="help-kind{% if row.kind_error.is_some() %} kind-{{ n }}-error{% endif %}"
-                  {%- if row.kind_error.is_some() %} aria-invalid="true"{% endif %}>
-                  <option value=""{% if row.kind.is_empty() %} selected{% endif %}>Bitte wählen</option>
-                  <option value="receipt"{% if row.kind == "receipt" %} selected{% endif %}>Einnahme</option>
-                  <option value="expense"{% if row.kind == "expense" %} selected{% endif %}>Ausgabe</option>
-                </select>
-                {% if let Some(error) = row.kind_error %}<p class="field-error" id="kind-{{ n }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>{% endif %}
+                <span class="cell-label" aria-hidden="true">Beleg-Nr.</span>
+                <input type="text" id="reference-{{ n }}" name="reference" aria-label="Beleg-Nr., Zeile {{ n }}" value="{{ row.reference }}" autocomplete="off"
+                  aria-describedby="help-reference{% if row.reference_error.is_some() %} reference-{{ n }}-error{% endif %}"
+                  {%- if row.reference_error.is_some() %} aria-invalid="true"{% endif %}>
               </td>
               <td>
                 <span class="cell-label" aria-hidden="true">Zahlungsdatum</span>
                 <input type="text" id="date-{{ n }}" name="date" aria-label="Zahlungsdatum, Zeile {{ n }}" value="{{ row.date }}" autocomplete="off"
                   aria-describedby="help-date{% if row.date_error.is_some() %} date-{{ n }}-error{% endif %}"
                   {%- if row.date_error.is_some() %} aria-invalid="true"{% endif %}>
-                {% if let Some(error) = row.date_error %}<p class="field-error" id="date-{{ n }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>{% endif %}
               </td>
               <td class="numeric">
                 <span class="cell-label" aria-hidden="true">Betrag in Euro</span>
                 <input type="text" id="amount-{{ n }}" name="amount" aria-label="Betrag in Euro, Zeile {{ n }}" value="{{ row.amount }}" autocomplete="off" inputmode="decimal"
-                  aria-describedby="help-amount{% if row.amount_error.is_some() %} amount-{{ n }}-error{% endif %}"
+                  aria-describedby="help-amount{% if row.amount_error.is_some() %} amount-{{ n }}-error{% endif %}{% if row.kind.is_some() %} amount-{{ n }}-kind{% endif %}"
                   {%- if row.amount_error.is_some() %} aria-invalid="true"{% endif %}>
-                {% if let Some(error) = row.amount_error %}<p class="field-error" id="amount-{{ n }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>{% endif %}
+                {% if let Some(kind) = row.kind %}<span class="cell-kind" id="amount-{{ n }}-kind">{{ kind }}</span>{% endif %}
               </td>
               <td>
                 <span class="cell-label" aria-hidden="true">Beschreibung</span>
                 <input type="text" id="description-{{ n }}" name="description" aria-label="Beschreibung, Zeile {{ n }}" value="{{ row.description }}" autocomplete="off"
                   aria-describedby="help-description{% if row.description_error.is_some() %} description-{{ n }}-error{% endif %}"
                   {%- if row.description_error.is_some() %} aria-invalid="true"{% endif %}>
-                {% if let Some(error) = row.description_error %}<p class="field-error" id="description-{{ n }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>{% endif %}
               </td>
             </tr>
-            {% endfor %}
+            {% if row.has_errors() %}
+            {% let tone = "danger" %}
+            <tr class="row-errors">
+              <td colspan="5">
+                <p>
+                  {% include "status_icon.html" %}
+                  <span class="visually-hidden">Fehler in</span> Zeile {{ n }}:
+                  {% for (id, label, error) in row.errors() %}
+                  <span id="{{ id }}-error">{{ label }}: {{ error }}</span>
+                  {% endfor %}
+                </p>
+              </td>
+            </tr>
+            {% endif %}
           </tbody>
+          {% endfor %}
         </table>
       </div>
       <div class="form-actions">

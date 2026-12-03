@@ -294,7 +294,7 @@ fn amount_message(err: AmountError) -> &'static str {
     }
 }
 
-const TOO_LARGE: &str = "Einen Betrag bis höchstens 999.999.999,99 € eingeben.";
+pub(super) const TOO_LARGE: &str = "Einen Betrag bis höchstens 999.999.999,99 € eingeben.";
 
 fn payment_amount_message(err: PaymentAmountError) -> &'static str {
     match err {

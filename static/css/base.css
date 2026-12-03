@@ -1112,8 +1112,8 @@ table.calculation tfoot td {
   inline-size: 4rem;
 }
 
-.entry-table .col-kind {
-  inline-size: 10rem;
+.entry-table .col-reference {
+  inline-size: 9rem;
 }
 
 .entry-table .col-date {
@@ -1140,9 +1140,38 @@ table.calculation tfoot td {
   font-weight: var(--sw-font-weight-regular);
 }
 
-.entry-table .field-error {
+/* The kind the sign gives, once the table has been read. */
+.cell-kind {
+  display: block;
   margin-block-start: var(--sw-space-4);
+  color: var(--sw-text-muted);
+  font-size: var(--sw-font-size-compact);
+  line-height: var(--sw-line-height-compact);
+}
+
+/* A row with errors keeps its cells as they are; the messages stand in
+   one line below it, so the columns stay aligned. */
+.entry-table tbody.has-errors > tr:first-child > :is(th, td) {
+  border-block-end: 0;
+}
+
+.entry-table .row-errors td {
+  padding-block-start: 0;
+  color: var(--sw-danger);
+  font-weight: var(--sw-font-weight-semibold);
   text-align: start;
+}
+
+.row-errors p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sw-space-4) var(--sw-space-12);
+  max-inline-size: none;
+}
+
+.row-errors .status-icon {
+  align-self: center;
 }
 
 /* Every control has a label; the column header shows it while the
@@ -1175,13 +1204,20 @@ table.calculation tfoot td {
     display: none;
   }
 
-  .entry-table tbody tr {
-    display: grid;
-    gap: var(--sw-space-12);
+  .entry-table tbody {
     margin-block-end: var(--sw-space-16);
     padding: var(--sw-space-16);
     border: 1px solid var(--sw-border);
     border-radius: var(--sw-radius-card);
+  }
+
+  .entry-table tbody tr {
+    display: grid;
+    gap: var(--sw-space-12);
+  }
+
+  .entry-table .row-errors {
+    margin-block-start: var(--sw-space-12);
   }
 
   .entry-table tbody th,

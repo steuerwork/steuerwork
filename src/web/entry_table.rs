@@ -2,17 +2,20 @@
 //! per payment, one native control per cell, so it works without
 //! JavaScript.
 //!
-//! Every row carries an entry id handed out with the table, so sending
-//! the same table twice stores its payments once. Saving checks every
-//! filled row and stores all of them in one transaction, or none: a row
-//! with an error keeps the whole table, with every value, on the page.
-//! Empty rows are left out. A date written without its year is completed
-//! to the tax year and shown completed before anything is stored.
+//! The sign of the amount tells receipts from expenses, as on a bank
+//! statement: `1.200,00` came in, `-49,90` went out. Every row carries an
+//! entry id handed out with the table, so sending the same table twice
+//! stores its payments once. Saving checks every filled row and stores all
+//! of them in one transaction, or none: a row with an error keeps the
+//! whole table, with every value, on the page. Empty rows are left out. A
+//! date written without its year is completed to the tax year and shown
+//! completed before anything is stored.
 
-use super::entries::EntryFields;
-use crate::domain::entry::Entry;
+use super::entries::{EntryFields, TOO_LARGE, kind_label};
+use crate::domain::entry::{Entry, EntryKind};
+use crate::domain::money::Eur;
 use crate::domain::period::TaxYear;
-use crate::german;
+use crate::german::{self, AmountError};
 use crate::persistence::entries::EntryId;
 
 /// Empty rows in a fresh table, and added by "Weitere Zeilen".
@@ -34,11 +37,13 @@ pub(super) enum Action {
 pub(super) struct TableRow {
     pub(super) number: usize,
     pub(super) id: String,
-    pub(super) kind: String,
+    pub(super) reference: String,
     pub(super) date: String,
     pub(super) amount: String,
     pub(super) description: String,
-    pub(super) kind_error: Option<&'static str>,
+    /// Einnahme or Ausgabe, once the amount has been read.
+    pub(super) kind: Option<&'static str>,
+    pub(super) reference_error: Option<&'static str>,
     pub(super) date_error: Option<String>,
     pub(super) amount_error: Option<&'static str>,
     pub(super) description_error: Option<&'static str>,
@@ -46,20 +51,40 @@ pub(super) struct TableRow {
 
 impl TableRow {
     fn is_empty(&self) -> bool {
-        self.kind.is_empty()
-            && self.date.trim().is_empty()
-            && self.amount.trim().is_empty()
-            && self.description.trim().is_empty()
+        [&self.reference, &self.date, &self.amount, &self.description]
+            .iter()
+            .all(|cell| cell.trim().is_empty())
     }
 
-    fn fields(&self) -> EntryFields {
-        EntryFields {
-            reference: String::new(),
-            kind: (!self.kind.is_empty()).then(|| self.kind.clone()),
-            date: self.date.clone(),
-            amount: self.amount.clone(),
-            description: self.description.clone(),
-        }
+    /// The errors of this row's cells: the id of the control, the column
+    /// name and the message.
+    pub(super) fn errors(&self) -> Vec<(String, &'static str, String)> {
+        [
+            (
+                "reference",
+                "Beleg-Nr.",
+                self.reference_error.map(str::to_owned),
+            ),
+            ("date", "Zahlungsdatum", self.date_error.clone()),
+            ("amount", "Betrag", self.amount_error.map(str::to_owned)),
+            (
+                "description",
+                "Beschreibung",
+                self.description_error.map(str::to_owned),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(id, label, error)| {
+            error.map(|error| (format!("{id}-{}", self.number), label, error))
+        })
+        .collect()
+    }
+
+    pub(super) fn has_errors(&self) -> bool {
+        self.reference_error.is_some()
+            || self.date_error.is_some()
+            || self.amount_error.is_some()
+            || self.description_error.is_some()
     }
 }
 
@@ -110,32 +135,21 @@ impl EntryTable {
 
     /// The errors of every cell, row by row, for the error summary.
     pub(super) fn errors(&self) -> Vec<CellError> {
-        let mut errors = Vec::new();
-        for row in &self.rows {
-            let cells = [
-                ("kind", "Art", row.kind_error.map(str::to_owned)),
-                ("date", "Zahlungsdatum", row.date_error.clone()),
-                ("amount", "Betrag", row.amount_error.map(str::to_owned)),
-                (
-                    "description",
-                    "Beschreibung",
-                    row.description_error.map(str::to_owned),
-                ),
-            ];
-            for (id, label, error) in cells {
-                if let Some(error) = error {
-                    errors.push(CellError {
-                        target: format!("{id}-{}", row.number),
+        self.rows
+            .iter()
+            .flat_map(|row| {
+                row.errors()
+                    .into_iter()
+                    .map(|(target, label, error)| CellError {
+                        target,
                         text: format!("Zeile {}, {label}: {error}", row.number),
-                    });
-                }
-            }
-        }
-        errors
+                    })
+            })
+            .collect()
     }
 
     pub(super) fn has_errors(&self) -> bool {
-        self.nothing || self.conflict || !self.errors().is_empty()
+        self.nothing || self.conflict || self.rows.iter().any(TableRow::has_errors)
     }
 }
 
@@ -148,7 +162,7 @@ pub(super) fn read(pairs: &[(String, String)]) -> Option<(EntryTable, Action)> {
     for (name, value) in pairs {
         let column = match name.as_str() {
             "entry" => 0,
-            "kind" => 1,
+            "reference" => 1,
             "date" => 2,
             "amount" => 3,
             "description" => 4,
@@ -166,23 +180,19 @@ pub(super) fn read(pairs: &[(String, String)]) -> Option<(EntryTable, Action)> {
     if count == 0 || count > MAX_ROWS || columns.iter().any(|column| column.len() != count) {
         return None;
     }
-    let [ids, kinds, dates, amounts, descriptions] = columns;
+    let [ids, references, dates, amounts, descriptions] = columns;
     let mut table = EntryTable::default();
     let cells = ids
         .into_iter()
-        .zip(kinds)
+        .zip(references)
         .zip(dates)
         .zip(amounts)
         .zip(descriptions);
-    for (index, ((((id, kind), date), amount), description)) in cells.enumerate() {
-        let id = EntryId::parse(id)?;
-        if !matches!(kind, "" | "receipt" | "expense") {
-            return None;
-        }
+    for (index, ((((id, reference), date), amount), description)) in cells.enumerate() {
         table.rows.push(TableRow {
             number: index + 1,
-            id: id.to_string(),
-            kind: kind.to_owned(),
+            id: EntryId::parse(id)?.to_string(),
+            reference: reference.to_owned(),
             date: date.to_owned(),
             amount: amount.to_owned(),
             description: description.to_owned(),
@@ -203,13 +213,12 @@ pub(super) enum Checked {
 }
 
 /// Checks every filled row of `table` for `year`. Completes short dates,
-/// shows readable dates and amounts in their usual form, and marks every
-/// cell that is wrong.
+/// shows readable dates and amounts in their usual form with the kind
+/// their sign gives, and marks every cell that is wrong.
 pub(super) fn check(table: &mut EntryTable, year: TaxYear) -> Checked {
     let full_year = i16::try_from(year.get()).ok();
     let mut ready = Vec::new();
     let mut filled = 0;
-    let mut wrong = false;
     for row in &mut table.rows {
         if row.is_empty() {
             continue;
@@ -222,30 +231,78 @@ pub(super) fn check(table: &mut EntryTable, year: TaxYear) -> Checked {
         if let Ok(date) = german::parse_date(&row.date) {
             row.date = german::format_date(date);
         }
-        if let Ok(amount) = german::parse_typed_amount(&row.amount) {
-            row.amount = german::amount_for_input(amount);
-        }
-        match row.fields().parse(year) {
-            Ok(entry) => {
+        let signed = read_signed(&row.amount);
+        let (kind, magnitude) = match signed {
+            Ok((kind, magnitude)) => {
+                row.kind = Some(kind_label(kind));
+                row.amount = german::amount_for_input(match kind {
+                    EntryKind::Receipt => magnitude,
+                    EntryKind::Expense => magnitude.checked_neg().unwrap_or(magnitude),
+                });
+                (kind, german::amount_for_input(magnitude))
+            }
+            // Stands in until the amount is fixed; its error is shown.
+            Err(_) => (EntryKind::Receipt, "1".to_owned()),
+        };
+        let fields = EntryFields {
+            reference: row.reference.clone(),
+            kind: Some(kind_code(kind).to_owned()),
+            date: row.date.clone(),
+            amount: magnitude,
+            description: row.description.clone(),
+        };
+        match (fields.parse(year), signed) {
+            (Ok(entry), Ok(_)) => {
                 // Checked when read.
                 if let Some(id) = EntryId::parse(&row.id) {
                     ready.push((id, entry));
                 }
             }
-            Err(errors) => {
-                wrong = true;
-                row.kind_error = errors.kind;
+            (result, signed) => {
+                let errors = result.err().unwrap_or_default();
+                row.reference_error = errors.reference;
                 row.date_error = errors.date;
-                row.amount_error = errors.amount;
+                row.amount_error = signed.err().or(errors.amount);
                 row.description_error = errors.description;
             }
         }
     }
     table.nothing = filled == 0;
-    if wrong || table.nothing || table.completed {
+    if table.has_errors() || table.completed {
         Checked::NotYet
     } else {
         Checked::Ready(ready)
+    }
+}
+
+fn kind_code(kind: EntryKind) -> &'static str {
+    match kind {
+        EntryKind::Receipt => "receipt",
+        EntryKind::Expense => "expense",
+    }
+}
+
+/// Reads a signed amount: without a sign or with `+` a receipt, with `-`
+/// an expense. Returns the kind and the amount without its sign.
+fn read_signed(text: &str) -> Result<(EntryKind, Eur), &'static str> {
+    let amount = german::parse_signed_typed_amount(text).map_err(|err| match err {
+        AmountError::Empty => {
+            "Betrag eingeben, zum Beispiel 1.200,00 für eine Einnahme oder -49,90 für eine Ausgabe."
+        }
+        AmountError::DotAsDecimal | AmountError::Format => {
+            "Betrag wie 1.234,50 eingeben, mit Minus davor für eine Ausgabe, zum Beispiel -49,90."
+        }
+        AmountError::TooLarge => TOO_LARGE,
+    })?;
+    if amount == Eur::ZERO {
+        Err("Ein Betrag von 0,00 € ist keine Zahlung.")
+    } else if amount.is_negative() {
+        Ok((
+            EntryKind::Expense,
+            amount.checked_neg().map_err(|_| TOO_LARGE)?,
+        ))
+    } else {
+        Ok((EntryKind::Receipt, amount))
     }
 }
 
@@ -265,14 +322,14 @@ mod tests {
 
     fn row(
         id: &str,
-        kind: &str,
+        reference: &str,
         date: &str,
         amount: &str,
         description: &str,
     ) -> Vec<(String, String)> {
         pairs(&[
             ("entry", id),
-            ("kind", kind),
+            ("reference", reference),
             ("date", date),
             ("amount", amount),
             ("description", description),
@@ -286,7 +343,7 @@ mod tests {
     #[test]
     fn rows_are_read_in_order_and_must_be_whole() {
         let sent = [
-            row(ID1, "expense", "1.2.2026", "12,5", "Porto"),
+            row(ID1, "RE-1", "1.2.2026", "-12,5", "Porto"),
             row(ID2, "", "", "", ""),
         ]
         .concat();
@@ -294,7 +351,7 @@ mod tests {
         assert_eq!(action, Action::Save);
         assert_eq!(table.rows.len(), 2);
         assert_eq!(table.rows[0].number, 1);
-        assert_eq!(table.rows[0].description, "Porto");
+        assert_eq!(table.rows[0].reference, "RE-1");
         assert_eq!(table.rows[1].id, ID2);
 
         let mut missing = sent.clone();
@@ -304,10 +361,6 @@ mod tests {
             read(&row("123", "", "", "", "")).is_none(),
             "a malformed id"
         );
-        assert!(
-            read(&row(ID1, "gift", "", "", "")).is_none(),
-            "an unknown kind"
-        );
         assert!(read(&[]).is_none());
         let more = [row(ID1, "", "", "", ""), pairs(&[("action", "more")])].concat();
         assert_eq!(read(&more).unwrap().1, Action::MoreRows);
@@ -315,34 +368,54 @@ mod tests {
 
     #[test]
     fn too_many_rows_are_refused() {
-        let id = EntryId::parse(ID1).unwrap();
         let rows: Vec<_> = (0..=MAX_ROWS)
-            .flat_map(|_| row(&id.to_string(), "", "", "", ""))
+            .flat_map(|_| row(ID1, "", "", "", ""))
             .collect();
         assert!(read(&rows).is_none());
     }
 
     #[test]
-    fn filled_rows_are_checked_and_empty_ones_left_out() {
+    fn the_sign_tells_receipts_from_expenses() {
         let sent = [
-            row(ID1, "expense", "01.02.2026", "12,5", " Porto "),
-            row(ID2, "", " ", "", ""),
+            row(ID1, " RE-7 ", "01.02.2026", "-12.5", " Porto "),
+            row(ID2, "", "03.02.2026", "+1 200", "Honorar"),
         ]
         .concat();
         let (mut table, _) = read(&sent).unwrap();
         let Checked::Ready(ready) = check(&mut table, year()) else {
             panic!("refused a valid table");
         };
-        assert_eq!(ready.len(), 1);
+        assert_eq!(ready.len(), 2);
+        assert_eq!(ready[0].1.kind, EntryKind::Expense);
         assert_eq!(ready[0].1.amount.get().cents(), 1_250);
-        assert_eq!(table.rows[0].amount, "12,50");
+        assert_eq!(ready[0].1.reference.as_ref().unwrap().as_str(), "RE-7");
+        assert_eq!(ready[1].1.kind, EntryKind::Receipt);
+        assert_eq!(ready[1].1.amount.get().cents(), 120_000);
+        assert_eq!(ready[1].1.reference, None);
+        assert_eq!(table.rows[0].amount, "-12,50");
+        assert_eq!(table.rows[0].kind, Some("Ausgabe"));
+        assert_eq!(table.rows[1].amount, "1.200,00");
+        assert_eq!(table.rows[1].kind, Some("Einnahme"));
+    }
+
+    #[test]
+    fn a_row_with_only_a_reference_is_checked() {
+        let (mut table, _) =
+            read(&[row(ID1, "RE-1", "", "", ""), row(ID2, "", "", "", "")].concat()).unwrap();
+        assert!(matches!(check(&mut table, year()), Checked::NotYet));
+        let targets: Vec<String> = table
+            .errors()
+            .into_iter()
+            .map(|error| error.target)
+            .collect();
+        assert_eq!(targets, ["date-1", "amount-1", "description-1"]);
     }
 
     #[test]
     fn every_wrong_cell_is_marked_and_listed() {
         let sent = [
-            row(ID1, "", "31.04.2026", "12,505", "x"),
-            row(ID2, "receipt", "01.01.2025", "-5", ""),
+            row(ID1, &"x".repeat(51), "31.04.2026", "12,505", "x"),
+            row(ID2, "", "01.01.2025", "0", ""),
         ]
         .concat();
         let (mut table, _) = read(&sent).unwrap();
@@ -352,7 +425,7 @@ mod tests {
         assert_eq!(
             targets,
             [
-                "kind-1",
+                "reference-1",
                 "date-1",
                 "amount-1",
                 "date-2",
@@ -365,15 +438,22 @@ mod tests {
                 .text
                 .starts_with("Zeile 1, Zahlungsdatum: Diesen Tag gibt es")
         );
+        assert!(errors[2].text.contains("mit Minus davor für eine Ausgabe"));
+        assert_eq!(
+            errors[4].text,
+            "Zeile 2, Betrag: Ein Betrag von 0,00 € ist keine Zahlung."
+        );
         assert!(table.has_errors());
+        assert!(table.rows[0].has_errors());
         // Values stay as typed where they can't be read.
         assert_eq!(table.rows[0].date, "31.04.2026");
         assert_eq!(table.rows[0].amount, "12,505");
+        assert_eq!(table.rows[0].kind, None);
     }
 
     #[test]
     fn short_dates_are_completed_and_shown_before_storing() {
-        let sent = row(ID1, "receipt", "15.1.", "100", "Honorar");
+        let sent = row(ID1, "", "15.1.", "100", "Honorar");
         let (mut table, _) = read(&sent).unwrap();
         assert!(matches!(check(&mut table, year()), Checked::NotYet));
         assert!(table.completed);
@@ -383,7 +463,7 @@ mod tests {
         // Sent again as shown, it is ready.
         let again = row(
             ID1,
-            "receipt",
+            "",
             &table.rows[0].date,
             &table.rows[0].amount,
             "Honorar",
@@ -394,7 +474,7 @@ mod tests {
 
     #[test]
     fn a_table_without_filled_rows_says_so() {
-        let (mut table, _) = read(&row(ID1, "", "", "", "")).unwrap();
+        let (mut table, _) = read(&row(ID1, " ", "", "", "")).unwrap();
         assert!(matches!(check(&mut table, year()), Checked::NotYet));
         assert!(table.nothing);
         assert!(table.has_errors());

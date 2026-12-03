@@ -22,12 +22,12 @@ type Kind = "Einnahme" | "Ausgabe";
 
 /** The control of a cell in the table for new payments. */
 const cell = (page: Page, column: string, row: number) =>
-  page.getByRole(column === "Art" ? "combobox" : "textbox", { name: `${column}, Zeile ${row}`, exact: true });
+  page.getByRole("textbox", { name: `${column}, Zeile ${row}`, exact: true });
 
+/** Fills a row; an Ausgabe gets a minus sign, as in the table. */
 async function fillEntry(page: Page, kind: Kind, date: string, amount: string, description: string, row = 1) {
-  await cell(page, "Art", row).selectOption({ label: kind });
   await cell(page, "Zahlungsdatum", row).fill(date);
-  await cell(page, "Betrag in Euro", row).fill(amount);
+  await cell(page, "Betrag in Euro", row).fill(kind === "Ausgabe" ? `-${amount}` : amount);
   await cell(page, "Beschreibung", row).fill(description);
 }
 
@@ -120,7 +120,8 @@ test.describe("the table without JavaScript", () => {
     await expect(page.getByRole("heading", { name: "2 Zahlungen gespeichert" })).toBeVisible();
     await expect(page.locator("table.entries tbody tr")).toHaveCount(2);
     await expect(total(page, "Ausgaben")).toHaveText("49,90 € aus 1 Eintrag");
-    await expect(cell(page, "Art", 1)).toHaveValue("");
+    await expect(cell(page, "Beschreibung", 1)).toHaveValue("");
+    await expect(page.locator("table.entries")).toContainText("Ausgabe");
   });
 
   test("more rows keep what was typed", async ({ page }) => {
@@ -175,13 +176,13 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page).toHaveTitle(/^Fehler: /);
       const summary = page.locator(".error-summary");
       await expect(summary).toBeFocused();
-      await expect(summary.getByRole("link")).toHaveCount(4);
+      await expect(summary.getByRole("link")).toHaveCount(3);
       await expectNoAxeViolations(page);
 
       const amount = cell(page, "Betrag in Euro", 2);
       await expect(amount).toHaveValue("12,505");
       await expect(amount).toHaveAccessibleDescription(/Betrag wie 1\.234,50 eingeben/);
-      await expect(amount).toHaveAccessibleDescription(/Ob Geld ein- oder ausging, sagt die Art/);
+      await expect(amount).toHaveAccessibleDescription(/bezahltes mit Minus davor/);
       await summary.getByRole("link", { name: /Zeile 2, Betrag: Betrag wie 1\.234,50/ }).click();
       await expect(amount).toBeFocused();
 
@@ -207,9 +208,8 @@ test("the keyboard alone adds an entry", async ({ page }) => {
   await page.getByRole("link", { name: "Zahlungen eintragen" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#new-title$/);
-  await cell(page, "Art", 1).focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(cell(page, "Art", 1)).toHaveValue("receipt");
+  await cell(page, "Beleg-Nr.", 1).focus();
+  await page.keyboard.type("RE-7");
   await page.keyboard.press("Tab");
   await expect(cell(page, "Zahlungsdatum", 1)).toBeFocused();
   await page.keyboard.type("15.03.2026");
@@ -218,7 +218,7 @@ test("the keyboard alone adds an entry", async ({ page }) => {
   await page.keyboard.press("Tab");
   await page.keyboard.type("Honorar");
   await page.keyboard.press("Tab");
-  await expect(cell(page, "Art", 2)).toBeFocused();
+  await expect(cell(page, "Beleg-Nr.", 2)).toBeFocused();
   // Enter in a field saves, as with any form.
   await cell(page, "Beschreibung", 1).focus();
   await page.keyboard.press("Enter");

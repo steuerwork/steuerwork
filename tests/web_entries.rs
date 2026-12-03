@@ -100,10 +100,33 @@ fn form(id: &str, kind: &str, date: &str, amount: &str, description: &str) -> St
     )
 }
 
+/// One row of the table for new payments, as the browser sends it.
+fn row(id: &str, reference: &str, date: &str, amount: &str, description: &str) -> String {
+    form(id, "", date, amount, description).replacen(
+        "kind=&",
+        &format!("reference={}&", encode(reference)),
+        1,
+    )
+}
+
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 /// Adds an entry through a table of one row and checks it was stored.
 async fn add(pool: &PgPool, list: &str, kind: &str, date: &str, amount: &str, description: &str) {
     let id = new_form_id(pool, list).await;
-    let reply = post(pool, list, &form(&id, kind, date, amount, description)).await;
+    let signed = if kind == "expense" {
+        format!("-{amount}")
+    } else {
+        amount.to_owned()
+    };
+    let reply = post(pool, list, &row(&id, "", date, &signed, description)).await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
     assert_eq!(reply.location, Some(format!("{list}?saved=1")));
 }
@@ -139,11 +162,9 @@ async fn the_table_starts_with_empty_rows_and_explains_its_columns(pool: PgPool)
     let body = &reply.body;
     let ids = row_ids(body);
     assert_eq!(ids.len(), 5);
-    assert_eq!(
-        body.matches(r#"<option value="" selected>Bitte wählen</option>"#)
-            .count(),
-        5
-    );
+    assert!(!body.contains(r#"name="kind""#), "the sign gives the kind");
+    assert!(body.contains(r#"aria-label="Beleg-Nr., Zeile 1""#));
+    assert!(body.contains("bezahltes mit\n          Minus davor, zum Beispiel -49,90"));
     assert!(body.contains(r#"<input type="text" id="amount-5" name="amount" aria-label="Betrag in Euro, Zeile 5" value="" autocomplete="off" inputmode="decimal""#));
     // Each control is named by its column and row and described by the
     // column's explanation.
@@ -166,9 +187,9 @@ async fn filled_rows_are_stored_together_and_empty_ones_left_out(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     let ids = row_ids(&get(&pool, &list).await.body);
     let table = [
-        form(&ids[0], "receipt", "15.03.2026", "1.200", "Honorar"),
-        form(&ids[1], "", "", "", ""),
-        form(&ids[2], "expense", "2026-02-01", "49,9", "Software"),
+        row(&ids[0], "RE-1", "15.03.2026", "1.200", "Honorar"),
+        row(&ids[1], "", "", "", ""),
+        row(&ids[2], "", "2026-02-01", "-49,9", "Software"),
     ]
     .join("&");
     let reply = post(&pool, &list, &table).await;
@@ -178,6 +199,7 @@ async fn filled_rows_are_stored_together_and_empty_ones_left_out(pool: PgPool) {
     assert!(page.contains("2 Zahlungen gespeichert"));
     assert!(page.contains("1.200,00\u{a0}€</span> aus 1 Eintrag"));
     assert!(page.contains("49,90\u{a0}€</span> aus 1 Eintrag"));
+    assert!(page.contains(r#"<td class="reference">RE-1</td>"#));
     assert!(!get(&pool, &list).await.body.contains("gespeichert</h2>"));
 }
 
@@ -186,8 +208,8 @@ async fn one_wrong_row_keeps_the_whole_table(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     let ids = row_ids(&get(&pool, &list).await.body);
     let table = [
-        form(&ids[0], "receipt", "15.03.2026", "100", "Honorar"),
-        form(&ids[1], "expense", "1.2.2025", "12,505", "Porto"),
+        row(&ids[0], "", "15.03.2026", "100", "Honorar"),
+        row(&ids[1], "", "1.2.2025", "-12,505", "Porto"),
     ]
     .join("&");
     let reply = post(&pool, &list, &table).await;
@@ -204,9 +226,12 @@ async fn one_wrong_row_keeps_the_whole_table(pool: PgPool) {
     // Every value stays, readable ones in their usual form.
     assert!(body.contains(r#"value="100,00""#));
     assert!(body.contains(r#"value="01.02.2025""#));
-    assert!(body.contains(r#"value="12,505""#));
+    assert!(body.contains(r#"value="-12,505""#));
     assert!(body.contains(&format!(r#"name="entry" value="{}""#, ids[1])));
     assert!(body.contains(r#"aria-describedby="help-amount amount-2-error" aria-invalid="true""#));
+    // A readable amount shows the kind its sign gives.
+    assert!(body.contains(r#"aria-describedby="help-amount amount-1-kind""#));
+    assert!(body.contains(r#"<span class="cell-kind" id="amount-1-kind">Einnahme</span>"#));
     assert!(
         get(&pool, &list)
             .await
@@ -219,12 +244,7 @@ async fn one_wrong_row_keeps_the_whole_table(pool: PgPool) {
 async fn short_dates_are_completed_and_shown_before_storing(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     let id = new_form_id(&pool, &list).await;
-    let reply = post(
-        &pool,
-        &list,
-        &form(&id, "receipt", "15.3.", "100", "Honorar"),
-    )
-    .await;
+    let reply = post(&pool, &list, &row(&id, "", "15.3.", "100", "Honorar")).await;
     assert_eq!(reply.status, StatusCode::OK);
     assert!(
         reply
@@ -242,7 +262,7 @@ async fn short_dates_are_completed_and_shown_before_storing(pool: PgPool) {
     let reply = post(
         &pool,
         &list,
-        &form(&id, "receipt", "15.03.2026", "100,00", "Honorar"),
+        &row(&id, "", "15.03.2026", "100,00", "Honorar"),
     )
     .await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER);
@@ -252,10 +272,7 @@ async fn short_dates_are_completed_and_shown_before_storing(pool: PgPool) {
 async fn more_rows_keep_what_was_typed(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     let ids = row_ids(&get(&pool, &list).await.body);
-    let table = format!(
-        "{}&action=more",
-        form(&ids[0], "expense", "1.2.", "12,5", "Porto")
-    );
+    let table = format!("{}&action=more", row(&ids[0], "", "1.2.", "-12,5", "Porto"));
     let reply = post(&pool, &list, &table).await;
     assert_eq!(reply.status, StatusCode::OK);
     let body = &reply.body;
@@ -274,12 +291,12 @@ async fn more_rows_keep_what_was_typed(pool: PgPool) {
 async fn a_table_without_filled_rows_is_explained(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     let id = new_form_id(&pool, &list).await;
-    let reply = post(&pool, &list, &form(&id, "", " ", "", "")).await;
+    let reply = post(&pool, &list, &row(&id, " ", "", "", "")).await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(
         reply
             .body
-            .contains(r##"<a href="#kind-1">Keine Zahlung eingetragen."##)
+            .contains(r##"<a href="#date-1">Keine Zahlung eingetragen."##)
     );
 }
 
@@ -322,7 +339,7 @@ async fn two_entries_are_listed_with_their_totals(pool: PgPool) {
 async fn sending_the_same_form_twice_stores_one_entry(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     let id = new_form_id(&pool, &list).await;
-    let sent = form(&id, "receipt", "15.03.2026", "100", "Honorar");
+    let sent = row(&id, "", "15.03.2026", "100", "Honorar");
     for _ in 0..2 {
         let reply = post(&pool, &list, &sent).await;
         assert_eq!(reply.status, StatusCode::SEE_OTHER);
@@ -332,7 +349,7 @@ async fn sending_the_same_form_twice_stores_one_entry(pool: PgPool) {
     assert!(body.contains("100,00\u{a0}€</span> aus 1 Eintrag"));
 
     // The same table changed and sent again is refused, not stored twice.
-    let changed = form(&id, "receipt", "15.03.2026", "200", "Honorar");
+    let changed = row(&id, "", "15.03.2026", "200", "Honorar");
     let reply = post(&pool, &list, &changed).await;
     assert_eq!(reply.status, StatusCode::CONFLICT);
     assert!(
@@ -352,25 +369,29 @@ async fn invalid_input_is_shown_again_with_every_error(pool: PgPool) {
     let reply = post(
         &pool,
         &list,
-        &format!("entry={id}&kind=&date=31.04.2026&amount=12,505&description=+Rest+"),
+        &format!("entry={id}&reference=&date=31.04.2026&amount=12,505&description=+Rest+"),
     )
     .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     let body = &reply.body;
     assert!(body.contains("<title>Fehler: Einnahmen und Ausgaben"));
     assert!(body.contains("Nichts gespeichert"));
+    assert!(body.contains(
+        r##"<a href="#date-1">Zeile 1, Zahlungsdatum: Diesen Tag gibt es im Kalender nicht. Zahlungsdatum prüfen.</a>"##
+    ));
     assert!(
-        body.contains(r##"<a href="#kind-1">Zeile 1, Art: Einnahme oder Ausgabe auswählen.</a>"##)
+        body.contains(r##"<a href="#amount-1">Zeile 1, Betrag: Betrag wie 1.234,50 eingeben"##)
     );
-    assert!(body.contains("Diesen Tag gibt es im Kalender nicht."));
-    assert!(body.contains("Betrag wie 1.234,50 eingeben"));
+    // Below the row, each message with the id its control refers to.
+    assert!(body.contains(r#"<tr class="row-errors">"#));
+    assert!(body.contains(r#"<span id="date-1-error">Zahlungsdatum: Diesen Tag gibt es"#));
     assert!(!body.contains(r#"id="description-1-error""#));
     // What was entered stays, and the same id keeps the form idempotent.
     assert!(body.contains(r#"value="31.04.2026""#));
     assert!(body.contains(r#"value="12,505""#));
     assert!(body.contains(r#"value=" Rest ""#));
     assert!(body.contains(&format!(r#"name="entry" value="{id}""#)));
-    assert_eq!(body.matches(r#"aria-invalid="true""#).count(), 3);
+    assert_eq!(body.matches(r#"aria-invalid="true""#).count(), 2);
 
     let body = get(&pool, &list).await.body;
     assert!(body.contains("Noch keine Einnahmen oder Ausgaben erfasst."));
@@ -381,7 +402,7 @@ async fn payments_from_another_year_are_refused(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     for date in ["31.12.2025", "01.01.2027"] {
         let id = new_form_id(&pool, &list).await;
-        let reply = post(&pool, &list, &form(&id, "expense", date, "10", "Miete")).await;
+        let reply = post(&pool, &list, &row(&id, "", date, "-10", "Miete")).await;
         assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{date}");
         assert!(
             reply
@@ -395,19 +416,14 @@ async fn payments_from_another_year_are_refused(pool: PgPool) {
 async fn zero_and_ambiguous_amounts_are_refused(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     for (amount, message) in [
-        ("0", "Einen Betrag über 0,00 € eingeben."),
-        ("-5", "ohne Vorzeichen"),
-        ("1,234", "Komma vor den Cent"),
-        ("12 50", "Punkte nur zwischen Tausendern"),
-        ("1000000000", "höchstens 999.999.999,99 €"),
+        ("0", "Ein Betrag von 0,00 € ist keine Zahlung."),
+        ("--5", "mit Minus davor für eine Ausgabe"),
+        ("1,234", "mit Minus davor für eine Ausgabe"),
+        ("12 50", "mit Minus davor für eine Ausgabe"),
+        ("-1000000000", "höchstens 999.999.999,99 €"),
     ] {
         let id = new_form_id(&pool, &list).await;
-        let reply = post(
-            &pool,
-            &list,
-            &form(&id, "expense", "02.01.2026", amount, "x"),
-        )
-        .await;
+        let reply = post(&pool, &list, &row(&id, "", "02.01.2026", amount, "x")).await;
         assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{amount}");
         assert!(reply.body.contains(message), "{amount}");
     }
@@ -417,7 +433,7 @@ async fn zero_and_ambiguous_amounts_are_refused(pool: PgPool) {
 async fn a_malformed_entry_id_is_a_bad_request(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     for id in ["", "123", "0195F0A0-0000-7000-8000-000000000000"] {
-        let reply = post(&pool, &list, &form(id, "expense", "02.01.2026", "1", "x")).await;
+        let reply = post(&pool, &list, &row(id, "", "02.01.2026", "-1", "x")).await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{id:?}");
     }
 }
@@ -456,11 +472,11 @@ async fn unknown_and_foreign_cases_are_not_found(pool: PgPool) {
             Request::post(&list)
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .header("sec-fetch-site", "same-origin")
-                .body(Body::from(form(
+                .body(Body::from(row(
                     &new_id.to_string(),
-                    "expense",
+                    "",
                     "02.01.2026",
-                    "1",
+                    "-1",
                     "x",
                 ))),
         ] {
@@ -492,7 +508,7 @@ async fn a_case_without_year_takes_no_entries(pool: PgPool) {
     assert!(!reply.body.contains("Neue Zahlungen"));
     assert!(!reply.body.contains(r#"name="entry""#));
     let id = entries::new_id(&pool).await.unwrap().to_string();
-    let reply = post(&pool, &list, &form(&id, "expense", "02.01.2026", "1", "x")).await;
+    let reply = post(&pool, &list, &row(&id, "", "02.01.2026", "-1", "x")).await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER);
     assert_eq!(reply.location.as_deref(), Some(list.as_str()));
 }
