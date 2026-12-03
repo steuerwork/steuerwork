@@ -136,6 +136,45 @@ test.describe("the table without JavaScript", () => {
   });
 });
 
+test.describe("the table as a grid", () => {
+  test.use({ viewport: { width: 1440, height: 1000 } });
+
+  test("cells keep their size with errors, which show on focus", async ({ page }) => {
+    await openNewCase(page);
+    const date = cell(page, "Zahlungsdatum", 2);
+    const before = (await date.boundingBox())!;
+    await date.fill("1.2.25");
+    await cell(page, "Betrag in Euro", 2).fill("-12,5");
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(date).toHaveAttribute("aria-invalid", "true");
+    const after = (await date.boundingBox())!;
+    expect(after.height).toBe(before.height);
+    expect(after.width).toBe(before.width);
+
+    const bubble = page.locator("#date-2-error");
+    await page.mouse.move(0, 0);
+    expect((await bubble.boundingBox())!.width).toBeLessThanOrEqual(1);
+    await date.focus();
+    await expect(bubble).toBeVisible();
+    expect((await bubble.boundingBox())!.width).toBeGreaterThan(100);
+    await expect(bubble).toContainText("vierstelliges Jahr");
+  });
+
+  test("a column is widened with the header's resize handle", async ({ page }) => {
+    await openNewCase(page);
+    const head = page.locator(".col-date");
+    await head.scrollIntoViewIfNeeded();
+    const date = cell(page, "Zahlungsdatum", 1);
+    const before = (await date.boundingBox())!.width;
+    const box = (await head.boundingBox())!;
+    await page.mouse.move(box.x + box.width - 4, box.y + box.height - 4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 76, box.y + box.height - 4, { steps: 8 });
+    await page.mouse.up();
+    expect((await date.boundingBox())!.width).toBeGreaterThan(before + 60);
+  });
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} theme`, () => {
     test.use({ colorScheme: scheme });

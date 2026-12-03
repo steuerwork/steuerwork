@@ -165,7 +165,7 @@ async fn the_table_starts_with_empty_rows_and_explains_its_columns(pool: PgPool)
     assert!(!body.contains(r#"name="kind""#), "the sign gives the kind");
     assert!(body.contains(r#"aria-label="Beleg-Nr., Zeile 1""#));
     assert!(body.contains("bezahltes mit\n          Minus davor, zum Beispiel -49,90"));
-    assert!(body.contains(r#"<input type="text" id="amount-5" name="amount" aria-label="Betrag in Euro, Zeile 5" value="" autocomplete="off" inputmode="decimal""#));
+    assert!(body.contains(r#"<input type="text" id="amount-5" name="amount" size="1" aria-label="Betrag in Euro, Zeile 5" value="" autocomplete="off" inputmode="decimal""#));
     // Each control is named by its column and row and described by the
     // column's explanation.
     assert!(body.contains(r#"<span class="cell-label" aria-hidden="true">Zahlungsdatum</span>"#));
@@ -229,9 +229,8 @@ async fn one_wrong_row_keeps_the_whole_table(pool: PgPool) {
     assert!(body.contains(r#"value="-12,505""#));
     assert!(body.contains(&format!(r#"name="entry" value="{}""#, ids[1])));
     assert!(body.contains(r#"aria-describedby="help-amount amount-2-error" aria-invalid="true""#));
-    // A readable amount shows the kind its sign gives.
-    assert!(body.contains(r#"aria-describedby="help-amount amount-1-kind""#));
-    assert!(body.contains(r#"<span class="cell-kind" id="amount-1-kind">Einnahme</span>"#));
+    // The sign alone tells the kind; no label repeats it.
+    assert!(!body.contains("cell-kind"));
     assert!(
         get(&pool, &list)
             .await
@@ -383,8 +382,9 @@ async fn invalid_input_is_shown_again_with_every_error(pool: PgPool) {
         body.contains(r##"<a href="#amount-1">Zeile 1, Betrag: Betrag wie 1.234,50 eingeben"##)
     );
     // Below the row, each message with the id its control refers to.
-    assert!(body.contains(r#"<tr class="row-errors">"#));
-    assert!(body.contains(r#"<span id="date-1-error">Zahlungsdatum: Diesen Tag gibt es"#));
+    // Each message sits in its cell, referenced by the control.
+    assert!(body.contains(r#"<td class="cell cell-invalid">"#));
+    assert!(body.contains(r#"<span class="cell-error" id="date-1-error">Diesen Tag gibt es"#));
     assert!(!body.contains(r#"id="description-1-error""#));
     // What was entered stays, and the same id keeps the form idempotent.
     assert!(body.contains(r#"value="31.04.2026""#));

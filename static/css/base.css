@@ -1094,6 +1094,8 @@ table.calculation tfoot td {
   margin-block-end: 0;
 }
 
+/* The table scrolls sideways on its own when its columns are wider than
+   the page; no padding, so a cell's bubble shows within it. */
 .sheet-scroll {
   overflow-x: auto;
 }
@@ -1104,29 +1106,87 @@ table.calculation tfoot td {
   gap: var(--sw-space-16);
 }
 
+/* A grid like a spreadsheet: every cell one native control filling it,
+   grid lines strong enough (3:1) to show where each control is, fixed
+   cell heights. Text longer than a cell scrolls inside it. */
 .entry-table {
-  table-layout: fixed;
+  inline-size: max-content;
+  min-inline-size: 100%;
+  border: 1px solid var(--sw-control-border);
+  border-collapse: collapse;
+  background: var(--sw-surface);
 }
 
-.entry-table .col-row {
-  inline-size: 4rem;
+.entry-table :is(th, td) {
+  padding: 0;
+  border: 1px solid var(--sw-control-border);
 }
 
-.entry-table .col-reference {
+.entry-table thead th,
+.entry-table tbody th {
+  background: var(--sw-surface-muted);
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+.entry-table thead th {
+  vertical-align: bottom;
+}
+
+.entry-table .row-head {
+  padding: var(--sw-space-8);
+}
+
+.entry-table tbody th {
+  min-inline-size: 3.5rem;
+  padding-inline: var(--sw-space-8);
+  text-align: center;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Each column header is a box the user can widen or narrow with the
+   browser's own resize handle; the column follows its width. */
+.col-resize {
+  min-inline-size: 4rem;
+  padding: var(--sw-space-8);
+  overflow: hidden;
+  resize: horizontal;
+  white-space: nowrap;
+}
+
+.col-reference {
   inline-size: 9rem;
 }
 
-.entry-table .col-date {
-  inline-size: 9.5rem;
+.col-date {
+  inline-size: 9rem;
 }
 
-.entry-table .col-amount {
-  inline-size: 9.5rem;
+.col-amount {
+  inline-size: 9rem;
 }
 
-.entry-table input,
-.entry-table select {
+.col-description {
+  inline-size: 16rem;
+}
+
+.entry-table .cell {
+  position: relative;
+}
+
+.entry-table .cell input {
+  display: block;
   inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--sw-target-min);
+  padding-inline: var(--sw-space-8);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.entry-table .cell input:focus-visible {
+  outline-offset: calc(-1 * var(--sw-focus-ring-width));
 }
 
 .entry-table .numeric input {
@@ -1134,49 +1194,32 @@ table.calculation tfoot td {
   font-variant-numeric: tabular-nums;
 }
 
-/* The row number stands level with the controls, also above an error. */
-.entry-table tbody th {
-  padding-block-start: calc(var(--sw-space-8) + (var(--sw-target-min) - 1lh) / 2);
-  font-weight: var(--sw-font-weight-regular);
+/* A wrong cell keeps its size: an outline inside it and a corner mark,
+   as spreadsheets mark a comment. Its message is in the cell too, shown
+   as a bubble over the cells below while the cell has focus or the
+   pointer; otherwise only screen readers and the summary carry it. */
+.entry-table .cell-invalid input {
+  outline: 2px solid var(--sw-danger);
+  outline-offset: -2px;
 }
 
-/* The kind the sign gives, once the table has been read. */
-.cell-kind {
-  display: block;
-  margin-block-start: var(--sw-space-4);
-  color: var(--sw-text-muted);
-  font-size: var(--sw-font-size-compact);
-  line-height: var(--sw-line-height-compact);
+.entry-table .cell-invalid input:focus-visible {
+  outline: var(--sw-focus-ring-width) solid var(--sw-focus);
+  outline-offset: calc(-1 * var(--sw-focus-ring-width));
 }
 
-/* A row with errors keeps its cells as they are; the messages stand in
-   one line below it, so the columns stay aligned. */
-.entry-table tbody.has-errors > tr:first-child > :is(th, td) {
-  border-block-end: 0;
+.entry-table .cell-invalid::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 1;
+  border-block-start: 0.6rem solid var(--sw-danger);
+  border-inline-end: 0.6rem solid transparent;
+  pointer-events: none;
 }
 
-.entry-table .row-errors td {
-  padding-block-start: 0;
-  color: var(--sw-danger);
-  font-weight: var(--sw-font-weight-semibold);
-  text-align: start;
-}
-
-.row-errors p {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sw-space-4) var(--sw-space-12);
-  max-inline-size: none;
-}
-
-.row-errors .status-icon {
-  align-self: center;
-}
-
-/* Every control has a label; the column header shows it while the
-   columns stand side by side, so the label is only for screen readers
-   then. The same goes for the word before the row number. */
+.cell-error,
 .cell-label,
 .sheet-row-prefix {
   position: absolute;
@@ -1190,6 +1233,39 @@ table.calculation tfoot td {
   border: 0;
 }
 
+.entry-table .cell-invalid:is(:hover, :focus-within) .cell-error {
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: 2;
+  inline-size: max-content;
+  max-inline-size: 18rem;
+  block-size: auto;
+  margin: 0;
+  padding: var(--sw-space-8) var(--sw-space-12);
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  border: 2px solid var(--sw-danger);
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-surface);
+  color: var(--sw-danger);
+  font-weight: var(--sw-font-weight-semibold);
+  text-align: start;
+  box-shadow: var(--sw-shadow-card);
+}
+
+/* In the last rows the bubble opens upwards, so the table's scroll area
+   doesn't cut it off; in the last column it aligns to the right. */
+.entry-table .near-end .cell-invalid:is(:hover, :focus-within) .cell-error {
+  inset-block: auto 100%;
+}
+
+.entry-table .cell-invalid:last-child:is(:hover, :focus-within) .cell-error {
+  inset-inline: auto 0;
+}
+
+/* Narrow: every row a card with visible labels and its messages below
+   each field, as in any form. */
 @container entry-table (inline-size < 44rem) {
   .entry-table,
   .entry-table tbody,
@@ -1199,52 +1275,75 @@ table.calculation tfoot td {
     display: block;
   }
 
-  .entry-table thead,
-  .entry-table colgroup {
-    display: none;
+  .entry-table {
+    inline-size: auto;
+    border: 0;
+    background: transparent;
   }
 
-  .entry-table tbody {
-    margin-block-end: var(--sw-space-16);
-    padding: var(--sw-space-16);
-    border: 1px solid var(--sw-border);
-    border-radius: var(--sw-radius-card);
+  .entry-table thead {
+    display: none;
   }
 
   .entry-table tbody tr {
     display: grid;
     gap: var(--sw-space-12);
+    margin-block-end: var(--sw-space-16);
+    padding: var(--sw-space-16);
+    border: 1px solid var(--sw-border);
+    border-radius: var(--sw-radius-card);
+    background: var(--sw-surface);
   }
 
-  .entry-table .row-errors {
-    margin-block-start: var(--sw-space-12);
-  }
-
-  .entry-table tbody th,
-  .entry-table td {
-    padding: 0;
+  .entry-table :is(th, td) {
     border: 0;
-    text-align: start;
+    background: transparent;
   }
 
   .entry-table tbody th {
-    font-weight: var(--sw-font-weight-semibold);
+    padding: 0;
+    background: transparent;
+    text-align: start;
+  }
+
+  .entry-table .cell input {
+    border: 1px solid var(--sw-control-border);
+    border-radius: var(--sw-radius-control);
+    background: var(--sw-surface);
+  }
+
+  .entry-table .cell-invalid::before {
+    content: none;
   }
 
   .cell-label,
-  .sheet-row-prefix {
+  .sheet-row-prefix,
+  .entry-table .cell-error,
+  .entry-table .cell-invalid:is(:hover, :focus-within) .cell-error {
     position: static;
     inline-size: auto;
+    max-inline-size: none;
     block-size: auto;
     margin: 0;
+    padding: 0;
     overflow: visible;
     clip-path: none;
     white-space: normal;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   .cell-label {
     display: block;
     margin-block-end: var(--sw-space-4);
+    font-weight: var(--sw-font-weight-semibold);
+  }
+
+  .entry-table .cell-error {
+    display: block;
+    margin-block-start: var(--sw-space-4);
+    color: var(--sw-danger);
     font-weight: var(--sw-font-weight-semibold);
   }
 }

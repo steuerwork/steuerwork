@@ -3,7 +3,8 @@
 //! JavaScript.
 //!
 //! The sign of the amount tells receipts from expenses, as on a bank
-//! statement: `1.200,00` came in, `-49,90` went out. Every row carries an
+//! statement: `1.200,00` came in, `-49,90` went out; the sign shows it,
+//! so no label repeats it. Every row carries an
 //! entry id handed out with the table, so sending the same table twice
 //! stores its payments once. Saving checks every filled row and stores all
 //! of them in one transaction, or none: a row with an error keeps the
@@ -11,7 +12,7 @@
 //! date written without its year is completed to the tax year and shown
 //! completed before anything is stored.
 
-use super::entries::{EntryFields, TOO_LARGE, kind_label};
+use super::entries::{EntryFields, TOO_LARGE};
 use crate::domain::entry::{Entry, EntryKind};
 use crate::domain::money::Eur;
 use crate::domain::period::TaxYear;
@@ -41,8 +42,6 @@ pub(super) struct TableRow {
     pub(super) date: String,
     pub(super) amount: String,
     pub(super) description: String,
-    /// Einnahme or Ausgabe, once the amount has been read.
-    pub(super) kind: Option<&'static str>,
     pub(super) reference_error: Option<&'static str>,
     pub(super) date_error: Option<String>,
     pub(super) amount_error: Option<&'static str>,
@@ -234,7 +233,6 @@ pub(super) fn check(table: &mut EntryTable, year: TaxYear) -> Checked {
         let signed = read_signed(&row.amount);
         let (kind, magnitude) = match signed {
             Ok((kind, magnitude)) => {
-                row.kind = Some(kind_label(kind));
                 row.amount = german::amount_for_input(match kind {
                     EntryKind::Receipt => magnitude,
                     EntryKind::Expense => magnitude.checked_neg().unwrap_or(magnitude),
@@ -393,9 +391,7 @@ mod tests {
         assert_eq!(ready[1].1.amount.get().cents(), 120_000);
         assert_eq!(ready[1].1.reference, None);
         assert_eq!(table.rows[0].amount, "-12,50");
-        assert_eq!(table.rows[0].kind, Some("Ausgabe"));
         assert_eq!(table.rows[1].amount, "1.200,00");
-        assert_eq!(table.rows[1].kind, Some("Einnahme"));
     }
 
     #[test]
@@ -448,7 +444,6 @@ mod tests {
         // Values stay as typed where they can't be read.
         assert_eq!(table.rows[0].date, "31.04.2026");
         assert_eq!(table.rows[0].amount, "12,505");
-        assert_eq!(table.rows[0].kind, None);
     }
 
     #[test]

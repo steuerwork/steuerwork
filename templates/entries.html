@@ -176,72 +176,54 @@
       <div class="sheet-scroll" role="region" aria-labelledby="new-title">
         <table class="entry-table">
           <caption class="visually-hidden">Neue Zahlungen, eine Zeile je Zahlung</caption>
-          <colgroup>
-            <col class="col-row">
-            <col class="col-reference">
-            <col class="col-date">
-            <col class="col-amount">
-            <col>
-          </colgroup>
           <thead>
             <tr>
-              <th scope="col">Zeile</th>
-              <th scope="col"><a href="#help-reference">Beleg-Nr.</a></th>
-              <th scope="col"><a href="#help-date">Zahlungsdatum</a></th>
-              <th scope="col" class="numeric"><a href="#help-amount">Betrag</a></th>
-              <th scope="col"><a href="#help-description">Beschreibung</a></th>
+              <th scope="col" class="row-head">Zeile</th>
+              <th scope="col"><div class="col-resize col-reference"><a href="#help-reference">Beleg-Nr.</a></div></th>
+              <th scope="col"><div class="col-resize col-date"><a href="#help-date">Zahlungsdatum</a></div></th>
+              <th scope="col" class="numeric"><div class="col-resize col-amount"><a href="#help-amount">Betrag</a></div></th>
+              <th scope="col"><div class="col-resize col-description"><a href="#help-description">Beschreibung</a></div></th>
             </tr>
           </thead>
-          {% for row in table.rows %}
-          {% let n = row.number %}
-          <tbody{% if row.has_errors() %} class="has-errors"{% endif %}>
-            <tr id="row-{{ n }}">
+          <tbody>
+            {% for row in table.rows %}
+            {% let n = row.number %}
+            <tr id="row-{{ n }}"{% if n + 2 > table.rows.len() %} class="near-end"{% endif %}>
               <th scope="row">
                 <span class="sheet-row-prefix">Zeile </span>{{ n }}
                 <input type="hidden" name="entry" value="{{ row.id }}">
               </th>
-              <td>
+              <td class="cell{% if row.reference_error.is_some() %} cell-invalid{% endif %}">
                 <span class="cell-label" aria-hidden="true">Beleg-Nr.</span>
-                <input type="text" id="reference-{{ n }}" name="reference" aria-label="Beleg-Nr., Zeile {{ n }}" value="{{ row.reference }}" autocomplete="off"
+                <input type="text" id="reference-{{ n }}" name="reference" size="1" aria-label="Beleg-Nr., Zeile {{ n }}" value="{{ row.reference }}" autocomplete="off"
                   aria-describedby="help-reference{% if row.reference_error.is_some() %} reference-{{ n }}-error{% endif %}"
                   {%- if row.reference_error.is_some() %} aria-invalid="true"{% endif %}>
+                {% if let Some(error) = row.reference_error %}<span class="cell-error" id="reference-{{ n }}-error">{{ error }}</span>{% endif %}
               </td>
-              <td>
+              <td class="cell{% if row.date_error.is_some() %} cell-invalid{% endif %}">
                 <span class="cell-label" aria-hidden="true">Zahlungsdatum</span>
-                <input type="text" id="date-{{ n }}" name="date" aria-label="Zahlungsdatum, Zeile {{ n }}" value="{{ row.date }}" autocomplete="off"
+                <input type="text" id="date-{{ n }}" name="date" size="1" aria-label="Zahlungsdatum, Zeile {{ n }}" value="{{ row.date }}" autocomplete="off"
                   aria-describedby="help-date{% if row.date_error.is_some() %} date-{{ n }}-error{% endif %}"
                   {%- if row.date_error.is_some() %} aria-invalid="true"{% endif %}>
+                {% if let Some(error) = row.date_error %}<span class="cell-error" id="date-{{ n }}-error">{{ error }}</span>{% endif %}
               </td>
-              <td class="numeric">
+              <td class="cell numeric{% if row.amount_error.is_some() %} cell-invalid{% endif %}">
                 <span class="cell-label" aria-hidden="true">Betrag in Euro</span>
-                <input type="text" id="amount-{{ n }}" name="amount" aria-label="Betrag in Euro, Zeile {{ n }}" value="{{ row.amount }}" autocomplete="off" inputmode="decimal"
-                  aria-describedby="help-amount{% if row.amount_error.is_some() %} amount-{{ n }}-error{% endif %}{% if row.kind.is_some() %} amount-{{ n }}-kind{% endif %}"
+                <input type="text" id="amount-{{ n }}" name="amount" size="1" aria-label="Betrag in Euro, Zeile {{ n }}" value="{{ row.amount }}" autocomplete="off" inputmode="decimal"
+                  aria-describedby="help-amount{% if row.amount_error.is_some() %} amount-{{ n }}-error{% endif %}"
                   {%- if row.amount_error.is_some() %} aria-invalid="true"{% endif %}>
-                {% if let Some(kind) = row.kind %}<span class="cell-kind" id="amount-{{ n }}-kind">{{ kind }}</span>{% endif %}
+                {% if let Some(error) = row.amount_error %}<span class="cell-error" id="amount-{{ n }}-error">{{ error }}</span>{% endif %}
               </td>
-              <td>
+              <td class="cell{% if row.description_error.is_some() %} cell-invalid{% endif %}">
                 <span class="cell-label" aria-hidden="true">Beschreibung</span>
-                <input type="text" id="description-{{ n }}" name="description" aria-label="Beschreibung, Zeile {{ n }}" value="{{ row.description }}" autocomplete="off"
+                <input type="text" id="description-{{ n }}" name="description" size="1" aria-label="Beschreibung, Zeile {{ n }}" value="{{ row.description }}" autocomplete="off"
                   aria-describedby="help-description{% if row.description_error.is_some() %} description-{{ n }}-error{% endif %}"
                   {%- if row.description_error.is_some() %} aria-invalid="true"{% endif %}>
+                {% if let Some(error) = row.description_error %}<span class="cell-error" id="description-{{ n }}-error">{{ error }}</span>{% endif %}
               </td>
             </tr>
-            {% if row.has_errors() %}
-            {% let tone = "danger" %}
-            <tr class="row-errors">
-              <td colspan="5">
-                <p>
-                  {% include "status_icon.html" %}
-                  <span class="visually-hidden">Fehler in</span> Zeile {{ n }}:
-                  {% for (id, label, error) in row.errors() %}
-                  <span id="{{ id }}-error">{{ label }}: {{ error }}</span>
-                  {% endfor %}
-                </p>
-              </td>
-            </tr>
-            {% endif %}
+            {% endfor %}
           </tbody>
-          {% endfor %}
         </table>
       </div>
       <div class="form-actions">
