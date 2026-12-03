@@ -4,4 +4,5 @@
 //! their source lines. Reading values out of the cells, checking for
 //! duplicates and storing anything happens later, on that one table.
 
+pub mod amount;
 pub mod table;
