@@ -19,29 +19,29 @@
         <img class="brand-logo brand-logo-dark" src="/static/icons/logo-dark.svg" alt="" width="32" height="32">
         SteuerWork
       </a>
-      <details class="theme-switch">
-        <summary>
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="24" height="24">
-            <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.75"/>
-            <path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>
-          </svg>
-          <span class="visually-hidden">Darstellung:</span>
-          <span>{{ shell.theme.label() }}</span>
-        </summary>
-        <form method="post" action="/theme">
-          <input type="hidden" name="back" value="{{ shell.path }}">
-          <fieldset>
-            <legend>Darstellung</legend>
+      <form class="theme-switch" method="post" action="/theme">
+        <input type="hidden" name="back" value="{{ shell.path }}">
+        <fieldset>
+          <legend class="visually-hidden">Darstellung</legend>
+          <div class="theme-options">
             {% for option in Theme::ALL %}
-            <label>
-              <input type="radio" name="theme" value="{{ option.value() }}"{% if option == shell.theme %} checked{% endif %}>
-              {{ option.label() }}
-            </label>
+            <button class="theme-option" type="submit" name="theme" value="{{ option.value() }}" aria-pressed="{% if option == shell.theme %}true{% else %}false{% endif %}" title="{{ option.label() }}">
+              <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="24" height="24">
+                {%- match option -%}
+                {%- when Theme::System -%}
+                <rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>
+                {%- when Theme::Light -%}
+                <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+                {%- when Theme::Dark -%}
+                <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>
+                {%- endmatch -%}
+              </svg>
+              <span class="visually-hidden">{{ option.label() }}</span>
+            </button>
             {% endfor %}
-          </fieldset>
-          <button type="submit">Übernehmen</button>
-        </form>
-      </details>
+          </div>
+        </fieldset>
+      </form>
     </header>
     <nav class="mainnav" aria-label="Hauptnavigation">
       <ul>

@@ -309,58 +309,49 @@ main {
   }
 }
 
-/* Theme switcher: a disclosure with a native radio group, posted as a
-   normal form so it works without JavaScript. */
+/* Theme switcher: three icon buttons that each submit the choice at once,
+   so it needs neither JavaScript nor a separate apply button. It stays
+   quiet: no frame or background. The chosen mode is marked by aria-pressed
+   and a filled icon in the primary colour, so not by colour alone. */
 
-.theme-switch {
-  position: relative;
+.theme-options {
+  display: flex;
+  gap: var(--sw-space-4);
 }
 
-.theme-switch summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sw-space-8);
+.theme-switch .theme-option {
+  display: inline-grid;
+  place-items: center;
   min-block-size: var(--sw-target-min);
   min-inline-size: var(--sw-target-min);
-  padding-inline: var(--sw-space-12);
-  border: 1px solid var(--sw-control-border);
+  padding: 0;
+  border: 0;
   border-radius: var(--sw-radius-control);
-  background: var(--sw-surface);
-  color: var(--sw-text);
-  font-weight: var(--sw-font-weight-semibold);
-  cursor: pointer;
-  list-style: none;
+  background: transparent;
+  color: var(--sw-text-muted);
 }
 
-.theme-switch summary::-webkit-details-marker {
-  display: none;
-}
-
-.theme-switch summary:hover {
+.theme-switch .theme-option:hover {
   background: var(--sw-surface-muted);
+  color: var(--sw-text);
 }
 
-.theme-switch form {
-  position: absolute;
-  inset-block-start: calc(100% + var(--sw-space-8));
-  inset-inline-end: 0;
-  z-index: 2;
-  display: grid;
-  gap: var(--sw-space-12);
-  min-inline-size: 12rem;
-  padding: var(--sw-space-16);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-card);
-  background: var(--sw-surface-raised);
-  box-shadow: var(--sw-shadow-raised);
+.theme-switch .theme-option[aria-pressed="true"] {
+  color: var(--sw-primary);
 }
 
-.theme-switch label {
-  display: flex;
-  align-items: center;
-  gap: var(--sw-space-12);
-  min-block-size: var(--sw-target-min);
-  cursor: pointer;
+.theme-option .icon {
+  inline-size: var(--sw-icon-size);
+  block-size: var(--sw-icon-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--sw-icon-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme-option[aria-pressed="true"] .icon {
+  fill: currentColor;
 }
 
 /* Content building blocks. */
@@ -900,9 +891,12 @@ table.calculation tfoot td {
   .card,
   .notice,
   .status-panel,
-  .help-panel,
-  .theme-switch form {
+  .help-panel {
     border: 1px solid CanvasText;
+  }
+
+  .theme-switch .theme-option[aria-pressed="true"] {
+    color: Highlight;
   }
 }
 

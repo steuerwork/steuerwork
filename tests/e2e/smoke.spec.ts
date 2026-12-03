@@ -10,10 +10,13 @@ async function canvas(page: Page): Promise<string> {
   return page.locator("body").evaluate((body) => getComputedStyle(body).backgroundColor);
 }
 
+function themeButton(page: Page, label: "System" | "Hell" | "Dunkel") {
+  return page.getByRole("group", { name: "Darstellung" }).getByRole("button", { name: label, exact: true });
+}
+
 async function chooseTheme(page: Page, label: "System" | "Hell" | "Dunkel") {
-  await page.locator(".theme-switch summary").click();
-  await page.getByRole("radio", { name: label }).check();
-  await page.getByRole("button", { name: "Übernehmen" }).click();
+  await themeButton(page, label).click();
+  await expect(themeButton(page, label)).toHaveAttribute("aria-pressed", "true");
 }
 
 for (const scheme of ["light", "dark"] as const) {
@@ -28,9 +31,9 @@ for (const scheme of ["light", "dark"] as const) {
       await expectNoAxeViolations(page);
     });
 
-    test("passes axe with the theme menu open", async ({ page }) => {
+    test("passes axe with an explicit theme chosen", async ({ page }) => {
       await page.goto("/");
-      await page.locator(".theme-switch summary").click();
+      await chooseTheme(page, scheme === "light" ? "Dunkel" : "Hell");
       await expectNoAxeViolations(page);
     });
   });
@@ -44,7 +47,8 @@ test.describe("without JavaScript", () => {
     await chooseTheme(page, "Dunkel");
     await expect(page).toHaveURL("/");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect(page.locator(".theme-switch summary")).toContainText("Dunkel");
+    await expect(themeButton(page, "Hell")).toHaveAttribute("aria-pressed", "false");
+    await expect(themeButton(page, "System")).toHaveAttribute("aria-pressed", "false");
 
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -108,19 +112,19 @@ test("keyboard reaches content and the theme switcher", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.locator("main")).toBeFocused();
 
-  // Open the switcher, pick a mode with the arrow keys and submit.
-  const summary = page.locator(".theme-switch summary");
-  await summary.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator(".theme-switch")).toHaveAttribute("open", "");
+  // From the top of the page: skip link, brand, then the three modes. One
+  // key press on a mode applies it.
+  await page.goto("/");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("radio", { name: "System" })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("radio", { name: "Hell" })).toBeChecked();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Übernehmen" })).toBeFocused();
+  await expect(page.getByRole("link", { name: "SteuerWork" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(themeButton(page, "System")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(themeButton(page, "Hell")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(themeButton(page, "Hell")).toHaveAttribute("aria-pressed", "true");
 });
 
 test.describe("on a 320 px wide screen", () => {
@@ -130,7 +134,6 @@ test.describe("on a 320 px wide screen", () => {
     test(`content reflows without horizontal scrolling (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/");
-      await page.locator(".theme-switch summary").click();
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(width).toBeLessThanOrEqual(320);
     });
@@ -150,7 +153,6 @@ test("Cabin loads from the server", async ({ page }) => {
 
 test("no text is transformed to capitals", async ({ page }) => {
   await page.goto("/");
-  await page.locator(".theme-switch summary").click();
   const uppercased = await page.evaluate(() =>
     [...document.querySelectorAll("body *")]
       .filter((el) => getComputedStyle(el).textTransform !== "none")

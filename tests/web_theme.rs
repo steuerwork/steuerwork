@@ -36,24 +36,32 @@ async fn choose(pool: &PgPool, form: &str) -> axum::http::Response<Body> {
         .unwrap()
 }
 
+/// Whether the switcher marks the button for `value` as the current choice.
+fn pressed(page: &str, value: &str) -> bool {
+    page.contains(&format!(
+        r#"name="theme" value="{value}" aria-pressed="true""#
+    ))
+}
+
 #[sqlx::test]
 async fn without_cookie_the_page_follows_the_system(pool: PgPool) {
     let page = page_with_cookie(&pool, None).await;
     assert!(page.contains(r#"<html lang="de">"#));
-    assert!(page.contains(r#"value="system" checked"#));
-    assert!(page.contains("<span>System</span>"));
+    assert!(pressed(&page, "system"));
+    assert!(!pressed(&page, "light"));
+    assert!(!pressed(&page, "dark"));
 }
 
 #[sqlx::test]
 async fn cookie_sets_the_theme_on_the_root_element(pool: PgPool) {
     let dark = page_with_cookie(&pool, Some("theme=dark")).await;
     assert!(dark.contains(r#"<html lang="de" data-theme="dark">"#));
-    assert!(dark.contains(r#"value="dark" checked"#));
-    assert!(dark.contains("<span>Dunkel</span>"));
+    assert!(pressed(&dark, "dark"));
+    assert!(!pressed(&dark, "system"));
 
     let light = page_with_cookie(&pool, Some("andere=1; theme=light")).await;
     assert!(light.contains(r#"<html lang="de" data-theme="light">"#));
-    assert!(light.contains("<span>Hell</span>"));
+    assert!(pressed(&light, "light"));
 }
 
 #[sqlx::test]
@@ -64,14 +72,16 @@ async fn unknown_cookie_values_fall_back_to_system(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn switcher_offers_three_modes_in_a_native_form(pool: PgPool) {
+async fn switcher_offers_three_modes_that_each_submit_at_once(pool: PgPool) {
     let page = page_with_cookie(&pool, None).await;
-    assert!(page.contains(r#"<form method="post" action="/theme">"#));
-    assert!(page.contains("<legend>Darstellung</legend>"));
-    for value in ["system", "light", "dark"] {
-        assert!(page.contains(&format!(r#"name="theme" value="{value}""#)));
+    assert!(page.contains(r#"<form class="theme-switch" method="post" action="/theme">"#));
+    assert!(page.contains(r#"<legend class="visually-hidden">Darstellung</legend>"#));
+    for (value, label) in [("system", "System"), ("light", "Hell"), ("dark", "Dunkel")] {
+        assert!(page.contains(&format!(r#"type="submit" name="theme" value="{value}""#)));
+        assert!(page.contains(&format!(r#"<span class="visually-hidden">{label}</span>"#)));
     }
-    assert!(page.contains(r#"<span class="visually-hidden">Darstellung:</span>"#));
+    // One click applies the choice: there is no separate apply button.
+    assert!(!page.contains("Übernehmen"));
     assert!(!page.contains("<script"));
 }
 

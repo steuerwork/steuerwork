@@ -25,7 +25,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - The Berechnung shows each step with the rule and the paragraph of the EStG it rests on, links to the legal text, and the assumptions the result depends on.
 - While the Steuerinterview is open, unclear or outside the supported scope, the Berechnung shows no profit and names every reason, with a link to resolve it.
 - On start, `serve` waits up to about two minutes for the database, but stops at once if the database address is malformed.
-- Light, dark and system colour themes. The switcher in the header works without JavaScript; a cookie remembers the choice.
+- Light, dark and system colour themes, switched with a single click in the header, also without JavaScript. A cookie remembers the choice.
 - The SteuerWork logo in the header and as the browser icon.
 - Pages, fonts and icons all come from SteuerWork itself; nothing is loaded from other servers.
 - The Cabin typeface ships with the program, under its own licence (SIL Open Font License).
