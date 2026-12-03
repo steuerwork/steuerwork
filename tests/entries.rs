@@ -8,7 +8,7 @@ use steuerwork::domain::entry::{Description, Entry, EntryKind, PaymentAmount, To
 use steuerwork::domain::money::Eur;
 use steuerwork::domain::period::TaxYear;
 use steuerwork::persistence::cases::{self, CaseId};
-use steuerwork::persistence::entries::{self, Created, Current, Saved};
+use steuerwork::persistence::entries::{self, Created, CreatedAll, Current, Saved};
 use steuerwork::persistence::{self, TenantId};
 
 fn entry(kind: EntryKind, paid_on: Date, cents: i64, description: &str) -> Entry {
@@ -332,4 +332,84 @@ async fn the_database_refuses_invalid_versions(pool: PgPool) {
             "{version} {kind} {cents} {description:?}"
         );
     }
+}
+
+#[sqlx::test]
+async fn entries_of_a_table_are_stored_together_or_not_at_all(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let ids = entries::new_ids(&pool, 3).await.unwrap();
+    assert_eq!(ids.len(), 3);
+    assert!(ids[0] != ids[1] && ids[1] != ids[2]);
+    let new = vec![(ids[0], receipt()), (ids[1], expense())];
+
+    let stored = entries::create_all(&pool, tenant, case, &new)
+        .await
+        .unwrap();
+    assert_eq!(stored, CreatedAll::Yes(2));
+    let list = entries::list(&pool, tenant, case).await.unwrap();
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|current| current.version.number == 1));
+
+    // The same table again stores nothing and says so.
+    let again = entries::create_all(&pool, tenant, case, &new)
+        .await
+        .unwrap();
+    assert_eq!(again, CreatedAll::AlreadyStored);
+
+    // One row stored before, with other values: nothing of the table is
+    // stored, not even the new row.
+    let changed = vec![(ids[1], receipt()), (ids[2], expense())];
+    let conflict = entries::create_all(&pool, tenant, case, &changed)
+        .await
+        .unwrap();
+    assert_eq!(conflict, CreatedAll::Conflict);
+    let partly = vec![(ids[0], receipt()), (ids[2], expense())];
+    let conflict = entries::create_all(&pool, tenant, case, &partly)
+        .await
+        .unwrap();
+    assert_eq!(conflict, CreatedAll::Conflict);
+    assert_eq!(entries::list(&pool, tenant, case).await.unwrap().len(), 2);
+
+    // An id twice in one table is refused as a whole.
+    let fresh = entries::new_ids(&pool, 1).await.unwrap()[0];
+    let twice = vec![(fresh, receipt()), (fresh, receipt())];
+    let conflict = entries::create_all(&pool, tenant, case, &twice)
+        .await
+        .unwrap();
+    assert_eq!(conflict, CreatedAll::Conflict);
+    assert_eq!(entries::list(&pool, tenant, case).await.unwrap().len(), 2);
+}
+
+#[sqlx::test]
+async fn table_entries_never_land_in_another_case_or_tenant(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let other_case = new_case(&pool, tenant).await;
+    let ids = entries::new_ids(&pool, 1).await.unwrap();
+    let new = vec![(ids[0], receipt())];
+    let stored = entries::create_all(&pool, tenant, case, &new)
+        .await
+        .unwrap();
+    assert_eq!(stored, CreatedAll::Yes(1));
+    let elsewhere = entries::create_all(&pool, tenant, other_case, &new)
+        .await
+        .unwrap();
+    assert_eq!(elsewhere, CreatedAll::Conflict);
+    assert!(
+        entries::list(&pool, tenant, other_case)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let other = persistence::create_tenant(&pool, "Andere").await.unwrap();
+    let foreign_case = new_case(&pool, other).await;
+    let fresh = entries::new_ids(&pool, 1).await.unwrap();
+    let foreign = vec![(fresh[0], expense())];
+    let stored = entries::create_all(&pool, other, foreign_case, &foreign)
+        .await
+        .unwrap();
+    assert_eq!(stored, CreatedAll::Yes(1));
+    assert_eq!(entries::list(&pool, tenant, case).await.unwrap().len(), 1);
 }

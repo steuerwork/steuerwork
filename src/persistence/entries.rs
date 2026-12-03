@@ -60,6 +60,19 @@ pub enum Created {
     AlreadyExists,
 }
 
+/// Whether new entries were stored together.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CreatedAll {
+    /// All of them, this many.
+    Yes(usize),
+    /// Every one of them exists already in this case with exactly these
+    /// values, because the same table was sent twice. Nothing was written.
+    AlreadyStored,
+    /// Some id exists already, with other values or in another case.
+    /// Nothing was written.
+    Conflict,
+}
+
 /// Whether a change to an entry was stored.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Saved {
@@ -75,6 +88,16 @@ pub async fn new_id(pool: &PgPool) -> Result<EntryId, sqlx::Error> {
         .fetch_one(pool)
         .await?;
     Ok(EntryId(id))
+}
+
+/// `count` fresh ids for new entries, such as the empty rows of a table.
+pub async fn new_ids(pool: &PgPool, count: usize) -> Result<Vec<EntryId>, sqlx::Error> {
+    let count = i32::try_from(count).map_err(|_| sqlx::Error::Protocol("too many ids".into()))?;
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT uuidv7() FROM generate_series(1, $1)")
+        .bind(count)
+        .fetch_all(pool)
+        .await?;
+    Ok(ids.into_iter().map(EntryId).collect())
 }
 
 /// Every entry of a case in its latest version, by payment date. Entries
@@ -165,6 +188,102 @@ pub async fn create(
     insert_version(&mut tx, tenant, id, 1, entry, false).await?;
     tx.commit().await?;
     Ok(Created::Yes)
+}
+
+/// Stores new entries all together or not at all, each under an id from
+/// [`new_ids`]. If any id exists already, nothing is stored; if they all
+/// exist in this case with these values as their first version, the same
+/// entries were sent twice and the result says so.
+pub async fn create_all(
+    pool: &PgPool,
+    tenant: TenantId,
+    case: CaseId,
+    new: &[(EntryId, Entry)],
+) -> Result<CreatedAll, sqlx::Error> {
+    if new.is_empty() {
+        return Ok(CreatedAll::Yes(0));
+    }
+    let ids: Vec<Uuid> = new.iter().map(|(id, _)| id.0).collect();
+    let mut tx = pool.begin().await?;
+    let inserted = sqlx::query(
+        "INSERT INTO entry (tenant_id, case_id, id) \
+         SELECT $1, $2, id FROM unnest($3::uuid[]) AS id ON CONFLICT DO NOTHING",
+    )
+    .bind(tenant.0)
+    .bind(case.uuid())
+    .bind(&ids)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if usize::try_from(inserted).ok() != Some(new.len()) {
+        tx.rollback().await?;
+        return already_stored(pool, tenant, case, new).await;
+    }
+    let kinds: Vec<&str> = new.iter().map(|(_, entry)| kind_code(entry.kind)).collect();
+    let days: Vec<String> = new
+        .iter()
+        .map(|(_, entry)| entry.paid_on.to_string())
+        .collect();
+    let cents: Vec<i64> = new
+        .iter()
+        .map(|(_, entry)| entry.amount.get().cents())
+        .collect();
+    let descriptions: Vec<&str> = new
+        .iter()
+        .map(|(_, entry)| entry.description.as_str())
+        .collect();
+    sqlx::query(
+        "INSERT INTO entry_version \
+             (tenant_id, entry_id, version, kind, paid_on, amount_cents, description) \
+         SELECT $1, id, 1, kind, paid_on::date, amount_cents, description \
+         FROM unnest($2::uuid[], $3::text[], $4::text[], $5::bigint[], $6::text[]) \
+             AS r (id, kind, paid_on, amount_cents, description)",
+    )
+    .bind(tenant.0)
+    .bind(&ids)
+    .bind(kinds)
+    .bind(days)
+    .bind(cents)
+    .bind(descriptions)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(CreatedAll::Yes(new.len()))
+}
+
+/// Whether every one of `new` is stored in this case with these values as
+/// its first version.
+async fn already_stored(
+    pool: &PgPool,
+    tenant: TenantId,
+    case: CaseId,
+    new: &[(EntryId, Entry)],
+) -> Result<CreatedAll, sqlx::Error> {
+    let ids: Vec<Uuid> = new.iter().map(|(id, _)| id.0).collect();
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
+             v.amount_cents, v.description, v.cancelled \
+         FROM entry e JOIN entry_version v \
+             ON v.tenant_id = e.tenant_id AND v.entry_id = e.id AND v.version = 1 \
+         WHERE e.tenant_id = $1 AND e.case_id = $2 AND e.id = ANY($3)",
+    )
+    .bind(tenant.0)
+    .bind(case.uuid())
+    .bind(&ids)
+    .fetch_all(pool)
+    .await?;
+    let mut stored = std::collections::HashMap::new();
+    for row in rows {
+        let id = EntryId(row.0);
+        stored.insert(id, decode(row)?.entry);
+    }
+    let same =
+        stored.len() == new.len() && new.iter().all(|(id, entry)| stored.get(id) == Some(entry));
+    Ok(if same {
+        CreatedAll::AlreadyStored
+    } else {
+        CreatedAll::Conflict
+    })
 }
 
 /// Stores `entry` as the next version, if `based_on` is still the latest
