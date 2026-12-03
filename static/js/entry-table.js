@@ -308,7 +308,224 @@ function formatOnLeaving(table) {
         }
     });
 }
+/** The element of a cell that takes focus: its control or link, or the cell. */
+function gridTarget(cell) {
+    return cell.querySelector("a[href], input:not([type='hidden'])") ?? cell;
+}
+const isText = (element) => element instanceof HTMLInputElement && element.type === "text";
+function navigate(table) {
+    const body = table.tBodies[0];
+    const sheet = table.closest(".sheet");
+    const keys = document.getElementById("sheet-keys");
+    if (!body || !sheet) {
+        return;
+    }
+    const rtl = getComputedStyle(table).direction === "rtl";
+    let on = false;
+    let active = null;
+    let mode = "select";
+    /** The value the active cell had when it was reached. */
+    let before = "";
+    let pointing = false;
+    const cellOf = (element) => {
+        const cell = element instanceof Element ? element.closest("td, th") : null;
+        return cell instanceof HTMLTableCellElement && cell.parentElement?.parentElement === body ? cell : null;
+    };
+    const at = (row, column) => body.rows[row]?.cells[column] ?? null;
+    const targets = () => Array.from(body.rows).flatMap((row) => Array.from(row.cells, gridTarget));
+    const setMode = (next) => {
+        mode = next;
+        table.toggleAttribute("data-editing", next !== "select");
+    };
+    const select = (target) => {
+        setMode("select");
+        if (isText(target)) {
+            target.select();
+        }
+    };
+    const edit = (input) => {
+        setMode("edit");
+        const end = input.value.length;
+        input.setSelectionRange(end, end);
+    };
+    const makeActive = (target) => {
+        if (active && active !== target) {
+            active.tabIndex = -1;
+        }
+        active = target;
+        target.tabIndex = 0;
+    };
+    const update = () => {
+        const wanted = getComputedStyle(table).display === "table";
+        if (wanted === on) {
+            return;
+        }
+        on = wanted;
+        const all = targets();
+        if (on) {
+            table.setAttribute("role", "grid");
+            if (keys) {
+                keys.hidden = false;
+                table.setAttribute("aria-describedby", keys.id);
+            }
+            all.forEach((target) => (target.tabIndex = -1));
+            const focused = document.activeElement;
+            const start = focused instanceof HTMLElement && all.includes(focused)
+                ? focused
+                : active && all.includes(active)
+                    ? active
+                    : (all[1] ?? all[0]);
+            if (start) {
+                makeActive(start);
+            }
+        }
+        else {
+            table.removeAttribute("role");
+            table.removeAttribute("aria-describedby");
+            table.removeAttribute("data-editing");
+            if (keys) {
+                keys.hidden = true;
+            }
+            all.forEach((target) => target.removeAttribute("tabindex"));
+        }
+    };
+    table.addEventListener("pointerdown", (event) => {
+        if (!on) {
+            return;
+        }
+        if (event.target === active && isText(active) && mode === "select") {
+            // A click into the selected cell places the caret there.
+            setMode("edit");
+        }
+        pointing = true;
+    });
+    addEventListener("pointerup", () => {
+        pointing = false;
+    });
+    table.addEventListener("focusin", (event) => {
+        const cell = on ? cellOf(event.target) : null;
+        const target = cell ? gridTarget(cell) : null;
+        if (!target || target !== event.target) {
+            return;
+        }
+        makeActive(target);
+        before = isText(target) ? target.value : "";
+        if (pointing && isText(target)) {
+            setMode("edit");
+        }
+        else {
+            select(target);
+        }
+    });
+    table.addEventListener("input", (event) => {
+        if (on && event.target === active && mode === "select") {
+            setMode("type");
+        }
+    });
+    table.addEventListener("keydown", (event) => {
+        const target = event.target;
+        const cell = on && target === active && !event.isComposing ? cellOf(target) : null;
+        if (!cell || !(target instanceof HTMLElement) || event.defaultPrevented) {
+            return;
+        }
+        const text = isText(target) ? target : null;
+        const row = cell.parentElement.sectionRowIndex;
+        const column = cell.cellIndex;
+        const last = (body.rows[row]?.cells.length ?? 1) - 1;
+        const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
+        const forward = rtl ? -1 : 1;
+        let to;
+        switch (event.key) {
+            case "ArrowUp":
+            case "ArrowDown":
+            case "ArrowLeft":
+            case "ArrowRight": {
+                if (!plain || event.shiftKey || mode === "edit") {
+                    return;
+                }
+                const sideways = event.key === "ArrowLeft" ? -forward : event.key === "ArrowRight" ? forward : 0;
+                to = sideways === 0 ? at(row + (event.key === "ArrowDown" ? 1 : -1), column) : at(row, column + sideways);
+                break;
+            }
+            case "Home":
+            case "End": {
+                if (event.altKey || event.metaKey || event.shiftKey || mode !== "select") {
+                    return;
+                }
+                const end = event.key === "End";
+                to = event.ctrlKey
+                    ? end
+                        ? at(body.rows.length - 1, (body.rows[body.rows.length - 1]?.cells.length ?? 1) - 1)
+                        : at(0, 0)
+                    : at(row, end ? last : 0);
+                break;
+            }
+            case "Tab": {
+                if (!plain) {
+                    return;
+                }
+                // The next field in reading order, as without the script.
+                const cells = Array.from(body.rows).flatMap((each) => Array.from(each.cells));
+                const step = event.shiftKey ? -1 : 1;
+                to = null;
+                for (let index = cells.indexOf(cell) + step; index >= 0 && index < cells.length; index += step) {
+                    const candidate = cells[index];
+                    if (candidate && gridTarget(candidate) instanceof HTMLInputElement) {
+                        to = candidate;
+                        break;
+                    }
+                }
+                break;
+            }
+            case "Enter": {
+                if (!plain || target instanceof HTMLAnchorElement) {
+                    return;
+                }
+                // Never submits the form from the grid.
+                event.preventDefault();
+                if (text && mode === "select" && !event.shiftKey) {
+                    edit(text);
+                    return;
+                }
+                to = at(row + (event.shiftKey ? -1 : 1), column);
+                if (!to) {
+                    select(target);
+                    return;
+                }
+                break;
+            }
+            case "F2": {
+                if (text && mode === "select") {
+                    event.preventDefault();
+                    edit(text);
+                }
+                return;
+            }
+            case "Escape": {
+                if (text && mode !== "select") {
+                    event.preventDefault();
+                    text.value = before;
+                    select(text);
+                }
+                return;
+            }
+            default:
+                return;
+        }
+        const destination = to ? gridTarget(to) : null;
+        if (!destination) {
+            // Nothing that way: the key does what it would do anyway.
+            return;
+        }
+        event.preventDefault();
+        destination.focus({ preventScroll: true });
+        destination.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    update();
+    new ResizeObserver(update).observe(sheet);
+}
 for (const table of document.querySelectorAll("table.entry-table")) {
     enhance(table);
     formatOnLeaving(table);
+    navigate(table);
 }

@@ -1282,6 +1282,18 @@ html:has(.entry-table) {
   outline-offset: calc(-1 * var(--sw-focus-ring-width));
 }
 
+/* With the script the table is a grid (PLAN §6.4). A selected cell shows
+   its value marked and no caret; the caret appears while it is edited.
+   Cells without a control take focus themselves and show the ring
+   inside, like the controls. */
+.entry-table[role="grid"]:not([data-editing]) .cell input[type="text"]:focus {
+  caret-color: transparent;
+}
+
+.entry-table[role="grid"] :is(td, th, th > a):focus-visible {
+  outline-offset: calc(-1 * var(--sw-focus-ring-width));
+}
+
 .entry-table .numeric input {
   text-align: end;
   font-variant-numeric: tabular-nums;

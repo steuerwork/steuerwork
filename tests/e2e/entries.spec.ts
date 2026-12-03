@@ -177,9 +177,10 @@ test.describe("the table as a grid", () => {
     await cell(page, "Betrag in Euro", 2).fill("-12,5");
     await page.getByRole("button", { name: "Zahlungen speichern" }).click();
     await expect(date).toHaveAttribute("aria-invalid", "true");
+    // Up to Firefox's sub-pixel layout, which depends on the position.
     const after = (await date.boundingBox())!;
-    expect(after.height).toBe(before.height);
-    expect(after.width).toBe(before.width);
+    expect(after.height).toBeCloseTo(before.height, 2);
+    expect(after.width).toBeCloseTo(before.width, 2);
 
     const bubble = page.locator("#date-2-error");
     await page.mouse.move(0, 0);
@@ -453,14 +454,118 @@ test("the keyboard alone adds an entry", async ({ page }) => {
   await page.keyboard.type("Honorar");
   await page.keyboard.press("Tab");
   await expect(cell(page, "Beleg-Nr.", 2)).toBeFocused();
-  // Enter in a field saves, as with any form.
-  await cell(page, "Beschreibung", 1).focus();
+  // In the grid Enter edits rather than saves; after the last cell Tab
+  // leads to the button that does.
+  await page.keyboard.press("Enter");
+  await expect(savedRows(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Zahlungen speichern" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(savedRows(page)).toHaveCount(1);
 });
 
+test.describe("moving between cells", () => {
+  /** The element in the table that Tab reaches. */
+  const tabStops = (page: Page) => page.locator("table.entry-table tbody [tabindex='0']");
+
+  test("the table is a grid with a single tab stop", async ({ page }) => {
+    await openNewCase(page);
+    await expect(page.getByRole("grid", { name: "Zahlungen, eine Zeile je Zahlung" })).toBeVisible();
+    await expect(page.getByText("Mit der Tastatur: Pfeiltasten")).toBeVisible();
+    await expect(tabStops(page)).toHaveCount(1);
+    await expect(tabStops(page)).toHaveAttribute("aria-label", "Beleg-Nr., Zeile 1");
+
+    await cell(page, "Betrag in Euro", 2).focus();
+    await expect(tabStops(page)).toHaveCount(1);
+    await expect(tabStops(page)).toHaveAttribute("aria-label", "Betrag in Euro, Zeile 2");
+    // Back into the table from the button below lands on the cell last used.
+    await page.getByRole("button", { name: "Zahlungen speichern" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(cell(page, "Betrag in Euro", 2)).toBeFocused();
+  });
+
+  test("arrow keys, Home and End move between cells", async ({ page }) => {
+    await openNewCase(page);
+    await cell(page, "Zahlungsdatum", 1).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(cell(page, "Betrag in Euro", 1)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(cell(page, "Betrag in Euro", 3)).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowUp");
+    await expect(cell(page, "Zahlungsdatum", 2)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(page.locator("#row-2 td").last()).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(page.locator("#row-2 th")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(cell(page, "Beleg-Nr.", 2)).toBeFocused();
+    await page.keyboard.press("Control+Home");
+    await expect(page.locator("#row-1 th")).toBeFocused();
+  });
+
+  test("typing replaces a value, F2 edits it, Escape puts it back", async ({ page }) => {
+    await openNewCase(page);
+    const description = cell(page, "Beschreibung", 1);
+    await description.fill("Honorar");
+    await cell(page, "Betrag in Euro", 1).focus();
+
+    // Selected: typing replaces, and the arrow keys still move.
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("Miete");
+    await expect(description).toHaveValue("Miete");
+    await page.keyboard.press("Escape");
+    await expect(description).toHaveValue("Honorar");
+
+    // Edited in place: the caret moves inside the value, Enter takes it
+    // and selects the cell below without saving.
+    await page.keyboard.press("F2");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("s");
+    await expect(description).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type(" Januar");
+    await expect(description).toHaveValue("Honorasr Januar");
+    await page.keyboard.press("Enter");
+    await expect(cell(page, "Beschreibung", 2)).toBeFocused();
+    await expect(savedRows(page)).toHaveCount(0);
+
+    // Enter on a selected cell edits it too.
+    await page.keyboard.press("Shift+Enter");
+    await expect(description).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("r");
+    await expect(description).toHaveValue("Honorasr Januarr");
+    await page.keyboard.press("Escape");
+    await expect(description).toHaveValue("Honorasr Januar");
+  });
+
+  test("dates typed short are completed when the arrow keys leave the cell", async ({ page }) => {
+    await openNewCase(page);
+    const date = cell(page, "Zahlungsdatum", 1);
+    await date.focus();
+    await page.keyboard.type("3.2.");
+    await page.keyboard.press("ArrowDown");
+    await expect(cell(page, "Zahlungsdatum", 2)).toBeFocused();
+    await expect(date).toHaveValue("03.02.2026");
+  });
+});
+
 test.describe("on a 320 px wide screen", () => {
   test.use({ viewport: { width: 320, height: 640 } });
+
+  test("the cards are a form, not a grid", async ({ page }) => {
+    await openNewCase(page);
+    await expect(page.locator("table.entry-table")).not.toHaveAttribute("role", "grid");
+    await expect(page.getByText("Mit der Tastatur: Pfeiltasten")).toBeHidden();
+    await expect(page.locator("table.entry-table tbody [tabindex]")).toHaveCount(0);
+    await cell(page, "Beschreibung", 1).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(cell(page, "Beschreibung", 1)).toBeFocused();
+  });
 
   for (const scheme of ["light", "dark"] as const) {
     test(`form, list and entry page reflow without horizontal scrolling (${scheme})`, async ({ page }) => {
