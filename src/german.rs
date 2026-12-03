@@ -1,9 +1,9 @@
 //! Reading and writing amounts and dates the way German users type and
 //! read them.
 //!
-//! This is presentation only: what is parsed here becomes the canonical
-//! [`Eur`] or [`Date`], and nothing downstream knows which locale it came
-//! from. Input that could mean two different values is refused with an
+//! Forms and table imports both read input through here. What is parsed
+//! becomes the canonical [`Eur`] or [`Date`], and nothing downstream knows
+//! which locale it came from. Input that could mean two different values is refused with an
 //! example instead of being guessed at.
 
 use jiff::civil::Date;

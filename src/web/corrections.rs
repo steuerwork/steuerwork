@@ -13,12 +13,12 @@ use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
 use super::entries::{EntryFields, FieldErrors, kind_label, list_url};
-use super::german;
 use super::{
     AppState, Nav, Shell, Theme, database_error, load_case, not_found, render, render_with_status,
 };
 use crate::domain::entry::Entry;
 use crate::domain::period::TaxYear;
+use crate::german;
 use crate::persistence::cases::Case;
 use crate::persistence::entries::{self, EntryId, Saved, Version};
 

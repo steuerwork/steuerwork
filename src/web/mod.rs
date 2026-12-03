@@ -5,7 +5,6 @@ mod calculation;
 mod cases;
 mod corrections;
 mod entries;
-pub mod german;
 mod interview;
 mod interview_text;
 mod security;

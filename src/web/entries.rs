@@ -13,7 +13,6 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
-use super::german::{self, AmountError, DateError};
 use super::{
     AppState, Nav, Shell, Theme, database_error, internal_error, render, render_with_status,
 };
@@ -22,6 +21,7 @@ use crate::domain::entry::{
     Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError, Totals,
 };
 use crate::domain::period::TaxYear;
+use crate::german::{self, AmountError, DateError};
 use crate::persistence::cases::{Case, CaseId};
 use crate::persistence::entries::{self, Created, EntryId};
 
