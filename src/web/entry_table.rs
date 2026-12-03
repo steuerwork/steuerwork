@@ -908,6 +908,69 @@ mod tests {
         row(id, version, "", "01.02.2026", amount, "Software")
     }
 
+    /// The same cases as the browser test of the script that formats
+    /// values on leaving a cell (tests/e2e/entries.spec.ts), so both read
+    /// them alike.
+    #[test]
+    fn the_server_reads_values_as_the_script_formats_them() {
+        let date = |text: &str| -> Option<String> {
+            let completed =
+                german::complete_short_date(text, 2026).unwrap_or_else(|| text.to_owned());
+            german::parse_date(&completed).ok().map(german::format_date)
+        };
+        let dates = [
+            ("15.3.", Some("15.03.2026")),
+            ("5.03.", Some("05.03.2026")),
+            ("1.1.26", Some("01.01.2026")),
+            ("31.12.25", Some("31.12.2025")),
+            ("2026-02-01", Some("01.02.2026")),
+            ("29.2.", None),
+            ("29.2.28", Some("29.02.2028")),
+            ("31.4.", None),
+            ("15.1", None),
+            ("15.1.2", None),
+            ("1.1.026", None),
+            ("x", None),
+        ];
+        for (text, expected) in dates {
+            assert_eq!(date(text).as_deref(), expected, "{text:?}");
+        }
+        let amount = |text: &str| -> Option<String> {
+            let signed = german::parse_signed_typed_amount(text).ok()?;
+            Some(german::amount_for_input(signed))
+        };
+        let amounts = [
+            ("15", Some("15,00")),
+            ("1234", Some("1.234,00")),
+            ("1.234,5", Some("1.234,50")),
+            ("15.50", Some("15,50")),
+            ("0.99", Some("0,99")),
+            ("1.500", Some("1.500,00")),
+            ("15.505", Some("15.505,00")),
+            ("1 200,50", Some("1.200,50")),
+            ("1\u{a0}234\u{202f}567,89 €", Some("1.234.567,89")),
+            ("15,-", Some("15,00")),
+            ("1.500,--", Some("1.500,00")),
+            ("-49,9", Some("-49,90")),
+            ("+1 200", Some("1.200,00")),
+            ("12 50", None),
+            ("1 200.50", None),
+            ("1.234.50", None),
+            ("--5", None),
+            ("-", None),
+            ("1,234", None),
+            ("-0", Some("0,00")),
+            ("€ 12,50", Some("12,50")),
+        ];
+        for (text, expected) in amounts {
+            assert_eq!(amount(text).as_deref(), expected, "{text:?}");
+        }
+        // Over the largest amount the script leaves the text as typed; the
+        // server refuses it when saving.
+        let (_, too_large) = read_signed("1000000000").unwrap();
+        assert!(PaymentAmount::new(too_large).is_err());
+    }
+
     #[test]
     fn rows_can_be_added_up_to_the_limit() {
         let id = EntryId::parse(ID1).unwrap();

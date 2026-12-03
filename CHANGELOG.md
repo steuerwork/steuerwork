@@ -28,6 +28,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - The table's right edge widens Beschreibung; beyond the content the table scrolls sideways. Column widths are remembered in a cookie.
 - A wrong cell gets an outline and a corner mark; its message shows next to it while the cell has focus or the pointer, and all messages are listed above.
 - A payment date typed short is completed to the tax year: 15.3. and 15.3.26 become 15.03.2026, in the table and in the correction form. Saving stores it at once.
+- With JavaScript, dates and amounts in the table take their usual form as soon as a cell is left, such as 01.01.2026 or -1.234,50.
 - Amounts in forms are shown with thousands separators, such as 1.200,00.
 - A payment may name its Belegnummer, such as an invoice number. The list, the entry page with its history and the correction form show it.
 - A payment needs a description or a Belegnummer, not both: the document says what was paid. A payment without a description is listed by its Belegnummer.

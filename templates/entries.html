@@ -140,7 +140,7 @@
     </aside>
     <form class="sheet" id="entry-table" method="post" action="{{ list_url }}" novalidate>
       <div class="sheet-scroll{% if table.columns.widened() %} is-wide{% endif %}" role="region" aria-labelledby="payments-title">
-        <table class="entry-table" data-column-min="{{ table.column_min() }}">
+        <table class="entry-table" data-column-min="{{ table.column_min() }}" data-tax-year="{{ year }}">
           <caption class="visually-hidden">Zahlungen, eine Zeile je Zahlung</caption>
           {% let [reference_width, date_width, amount_width] = table.column_widths() %}
           <colgroup>

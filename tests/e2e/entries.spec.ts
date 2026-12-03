@@ -319,6 +319,47 @@ test.describe("the table as a grid", () => {
   });
 });
 
+test.describe("values on leaving a cell", () => {
+  test("dates and amounts take their usual form at once", async ({ page }) => {
+    await openNewCase(page);
+    const date = cell(page, "Zahlungsdatum", 1);
+    const amount = cell(page, "Betrag in Euro", 1);
+    await date.fill("1.1.26");
+    await amount.focus();
+    await expect(date).toHaveValue("01.01.2026");
+    await amount.fill("-1234,5");
+    await cell(page, "Beschreibung", 1).focus();
+    await expect(amount).toHaveValue("-1.234,50");
+    // What doesn't read stays as typed, for saving to explain.
+    await date.fill("31.4.");
+    await amount.focus();
+    await expect(date).toHaveValue("31.4.");
+  });
+
+  test("the rules match the server's", async ({ page }) => {
+    await openNewCase(page);
+    const results = await page.evaluate(async () => {
+      const values = (await import("/static/js/entry-table.js")) as {
+        normaliseDate: (text: string, year: number) => string | null;
+        normaliseAmount: (text: string) => string | null;
+      };
+      const dates = ["15.3.", "5.03.", "1.1.26", "31.12.25", "2026-02-01", "29.2.", "29.2.28", "31.4.", "15.1", "15.1.2", "1.1.026", "x"];
+      const amounts = ["15", "1234", "1.234,5", "15.50", "0.99", "1.500", "15.505", "1 200,50", "1\u00a0234\u202f567,89 €", "15,-", "1.500,--", "-49,9", "+1 200", "12 50", "1 200.50", "1.234.50", "--5", "-", "1,234", "1000000000", "-0", "€ 12,50"];
+      return {
+        dates: dates.map((text) => values.normaliseDate(text, 2026)),
+        amounts: amounts.map((text) => values.normaliseAmount(text)),
+      };
+    });
+    expect(results.dates).toEqual([
+      "15.03.2026", "05.03.2026", "01.01.2026", "31.12.2025", "01.02.2026", null, "29.02.2028", null, null, null, null, null,
+    ]);
+    expect(results.amounts).toEqual([
+      "15,00", "1.234,00", "1.234,50", "15,50", "0,99", "1.500,00", "15.505,00", "1.200,50", "1.234.567,89", "15,00", "1.500,00",
+      "-49,90", "1.200,00", null, null, null, null, null, null, null, "0,00", "12,50",
+    ]);
+  });
+});
+
 test.describe("column lines without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
