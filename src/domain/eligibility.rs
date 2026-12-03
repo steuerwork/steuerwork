@@ -45,6 +45,9 @@ pub enum Question {
     ForeignTransactions,
     /// Receipts other than money, such as goods or services in kind.
     NonCashReceipts,
+    /// Money received or paid in someone else's name and for their
+    /// account (durchlaufende Posten).
+    PassThroughItems,
     /// Items used for more than one year were bought, used or sold.
     LongLivedAssets,
     /// Expenses for things also used privately.
@@ -59,7 +62,7 @@ pub enum Question {
 
 impl Question {
     /// Every question, in interview order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::SoleProprietor,
         Self::ResidentAllYear,
         Self::Freelance,
@@ -70,6 +73,7 @@ impl Question {
         Self::VatDespiteSmallBusiness,
         Self::ForeignTransactions,
         Self::NonCashReceipts,
+        Self::PassThroughItems,
         Self::LongLivedAssets,
         Self::MixedUse,
         Self::SpecialExpenses,
@@ -90,6 +94,7 @@ impl Question {
             Self::VatDespiteSmallBusiness => "vat_despite_small_business",
             Self::ForeignTransactions => "foreign_transactions",
             Self::NonCashReceipts => "non_cash_receipts",
+            Self::PassThroughItems => "pass_through_items",
             Self::LongLivedAssets => "long_lived_assets",
             Self::MixedUse => "mixed_use",
             Self::SpecialExpenses => "special_expenses",
@@ -115,6 +120,7 @@ impl Question {
             Self::VatDespiteSmallBusiness
             | Self::ForeignTransactions
             | Self::NonCashReceipts
+            | Self::PassThroughItems
             | Self::LongLivedAssets
             | Self::MixedUse
             | Self::SpecialExpenses

@@ -144,6 +144,16 @@ pub(super) fn text(question: Question) -> QuestionText {
             why: "Diese Version erfasst nur Einnahmen, die als Geldbetrag gezahlt wurden. Sachwerte müssen bewertet werden, und dafür gibt es noch keine Regeln.",
             sources: &[],
         },
+        Question::PassThroughItems => QuestionText {
+            slug: "pass-through-items",
+            title: "Geld für andere",
+            question: "Wurde Geld im Namen und für Rechnung eines anderen eingenommen oder ausgegeben, zum Beispiel Gebühren, die für Kunden ausgelegt und ihnen genau so weiterberechnet wurden?",
+            hint: Some(
+                "Solche Beträge heißen durchlaufende Posten. Gemeint sind nicht Auslagen, die im eigenen Namen bezahlt und dann in Rechnung gestellt wurden.",
+            ),
+            why: "Durchlaufende Posten gehören weder zu den Einnahmen noch zu den Ausgaben. Das Trennen solcher Beträge von den übrigen Zahlungen unterstützt diese Version noch nicht.",
+            sources: &[ESTG_4],
+        },
         Question::LongLivedAssets => QuestionText {
             slug: "long-lived-assets",
             title: "Gegenstände für mehrere Jahre",

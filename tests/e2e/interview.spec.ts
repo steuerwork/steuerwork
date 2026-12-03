@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 import { expect, expectNoAxeViolations, test } from "./fixtures";
 
 /** The answer that fits the supported scope, per question in order. */
-const FITTING = ["Ja", "Ja", "Ja", "Ja", "Ja", "Ja", "Ja", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein"] as const;
+const FITTING = ["Ja", "Ja", "Ja", "Ja", "Ja", "Ja", "Ja", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein"] as const;
 
 /** Creates a case for `year` and opens its interview summary. */
 async function openNewCase(page: Page, year = "2026") {
@@ -34,7 +34,7 @@ test.describe("without JavaScript", () => {
     await page.getByRole("link", { name: "Steuerinterview beginnen" }).click();
 
     for (const [index, answer] of FITTING.entries()) {
-      await expect(page.locator(".question-progress")).toHaveText(`Frage ${index + 1} von 15`);
+      await expect(page.locator(".question-progress")).toHaveText(`Frage ${index + 1} von 16`);
       // A new question starts without a preselected answer.
       await expect(page.locator('input[name="answer"]:checked')).toHaveCount(0);
       await choose(page, answer);
@@ -42,8 +42,8 @@ test.describe("without JavaScript", () => {
 
     await expect(page).toHaveURL(/\/interview$/);
     await expect(page.getByRole("heading", { name: "Im unterstützten Umfang" })).toBeVisible();
-    await expect(page.locator(".answer-list li")).toHaveCount(15);
-    await expect(page.locator(".answer-list .status", { hasText: "Passt" })).toHaveCount(15);
+    await expect(page.locator(".answer-list li")).toHaveCount(16);
+    await expect(page.locator(".answer-list .status", { hasText: "Passt" })).toHaveCount(16);
   });
 
   test("an answer outside the scope blocks, explains and can be changed", async ({ page }) => {
@@ -117,7 +117,7 @@ test("the keyboard alone answers a question", async ({ page }) => {
   await openNewCase(page);
   await page.getByRole("link", { name: "Steuerinterview beginnen" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".question-progress")).toHaveText("Frage 1 von 15");
+  await expect(page.locator(".question-progress")).toHaveText("Frage 1 von 16");
 
   await page.getByRole("radio", { name: "Ja", exact: true }).focus();
   await page.keyboard.press("Space");
@@ -125,7 +125,7 @@ test("the keyboard alone answers a question", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Speichern" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".question-progress")).toHaveText("Frage 2 von 15");
+  await expect(page.locator(".question-progress")).toHaveText("Frage 2 von 16");
 });
 
 test.describe("on a 320 px wide screen", () => {

@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { expect, expectNoAxeViolations, test } from "./fixtures";
 
 /** The answer that fits the supported scope, per question in order. */
-const FITTING = ["Ja", "Ja", "Ja", "Ja", "Ja", "Ja", "Ja", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein"] as const;
+const FITTING = ["Ja", "Ja", "Ja", "Ja", "Ja", "Ja", "Ja", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein", "Nein"] as const;
 
 /** Creates a case for 2026 and returns its label. */
 async function newCase(page: Page) {
@@ -86,7 +86,7 @@ test.describe("without JavaScript", () => {
     await newCase(page);
     await nav(page, "Berechnung").click();
     await expect(page.getByRole("heading", { name: "Noch keine Berechnung möglich" })).toBeVisible();
-    await expect(page.getByText("15 Fragen im Steuerinterview sind noch nicht beantwortet.")).toBeVisible();
+    await expect(page.getByText("16 Fragen im Steuerinterview sind noch nicht beantwortet.")).toBeVisible();
     await expect(page.getByText("Nicht ermittelt")).toBeVisible();
     await expect(page.locator("table.calculation")).toHaveCount(0);
     await page.getByRole("link", { name: "Zum Steuerinterview" }).click();

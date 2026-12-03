@@ -197,7 +197,7 @@ async fn an_unanswered_interview_blocks_without_a_number(pool: PgPool) {
     let (status, body) = get(&pool, &page(case)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("Noch keine Berechnung möglich"));
-    assert!(body.contains("15 Fragen im Steuerinterview sind noch nicht beantwortet."));
+    assert!(body.contains("16 Fragen im Steuerinterview sind noch nicht beantwortet."));
     assert!(body.contains(&format!(
         r#"<a href="/cases/{case}/interview">Zum Steuerinterview</a>"#
     )));

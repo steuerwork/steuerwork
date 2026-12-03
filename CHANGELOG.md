@@ -12,7 +12,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 
 - A web interface in German, started with `steuerwork serve`. Its overview page lists tax cases and creates new ones with a name and a tax year.
 - Tax cases are stored in PostgreSQL (version 18 or newer) and survive a restart.
-- Each tax case has a Steuerinterview: 15 yes/no questions check whether the case fits what this preview supports, an EÜR 2026 for one freelance activity under the Kleinunternehmer rules.
+- Each tax case has a Steuerinterview: 16 yes/no questions check whether the case fits what this preview supports, an EÜR 2026 for one freelance activity under the Kleinunternehmer rules.
 - An answer outside that scope, and every „Weiß nicht“, blocks the case and explains why. Each question says why it is asked; every answer can be changed later.
 - If an answer was changed in another tab in the meantime, saving shows the stored answer instead of overwriting it.
 - Each tax case has a page for its Einnahmen und Ausgaben: every payment is entered with its kind, payment date, amount and description, and the page adds up receipts and expenses.

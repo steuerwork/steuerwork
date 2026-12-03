@@ -32,5 +32,6 @@ limitations = """
 Offline workpaper preview only. Not a complete income tax return and no
 statement about filing obligations. Excluded and blocked: assets, mixed
 use, regular or exceptional VAT, loans and transfers between own
-accounts, year-boundary timing exceptions, foreign transactions and any
+accounts, year-boundary timing exceptions, foreign transactions,
+money passed on in someone else's name (durchlaufende Posten) and any
 uncertain classification. Official SDK access has not been obtained."""

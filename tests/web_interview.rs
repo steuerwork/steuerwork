@@ -13,7 +13,7 @@ use tower::ServiceExt;
 
 /// Every question's page, in interview order, with the answer that fits
 /// the supported scope.
-const FITTING: [(&str, &str); 15] = [
+const FITTING: [(&str, &str); 16] = [
     ("sole-proprietor", "yes"),
     ("resident-all-year", "yes"),
     ("freelance", "yes"),
@@ -24,6 +24,7 @@ const FITTING: [(&str, &str); 15] = [
     ("vat-despite-small-business", "no"),
     ("foreign-transactions", "no"),
     ("non-cash-receipts", "no"),
+    ("pass-through-items", "no"),
     ("long-lived-assets", "no"),
     ("mixed-use", "no"),
     ("special-expenses", "no"),
@@ -126,11 +127,11 @@ async fn a_new_case_starts_with_every_question_open(pool: PgPool) {
     assert!(body.contains("Steuerfall: <strong>Beispielfall</strong>"));
     assert!(body.contains("Steuerjahr 2026"));
     assert!(body.contains("Noch offen"));
-    assert!(body.contains("0 von 15 Fragen beantwortet"));
+    assert!(body.contains("0 von 16 Fragen beantwortet"));
     assert!(body.contains(&format!(
         r#"<a class="button" href="{interview}/sole-proprietor">Steuerinterview beginnen</a>"#
     )));
-    assert_eq!(body.matches("Antwort: Noch nicht beantwortet").count(), 15);
+    assert_eq!(body.matches("Antwort: Noch nicht beantwortet").count(), 16);
     assert!(body.contains(r#"aria-current="page">Steuerinterview</a>"#));
 }
 
@@ -140,7 +141,7 @@ async fn an_unanswered_question_has_no_choice_selected(pool: PgPool) {
     let body = get(&pool, &format!("{interview}/established-all-year"))
         .await
         .body;
-    assert!(body.contains("Frage 5 von 15"));
+    assert!(body.contains("Frage 5 von 16"));
     assert!(body.contains(
         "<h1>Bestand die Tätigkeit schon vor 2026 und lief sie das ganze Jahr 2026 weiter?</h1>"
     ));
@@ -166,7 +167,7 @@ async fn an_eligible_case_advances_through_every_question(pool: PgPool) {
     let body = get(&pool, &interview).await.body;
     assert!(body.contains("Im unterstützten Umfang"));
     assert!(!body.contains("Steuerinterview fortsetzen"));
-    assert_eq!(body.matches("Passt").count(), 15);
+    assert_eq!(body.matches("Passt").count(), 16);
 
     // A saved answer is shown as saved and selected.
     let body = get(&pool, &format!("{interview}/loans")).await.body;
@@ -256,7 +257,7 @@ async fn submitting_without_a_choice_is_explained(pool: PgPool) {
         get(&pool, &interview)
             .await
             .body
-            .contains("0 von 15 Fragen beantwortet")
+            .contains("0 von 16 Fragen beantwortet")
     );
 }
 
@@ -291,7 +292,7 @@ async fn tampered_values_are_refused(pool: PgPool) {
         get(&pool, &interview)
             .await
             .body
-            .contains("0 von 15 Fragen beantwortet")
+            .contains("0 von 16 Fragen beantwortet")
     );
 }
 
