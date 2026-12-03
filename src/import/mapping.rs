@@ -1,0 +1,1070 @@
+//! Which column of an imported table holds what, and reading every row
+//! into a payment.
+//!
+//! [`suggest`] proposes a [`Mapping`] from the header row and the cells;
+//! the user confirms or changes it, and only then does [`read`] turn the
+//! rows into entries. Nothing here is applied unseen: a suggestion leaves
+//! a part open rather than guess it, and every row that can't be read
+//! comes back with its reasons instead of being skipped.
+
+use std::collections::HashSet;
+
+use super::amount::{self, AmountError, NumberFormat};
+use super::table::{Row, Table};
+use crate::domain::entry::{
+    Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError,
+};
+use crate::domain::money::Eur;
+use crate::german::{self, DateError};
+
+/// A 0-based column index.
+pub type Column = usize;
+
+/// Where whether money came in or went out is read from, when one column
+/// holds the amount.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KindSource {
+    /// From the amount's sign: negative is an expense, positive a receipt.
+    Sign,
+    /// From a column such as "Soll/Haben" (see [`read_kind`]).
+    Column(Column),
+    /// The same for every row, as in a list of expenses.
+    Fixed(EntryKind),
+}
+
+/// Where the amounts are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Amounts {
+    /// One column of amounts.
+    Single { amount: Column, kind: KindSource },
+    /// Money going out in one column and money coming in in another, with
+    /// exactly one of them filled in each row.
+    DebitCredit { debit: Column, credit: Column },
+}
+
+/// A complete, confirmed mapping.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mapping {
+    /// The index in [`Table::rows`] of the first row to read. Rows before
+    /// it, a header and anything above it, are not read.
+    pub first_row: usize,
+    /// The day the money was paid.
+    pub date: Column,
+    pub amounts: Amounts,
+    pub description: Column,
+    /// A column naming the currency of each row, if there is one.
+    pub currency: Option<Column>,
+    pub format: NumberFormat,
+}
+
+/// What [`suggest`] recognised. Anything it couldn't tell is `None`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+    /// The index in [`Table::rows`] of the header row.
+    pub header: Option<usize>,
+    pub date: Option<Column>,
+    /// One column of amounts. When there is one, debit and credit
+    /// columns are not suggested.
+    pub amount: Option<Column>,
+    /// Separate columns for money going out and coming in.
+    pub debit_credit: Option<(Column, Column)>,
+    /// Only for a single amount column.
+    pub kind: Option<KindSource>,
+    pub description: Option<Column>,
+    pub currency: Option<Column>,
+    /// German unless the amounts read only as English.
+    pub format: NumberFormat,
+}
+
+impl Suggestion {
+    /// The first row after the header, or the first row of the table.
+    pub fn first_row(&self) -> usize {
+        self.header.map_or(0, |header| header + 1)
+    }
+
+    /// The suggestion as a mapping, if every part was recognised.
+    pub fn mapping(&self) -> Option<Mapping> {
+        let amounts = match (self.amount, self.kind, self.debit_credit) {
+            (Some(amount), Some(kind), _) => Amounts::Single { amount, kind },
+            (None, _, Some((debit, credit))) => Amounts::DebitCredit { debit, credit },
+            _ => return None,
+        };
+        Some(Mapping {
+            first_row: self.first_row(),
+            date: self.date?,
+            amounts,
+            description: self.description?,
+            currency: self.currency,
+            format: self.format,
+        })
+    }
+}
+
+/// What a column holds, as told by its header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Role {
+    Date,
+    Amount,
+    Debit,
+    Credit,
+    Kind,
+    Description,
+    Currency,
+}
+
+/// Header names after [`normalise`], with a rank: where two columns
+/// fit, the lower rank wins, then the column further left.
+///
+/// The booking day comes before the value date (Valuta), because the
+/// money counts when it is received or paid (§ 11 EStG), which a bank
+/// statement shows as the booking day. A booking text such as
+/// "LASTSCHRIFT" says less than the purpose of the payment.
+const HEADERS: &[(&str, Role, u8)] = &[
+    ("datum", Role::Date, 0),
+    ("buchungstag", Role::Date, 0),
+    ("buchungsdatum", Role::Date, 0),
+    ("zahlungsdatum", Role::Date, 0),
+    ("date", Role::Date, 0),
+    ("bookingdate", Role::Date, 0),
+    ("postingdate", Role::Date, 0),
+    ("transactiondate", Role::Date, 0),
+    ("paymentdate", Role::Date, 0),
+    ("valuta", Role::Date, 1),
+    ("valutadatum", Role::Date, 1),
+    ("wertstellung", Role::Date, 1),
+    ("wertstellungsdatum", Role::Date, 1),
+    ("valuedate", Role::Date, 1),
+    ("betrag", Role::Amount, 0),
+    ("umsatz", Role::Amount, 0),
+    ("amount", Role::Amount, 0),
+    ("soll", Role::Debit, 0),
+    ("debit", Role::Debit, 0),
+    ("ausgabe", Role::Debit, 0),
+    ("ausgaben", Role::Debit, 0),
+    ("belastung", Role::Debit, 0),
+    ("auszahlung", Role::Debit, 0),
+    ("moneyout", Role::Debit, 0),
+    ("paidout", Role::Debit, 0),
+    ("withdrawal", Role::Debit, 0),
+    ("withdrawals", Role::Debit, 0),
+    ("haben", Role::Credit, 0),
+    ("credit", Role::Credit, 0),
+    ("einnahme", Role::Credit, 0),
+    ("einnahmen", Role::Credit, 0),
+    ("gutschrift", Role::Credit, 0),
+    ("einzahlung", Role::Credit, 0),
+    ("moneyin", Role::Credit, 0),
+    ("paidin", Role::Credit, 0),
+    ("deposit", Role::Credit, 0),
+    ("deposits", Role::Credit, 0),
+    ("sollhaben", Role::Kind, 0),
+    ("sh", Role::Kind, 0),
+    ("einnahmeausgabe", Role::Kind, 0),
+    ("einnahmenausgaben", Role::Kind, 0),
+    ("debitcredit", Role::Kind, 0),
+    ("creditdebit", Role::Kind, 0),
+    ("verwendungszweck", Role::Description, 0),
+    ("vorgangverwendungszweck", Role::Description, 0),
+    ("beschreibung", Role::Description, 0),
+    ("bezeichnung", Role::Description, 0),
+    ("betreff", Role::Description, 0),
+    ("zweck", Role::Description, 0),
+    ("notiz", Role::Description, 0),
+    ("text", Role::Description, 0),
+    ("description", Role::Description, 0),
+    ("purpose", Role::Description, 0),
+    ("details", Role::Description, 0),
+    ("memo", Role::Description, 0),
+    ("buchungstext", Role::Description, 1),
+    ("bookingtext", Role::Description, 1),
+    ("waehrung", Role::Currency, 0),
+    ("whrg", Role::Currency, 0),
+    ("currency", Role::Currency, 0),
+];
+
+/// How far down a header row is looked for. Bank exports put an account
+/// summary of a few lines above it.
+const HEADER_SEARCH_ROWS: usize = 30;
+
+/// Lower case, umlauts spelt out, only letters and digits, and a trailing
+/// currency such as in "Betrag (EUR)" or "Umsatz in EUR" dropped.
+fn normalise(header: &str) -> String {
+    let mut out = String::with_capacity(header.len());
+    for c in header.chars().flat_map(char::to_lowercase) {
+        match c {
+            'ä' => out.push_str("ae"),
+            'ö' => out.push_str("oe"),
+            'ü' => out.push_str("ue"),
+            'ß' => out.push_str("ss"),
+            c if c.is_ascii_alphanumeric() => out.push(c),
+            _ => {}
+        }
+    }
+    for suffix in ["ineuro", "ineur", "euro", "eur"] {
+        if let Some(name) = out.strip_suffix(suffix).filter(|name| !name.is_empty()) {
+            return name.to_owned();
+        }
+    }
+    out
+}
+
+fn recognise(header: &str) -> Option<(Role, u8)> {
+    let name = normalise(header);
+    HEADERS
+        .iter()
+        .find(|(known, _, _)| *known == name)
+        .map(|&(_, role, rank)| (role, rank))
+}
+
+/// Reads whether money came in or went out from a cell of a kind column.
+///
+/// Soll/Haben, S/H, Debit/Credit and D/C are read as a bank statement
+/// writes them, from the account's side: Soll (debit) is money going out
+/// of the account, Haben (credit) money coming in. A spreadsheet that
+/// books the bank account the other way round reads reversed, so the
+/// preview shows the kind of every row before anything is saved.
+pub fn read_kind(text: &str) -> Option<EntryKind> {
+    const EXPENSE: &[&str] = &[
+        "s",
+        "soll",
+        "d",
+        "debit",
+        "dbit",
+        "ausgabe",
+        "ausgaben",
+        "belastung",
+        "lastschrift",
+        "auszahlung",
+    ];
+    const RECEIPT: &[&str] = &[
+        "h",
+        "haben",
+        "c",
+        "credit",
+        "crdt",
+        "einnahme",
+        "einnahmen",
+        "gutschrift",
+        "einzahlung",
+    ];
+    let value = normalise(text);
+    if EXPENSE.contains(&value.as_str()) {
+        Some(EntryKind::Expense)
+    } else if RECEIPT.contains(&value.as_str()) {
+        Some(EntryKind::Receipt)
+    } else {
+        None
+    }
+}
+
+fn cell(row: &Row, column: Column) -> &str {
+    row.cells.get(column).map_or("", |cell| cell.trim())
+}
+
+/// Proposes a mapping for a table.
+///
+/// The header row is the first of the top rows that names at least two
+/// different kinds of column, one of them a date or an amount. Columns
+/// that no header names are guessed from their cells: the leftmost column
+/// of dates, the rightmost column of amounts, a column of Soll/Haben-like
+/// values, and the remaining column with the most text. Debit and credit
+/// columns are only taken from headers. The sign is suggested as the kind
+/// only when some amount is negative.
+pub fn suggest(table: &Table) -> Suggestion {
+    let header = table
+        .rows
+        .iter()
+        .take(HEADER_SEARCH_ROWS)
+        .position(is_header);
+    let mut best: [Option<(u8, Column)>; 7] = [None; 7];
+    // Columns whose header names them are never guessed from their cells,
+    // even when another column took their role.
+    let mut taken = HashSet::new();
+    if let Some(header) = header {
+        for (column, text) in table.rows[header].cells.iter().enumerate() {
+            if let Some((role, rank)) = recognise(text) {
+                taken.insert(column);
+                let slot = &mut best[role as usize];
+                if slot.is_none_or(|(best_rank, _)| rank < best_rank) {
+                    *slot = Some((rank, column));
+                }
+            }
+        }
+    }
+    let found = |role: Role| best[role as usize].map(|(_, column)| column);
+    let mut suggestion = Suggestion {
+        header,
+        date: found(Role::Date),
+        amount: found(Role::Amount),
+        debit_credit: None,
+        kind: found(Role::Kind).map(KindSource::Column),
+        description: found(Role::Description),
+        currency: found(Role::Currency),
+        format: NumberFormat::German,
+    };
+    if suggestion.amount.is_none() {
+        suggestion.debit_credit = found(Role::Debit).zip(found(Role::Credit));
+    }
+
+    let data = &table.rows[suggestion.first_row().min(table.rows.len())..];
+    let columns = data.iter().map(|row| row.cells.len()).max().unwrap_or(0);
+    let filled = |column: Column| data.iter().any(|row| !cell(row, column).is_empty());
+    let all_cells = |column: Column, test: &dyn Fn(&str) -> bool| {
+        filled(column)
+            && data
+                .iter()
+                .map(|row| cell(row, column))
+                .all(|text| text.is_empty() || test(text))
+    };
+
+    if suggestion.date.is_none() {
+        suggestion.date = (0..columns)
+            .filter(|c| !taken.contains(c))
+            .find(|&c| all_cells(c, &|text| german::parse_date(text).is_ok()));
+        taken.extend(suggestion.date);
+    }
+    if suggestion.amount.is_none() && suggestion.debit_credit.is_none() {
+        suggestion.amount = (0..columns)
+            .rev()
+            .filter(|c| !taken.contains(c))
+            .find(|&c| all_cells(c, &reads_as_amount));
+        taken.extend(suggestion.amount);
+    }
+    let amount_columns: Vec<Column> = match (suggestion.amount, suggestion.debit_credit) {
+        (Some(amount), _) => vec![amount],
+        (None, Some((debit, credit))) => vec![debit, credit],
+        (None, None) => Vec::new(),
+    };
+    suggestion.format = suggest_format(data, &amount_columns);
+    if let (Some(amount), None) = (suggestion.amount, suggestion.kind) {
+        suggestion.kind = (0..columns)
+            .filter(|c| !taken.contains(c))
+            .find(|&c| all_cells(c, &|text| read_kind(text).is_some()))
+            .map(KindSource::Column)
+            .or_else(|| {
+                data.iter()
+                    .filter_map(|row| {
+                        amount::read_amount(cell(row, amount), suggestion.format).ok()
+                    })
+                    .any(Eur::is_negative)
+                    .then_some(KindSource::Sign)
+            });
+        if let Some(KindSource::Column(column)) = suggestion.kind {
+            taken.insert(column);
+        }
+    }
+    if suggestion.description.is_none() {
+        suggestion.description = (0..columns)
+            .filter(|c| !taken.contains(c))
+            .filter(|&c| !all_cells(c, &reads_as_amount))
+            .map(|c| {
+                let length: usize = data.iter().map(|row| cell(row, c).chars().count()).sum();
+                (length, c)
+            })
+            .filter(|&(length, _)| length > 0)
+            // The longest; the leftmost of equals.
+            .min_by_key(|&(length, c)| (std::cmp::Reverse(length), c))
+            .map(|(_, c)| c);
+    }
+    suggestion
+}
+
+fn is_header(row: &Row) -> bool {
+    let roles: HashSet<Role> = row
+        .cells
+        .iter()
+        .filter_map(|text| recognise(text))
+        .map(|(role, _)| role)
+        .collect();
+    roles.len() >= 2
+        && roles
+            .iter()
+            .any(|role| matches!(role, Role::Date | Role::Amount | Role::Debit | Role::Credit))
+}
+
+fn reads_as_amount(text: &str) -> bool {
+    matches!(
+        amount::read_amount(text, NumberFormat::German),
+        Ok(_) | Err(AmountError::OtherFormat)
+    )
+}
+
+/// English if some amount reads only in English and none only in German.
+fn suggest_format(data: &[Row], columns: &[Column]) -> NumberFormat {
+    let mut german_only = false;
+    let mut english_only = false;
+    for row in data {
+        for &column in columns {
+            match amount::read_amount(cell(row, column), NumberFormat::German) {
+                Err(AmountError::OtherFormat) => english_only = true,
+                Ok(_) => {
+                    german_only |= amount::read_amount(cell(row, column), NumberFormat::English)
+                        == Err(AmountError::OtherFormat);
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    if english_only && !german_only {
+        NumberFormat::English
+    } else {
+        NumberFormat::German
+    }
+}
+
+/// Why a row can't become a payment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// The date cell.
+    Date(DateError),
+    /// The amount cell, or one of the debit and credit cells.
+    Amount(AmountError),
+    /// Neither the debit nor the credit cell holds an amount.
+    NoAmount,
+    /// Both the debit and the credit cell hold an amount.
+    TwoAmounts,
+    /// An amount of zero.
+    Zero,
+    /// More than [`PaymentAmount::MAX`].
+    TooLarge,
+    /// The kind cell holds nothing recognisable as money in or out.
+    UnknownKind,
+    /// The sign says the opposite of the kind cell, the debit or credit
+    /// column or the kind chosen for all rows: a negative amount for money
+    /// coming in, or a positive one for money going out in a column that
+    /// writes money going out as negative.
+    SignContradictsKind,
+    /// The currency cell is empty.
+    NoCurrency,
+    /// The currency cell names something other than the euro.
+    NotEuro,
+    /// The description cell.
+    Description(DescriptionError),
+}
+
+/// One row read with a mapping.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowReading {
+    /// The source line of the row.
+    pub line: usize,
+    /// The payment, or every reason it couldn't be read, in column order
+    /// of date, amount and kind, currency, description.
+    pub result: Result<Entry, Vec<Problem>>,
+}
+
+/// An amount column with cells that read only in the other number
+/// format. The whole import is refused, because the cells that do read
+/// may have been misread too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormatConflict {
+    /// The source line of the first such cell.
+    pub line: usize,
+    pub column: Column,
+}
+
+/// Reads every row from [`Mapping::first_row`] on. Missing cells at the
+/// end of a short row count as empty.
+///
+/// An amount column with any negative amount is taken to write money
+/// going out as negative, so a positive amount in it can't be an expense,
+/// whatever the kind cell or the chosen kind says. Otherwise a refund in a
+/// list of expenses would silently count as one more expense.
+pub fn read(table: &Table, mapping: &Mapping) -> Result<Vec<RowReading>, FormatConflict> {
+    let rows = table.rows.get(mapping.first_row..).unwrap_or_default();
+    let amount_columns = match mapping.amounts {
+        Amounts::Single { amount, .. } => vec![amount],
+        Amounts::DebitCredit { debit, credit } => vec![debit, credit],
+    };
+    let mut signed = HashSet::new();
+    for row in rows {
+        for &column in &amount_columns {
+            match amount::read_amount(cell(row, column), mapping.format) {
+                Err(AmountError::OtherFormat) => {
+                    return Err(FormatConflict {
+                        line: row.line,
+                        column,
+                    });
+                }
+                Ok(value) if value.is_negative() => {
+                    signed.insert(column);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(rows
+        .iter()
+        .map(|row| RowReading {
+            line: row.line,
+            result: read_row(row, mapping, &signed),
+        })
+        .collect())
+}
+
+fn read_row(row: &Row, mapping: &Mapping, signed: &HashSet<Column>) -> Result<Entry, Vec<Problem>> {
+    let mut problems = Vec::new();
+    let date = german::parse_date(cell(row, mapping.date))
+        .map_err(|error| problems.push(Problem::Date(error)))
+        .ok();
+    let payment = read_payment(row, mapping, signed)
+        .map_err(|found| problems.extend(found))
+        .ok();
+    if let Some(column) = mapping.currency {
+        let currency = cell(row, column);
+        if currency.is_empty() {
+            problems.push(Problem::NoCurrency);
+        } else if !(currency.eq_ignore_ascii_case("EUR") || currency == "€") {
+            problems.push(Problem::NotEuro);
+        }
+    }
+    let description = Description::parse(cell(row, mapping.description))
+        .map_err(|error| problems.push(Problem::Description(error)))
+        .ok();
+    match (date, payment, description) {
+        (Some(paid_on), Some((kind, amount)), Some(description)) if problems.is_empty() => {
+            Ok(Entry {
+                kind,
+                paid_on,
+                amount,
+                description,
+            })
+        }
+        _ => Err(problems),
+    }
+}
+
+/// The kind and amount of a row. `signed` holds the amount columns that
+/// write money going out as negative.
+fn read_payment(
+    row: &Row,
+    mapping: &Mapping,
+    signed: &HashSet<Column>,
+) -> Result<(EntryKind, PaymentAmount), Vec<Problem>> {
+    let read = |column| amount::read_amount(cell(row, column), mapping.format);
+    let (kind, signed_amount, column) = match mapping.amounts {
+        Amounts::Single { amount, kind } => {
+            let signed = read(amount).map_err(Problem::Amount);
+            let kind = match kind {
+                KindSource::Sign => match signed {
+                    Ok(value) if value.is_negative() => Ok(EntryKind::Expense),
+                    Ok(value) if value == Eur::ZERO => return Err(vec![Problem::Zero]),
+                    Ok(_) => Ok(EntryKind::Receipt),
+                    Err(problem) => return Err(vec![problem]),
+                },
+                KindSource::Column(column) => {
+                    read_kind(cell(row, column)).ok_or(Problem::UnknownKind)
+                }
+                KindSource::Fixed(kind) => Ok(kind),
+            };
+            match (kind, signed) {
+                (Ok(kind), Ok(signed)) => (kind, signed, amount),
+                (kind, signed) => {
+                    return Err([signed.err(), kind.err()].into_iter().flatten().collect());
+                }
+            }
+        }
+        Amounts::DebitCredit { debit, credit } => {
+            let side = |column| match read(column) {
+                Err(AmountError::Empty) => Ok(None),
+                Ok(value) if value == Eur::ZERO => Ok(None),
+                Ok(value) => Ok(Some(value)),
+                Err(error) => Err(Problem::Amount(error)),
+            };
+            match (side(debit), side(credit)) {
+                (Ok(Some(value)), Ok(None)) => (EntryKind::Expense, value, debit),
+                (Ok(None), Ok(Some(value))) => (EntryKind::Receipt, value, credit),
+                (Ok(None), Ok(None)) => return Err(vec![Problem::NoAmount]),
+                (Ok(Some(_)), Ok(Some(_))) => return Err(vec![Problem::TwoAmounts]),
+                (debit, credit) => {
+                    return Err([debit.err(), credit.err()].into_iter().flatten().collect());
+                }
+            }
+        }
+    };
+    let negative = signed_amount.is_negative();
+    let contradicts = match kind {
+        EntryKind::Receipt => negative,
+        EntryKind::Expense => signed.contains(&column) && !negative,
+    };
+    if contradicts {
+        return Err(vec![Problem::SignContradictsKind]);
+    }
+    let magnitude = if negative {
+        signed_amount
+            .checked_neg()
+            .map_err(|_| vec![Problem::TooLarge])?
+    } else {
+        signed_amount
+    };
+    let amount = PaymentAmount::new(magnitude).map_err(|error| {
+        vec![match error {
+            PaymentAmountError::NotPositive => Problem::Zero,
+            PaymentAmountError::TooLarge => Problem::TooLarge,
+        }]
+    })?;
+    Ok((kind, amount))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::import::table::{self, Limits};
+
+    fn table(text: &str) -> Table {
+        table::parse(text, Limits::PASTE).expect("synthetic table")
+    }
+
+    /// Tab-separated without detection, which would pick the comma of
+    /// German amounts in short tables with a ragged row.
+    fn tsv(text: &str) -> Table {
+        table::parse_with(text, Some(table::Delimiter::Tab), Limits::PASTE)
+            .expect("synthetic table")
+    }
+
+    fn date(year: i16, month: i8, day: i8) -> jiff::civil::Date {
+        jiff::civil::date(year, month, day)
+    }
+
+    /// The payments read, as (kind, date, cents, description).
+    fn entries(readings: &[RowReading]) -> Vec<(EntryKind, jiff::civil::Date, i64, &str)> {
+        readings
+            .iter()
+            .map(|reading| {
+                let entry = reading.result.as_ref().expect("every row reads");
+                (
+                    entry.kind,
+                    entry.paid_on,
+                    entry.amount.get().cents(),
+                    entry.description.as_str(),
+                )
+            })
+            .collect()
+    }
+
+    fn problems(readings: &[RowReading]) -> Vec<(usize, Vec<Problem>)> {
+        readings
+            .iter()
+            .filter_map(|reading| match &reading.result {
+                Ok(_) => None,
+                Err(problems) => Some((reading.line, problems.clone())),
+            })
+            .collect()
+    }
+
+    use EntryKind::{Expense, Receipt};
+
+    #[test]
+    fn reads_a_spreadsheet_paste_without_header_by_its_cells() {
+        let table = table(
+            "15.01.2026\tWebsite Beispiel\t1.200,00\n\
+             03.02.2026\tLaptoptasche\t-49,90\n",
+        );
+        let suggestion = suggest(&table);
+        assert_eq!(
+            suggestion,
+            Suggestion {
+                header: None,
+                date: Some(0),
+                amount: Some(2),
+                debit_credit: None,
+                kind: Some(KindSource::Sign),
+                description: Some(1),
+                currency: None,
+                format: NumberFormat::German,
+            }
+        );
+        let mapping = suggestion.mapping().expect("complete");
+        assert_eq!(mapping.first_row, 0);
+        assert_eq!(
+            entries(&read(&table, &mapping).unwrap()),
+            [
+                (Receipt, date(2026, 1, 15), 120_000, "Website Beispiel"),
+                (Expense, date(2026, 2, 3), 4990, "Laptoptasche"),
+            ]
+        );
+    }
+
+    #[test]
+    fn leaves_the_kind_open_when_no_amount_is_negative() {
+        let table = table(
+            "Datum\tWofür\tBetrag\n\
+             10.03.2026\tBüromaterial\t12,50\n\
+             11.03.2026\tPorto\t3,70\n",
+        );
+        let suggestion = suggest(&table);
+        assert_eq!(suggestion.header, Some(0));
+        assert_eq!(suggestion.kind, None);
+        assert_eq!(suggestion.mapping(), None);
+        // A list of expenses: the user chooses the kind for all rows.
+        let mapping = Mapping {
+            amounts: Amounts::Single {
+                amount: 2,
+                kind: KindSource::Fixed(Expense),
+            },
+            ..Suggestion {
+                kind: Some(KindSource::Sign),
+                ..suggestion
+            }
+            .mapping()
+            .unwrap()
+        };
+        assert_eq!(mapping.description, 1, "guessed from the cells");
+        assert_eq!(
+            entries(&read(&table, &mapping).unwrap()),
+            [
+                (Expense, date(2026, 3, 10), 1250, "Büromaterial"),
+                (Expense, date(2026, 3, 11), 370, "Porto"),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_a_german_bank_export_with_account_summary_and_soll_haben() {
+        let table = table(
+            "\"Umsatzanzeige\";\"Erstellt am 03.12.2026\"\n\
+             \"Kontonummer:\";\"1234567890\"\n\
+             \"Zeitraum:\";\"01.01.2026 - 31.03.2026\"\n\
+             \n\
+             \"Buchungstag\";\"Valuta\";\"Auftraggeber/Zahlungsempfänger\";\"Buchungstext\";\"Vorgang/Verwendungszweck\";\"Währung\";\"Umsatz\";\" \"\n\
+             \"02.01.2026\";\"03.01.2026\";\"Beispiel AG\";\"GUTSCHRIFT\";\"Rechnung 2026-001\";\"EUR\";\"1.190,00\";\"H\"\n\
+             \"05.01.2026\";\"05.01.2026\";\"Hosting GmbH\";\"LASTSCHRIFT\";\"Server Januar\";\"EUR\";\"59,90\";\"S\"\n",
+        );
+        let suggestion = suggest(&table);
+        assert_eq!(
+            suggestion,
+            Suggestion {
+                header: Some(3),
+                date: Some(0),
+                amount: Some(6),
+                debit_credit: None,
+                kind: Some(KindSource::Column(7)),
+                description: Some(4),
+                currency: Some(5),
+                format: NumberFormat::German,
+            },
+            "booking day over value date, purpose over booking text, S/H column found by its cells"
+        );
+        let readings = read(&table, &suggestion.mapping().unwrap()).unwrap();
+        assert_eq!(readings.iter().map(|r| r.line).collect::<Vec<_>>(), [6, 7]);
+        assert_eq!(
+            entries(&readings),
+            [
+                (Receipt, date(2026, 1, 2), 119_000, "Rechnung 2026-001"),
+                (Expense, date(2026, 1, 5), 5990, "Server Januar"),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_separate_debit_and_credit_columns() {
+        let table = table(
+            "Datum;Beschreibung;Soll;Haben\n\
+             10.03.2026;Miete Büro;-500,00;\n\
+             15.03.2026;Rechnung 7;0,00;1.000,00\n\
+             20.03.2026;Kontoführung;-4,90;\n",
+        );
+        let suggestion = suggest(&table);
+        assert_eq!(suggestion.amount, None);
+        assert_eq!(suggestion.debit_credit, Some((2, 3)));
+        assert_eq!(suggestion.kind, None);
+        assert_eq!(
+            entries(&read(&table, &suggestion.mapping().unwrap()).unwrap()),
+            [
+                (Expense, date(2026, 3, 10), 50_000, "Miete Büro"),
+                (Receipt, date(2026, 3, 15), 100_000, "Rechnung 7"),
+                (Expense, date(2026, 3, 20), 490, "Kontoführung"),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_an_english_export() {
+        let table = table(
+            "Date,Description,Amount (EUR),Currency\n\
+             2026-01-15,Invoice 12,\"1,200.00\",EUR\n\
+             2026-01-20,Software subscription,-49.90,EUR\n",
+        );
+        let suggestion = suggest(&table);
+        assert_eq!(suggestion.format, NumberFormat::English);
+        assert_eq!(suggestion.kind, Some(KindSource::Sign));
+        assert_eq!(suggestion.currency, Some(3));
+        assert_eq!(
+            entries(&read(&table, &suggestion.mapping().unwrap()).unwrap()),
+            [
+                (Receipt, date(2026, 1, 15), 120_000, "Invoice 12"),
+                (Expense, date(2026, 1, 20), 4990, "Software subscription"),
+            ]
+        );
+    }
+
+    #[test]
+    fn recognises_headers_however_they_are_written() {
+        for (header, role) in [
+            ("Buchungstag", Role::Date),
+            ("BUCHUNGSDATUM", Role::Date),
+            ("Booking date", Role::Date),
+            ("Betrag (€)", Role::Amount),
+            ("Betrag (EUR)", Role::Amount),
+            ("Umsatz in EUR", Role::Amount),
+            ("Soll/Haben", Role::Kind),
+            ("S/H", Role::Kind),
+            ("Währung", Role::Currency),
+            ("Waehrung", Role::Currency),
+            ("Verwendungszweck", Role::Description),
+            (" Beschreibung ", Role::Description),
+        ] {
+            assert_eq!(
+                recognise(header).map(|(role, _)| role),
+                Some(role),
+                "{header}"
+            );
+        }
+        for header in ["", "EUR", "Saldo", "Kontostand", "Belegdatum", "IBAN"] {
+            assert_eq!(recognise(header), None, "{header}");
+        }
+    }
+
+    #[test]
+    fn does_not_take_a_preamble_line_for_the_header() {
+        // One recognised name is not enough, and neither are two that name
+        // neither a date nor an amount.
+        let table = table(
+            "Datum;03.12.2026\n\
+             Text;Währung\n\
+             01.02.2026;Beratung;100,00\n",
+        );
+        assert_eq!(suggest(&table).header, None);
+    }
+
+    #[test]
+    fn suggests_german_when_the_cells_do_not_decide() {
+        let table = table("01.02.2026;A;100\n02.02.2026;B;-25\n");
+        assert_eq!(suggest(&table).format, NumberFormat::German);
+        let mixed = table_with_amounts(&["12,50", "12.50"]);
+        assert_eq!(suggest(&mixed).format, NumberFormat::German);
+    }
+
+    fn table_with_amounts(amounts: &[&str]) -> Table {
+        let text: String = amounts
+            .iter()
+            .enumerate()
+            .map(|(i, amount)| format!("0{}.01.2026\tPosten {i}\t{amount}\n", i + 1))
+            .collect();
+        table(&text)
+    }
+
+    fn mapping(kind: KindSource) -> Mapping {
+        Mapping {
+            first_row: 0,
+            date: 0,
+            amounts: Amounts::Single { amount: 2, kind },
+            description: 1,
+            currency: None,
+            format: NumberFormat::German,
+        }
+    }
+
+    #[test]
+    fn refuses_the_whole_import_when_amounts_read_only_in_the_other_format() {
+        let table = table_with_amounts(&["1.500", "12,50", "12.50", "3"]);
+        assert_eq!(
+            read(&table, &mapping(KindSource::Sign)),
+            Err(FormatConflict { line: 3, column: 2 })
+        );
+        let english = Mapping {
+            format: NumberFormat::English,
+            ..mapping(KindSource::Sign)
+        };
+        assert_eq!(
+            read(&table, &english),
+            Err(FormatConflict { line: 1, column: 2 })
+        );
+    }
+
+    #[test]
+    fn gives_every_reason_a_row_cannot_be_read() {
+        let table = table(
+            "15.01.26\tA\t10,00\n\
+             31.04.2026\t\tabc\n\
+             01.02.2026\tB\t0,00\n\
+             01.02.2026\tC\t12,50 USD\n\
+             01.02.2026\t=HYPERLINK(\"x\")\t=1+2\n\
+             01.02.2026\tD\t1.000.000.000,00\n",
+        );
+        let readings = read(&table, &mapping(KindSource::Sign)).unwrap();
+        assert_eq!(
+            problems(&readings),
+            [
+                (1, vec![Problem::Date(DateError::Format)]),
+                (
+                    2,
+                    vec![
+                        Problem::Date(DateError::NoSuchDay),
+                        Problem::Amount(AmountError::Format),
+                        Problem::Description(DescriptionError::Empty),
+                    ]
+                ),
+                (3, vec![Problem::Zero]),
+                (4, vec![Problem::Amount(AmountError::NotEuro)]),
+                (5, vec![Problem::Amount(AmountError::Format)]),
+                (6, vec![Problem::TooLarge]),
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_a_formula_like_description_as_text() {
+        let table = table("01.02.2026\t=HYPERLINK(\"x\")\t-5,00\n");
+        assert_eq!(
+            entries(&read(&table, &mapping(KindSource::Sign)).unwrap()),
+            [(Expense, date(2026, 2, 1), 500, "=HYPERLINK(\"x\")")]
+        );
+    }
+
+    #[test]
+    fn refuses_a_description_longer_than_an_entry_allows() {
+        let long = "x".repeat(Description::MAX_CHARS + 1);
+        let table = table(&format!("01.02.2026\t{long}\t5,00\n"));
+        assert_eq!(
+            problems(&read(&table, &mapping(KindSource::Fixed(Expense))).unwrap()),
+            [(1, vec![Problem::Description(DescriptionError::TooLong)])]
+        );
+    }
+
+    #[test]
+    fn checks_the_kind_against_the_sign() {
+        let table = table(
+            "01.02.2026\tA\t-5,00\tH\n\
+             01.02.2026\tB\t-5,00\tS\n\
+             01.02.2026\tC\t5,00\tX\n\
+             01.02.2026\tD\tabc\t\n\
+             01.02.2026\tE\t5,00\tS\n",
+        );
+        let readings = read(&table, &mapping(KindSource::Column(3))).unwrap();
+        assert_eq!(
+            problems(&readings),
+            [
+                (1, vec![Problem::SignContradictsKind]),
+                (3, vec![Problem::UnknownKind]),
+                (
+                    4,
+                    vec![Problem::Amount(AmountError::Format), Problem::UnknownKind]
+                ),
+                (5, vec![Problem::SignContradictsKind]),
+            ]
+        );
+        assert_eq!(readings[1].result.as_ref().unwrap().kind, Expense);
+    }
+
+    #[test]
+    fn refuses_a_refund_in_a_list_of_expenses() {
+        let table = tsv("01.02.2026\tPorto\t-3,70\n\
+             02.02.2026\tErstattung Porto\t3,70\n");
+        assert_eq!(
+            problems(&read(&table, &mapping(KindSource::Fixed(Expense))).unwrap()),
+            [(2, vec![Problem::SignContradictsKind])]
+        );
+        assert_eq!(
+            problems(&read(&table, &mapping(KindSource::Fixed(Receipt))).unwrap()),
+            [(1, vec![Problem::SignContradictsKind])]
+        );
+        let unsigned = tsv("01.02.2026\tPorto\t3,70\n");
+        assert_eq!(
+            entries(&read(&unsigned, &mapping(KindSource::Fixed(Expense))).unwrap()),
+            [(Expense, date(2026, 2, 1), 370, "Porto")]
+        );
+    }
+
+    #[test]
+    fn reads_kinds_as_a_bank_statement_writes_them() {
+        for text in ["S", "soll", "Debit", "DBIT", "Ausgabe", "Lastschrift", "d"] {
+            assert_eq!(read_kind(text), Some(Expense), "{text}");
+        }
+        for text in [
+            "H",
+            "Haben",
+            "credit",
+            "CRDT",
+            "Einnahme",
+            "Gutschrift",
+            "C",
+        ] {
+            assert_eq!(read_kind(text), Some(Receipt), "{text}");
+        }
+        for text in ["", "-", "+", "Überweisung", "SH", "ja"] {
+            assert_eq!(read_kind(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn needs_exactly_one_of_debit_and_credit() {
+        let table = table(
+            "01.02.2026\tA\t\t\n\
+             01.02.2026\tB\t5,00\t5,00\n\
+             01.02.2026\tC\t\t-5,00\n\
+             01.02.2026\tD\tx\ty\n\
+             01.02.2026\tE\t0,00\t0\n",
+        );
+        let mapping = Mapping {
+            amounts: Amounts::DebitCredit {
+                debit: 2,
+                credit: 3,
+            },
+            ..mapping(KindSource::Sign)
+        };
+        assert_eq!(
+            problems(&read(&table, &mapping).unwrap()),
+            [
+                (1, vec![Problem::NoAmount]),
+                (2, vec![Problem::TwoAmounts]),
+                (3, vec![Problem::SignContradictsKind]),
+                (
+                    4,
+                    vec![
+                        Problem::Amount(AmountError::Format),
+                        Problem::Amount(AmountError::Format)
+                    ]
+                ),
+                (5, vec![Problem::NoAmount]),
+            ]
+        );
+    }
+
+    #[test]
+    fn refuses_rows_in_another_or_no_currency() {
+        let table = tsv("01.02.2026\tA\t5,00\tEUR\n\
+             01.02.2026\tB\t5,00\t€\n\
+             01.02.2026\tC\t5,00\tUSD\n\
+             01.02.2026\tD\t5,00\t\n\
+             01.02.2026\tE\t5,00\n");
+        let mapping = Mapping {
+            currency: Some(3),
+            ..mapping(KindSource::Fixed(Expense))
+        };
+        assert_eq!(
+            problems(&read(&table, &mapping).unwrap()),
+            [
+                (3, vec![Problem::NotEuro]),
+                (4, vec![Problem::NoCurrency]),
+                (5, vec![Problem::NoCurrency]),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_nothing_above_the_first_row() {
+        let table = table("Kopf\tx\ty\n01.02.2026\tA\t5,00\n");
+        let mapping = Mapping {
+            first_row: 1,
+            ..mapping(KindSource::Fixed(Expense))
+        };
+        let readings = read(&table, &mapping).unwrap();
+        assert_eq!(readings.len(), 1);
+        assert_eq!(readings[0].line, 2);
+        let past_the_end = Mapping {
+            first_row: 9,
+            ..mapping
+        };
+        assert_eq!(read(&table, &past_the_end), Ok(Vec::new()));
+    }
+}
