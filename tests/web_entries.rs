@@ -187,7 +187,7 @@ async fn one_wrong_row_keeps_the_whole_table(pool: PgPool) {
     let ids = row_ids(&get(&pool, &list).await.body);
     let table = [
         form(&ids[0], "receipt", "15.03.2026", "100", "Honorar"),
-        form(&ids[1], "expense", "1.2.2025", "12.50", "Porto"),
+        form(&ids[1], "expense", "1.2.2025", "12,505", "Porto"),
     ]
     .join("&");
     let reply = post(&pool, &list, &table).await;
@@ -199,12 +199,12 @@ async fn one_wrong_row_keeps_the_whole_table(pool: PgPool) {
         r##"<a href="#date-2">Zeile 2, Zahlungsdatum: Ein Zahlungsdatum im Jahr 2026 eingeben."##
     ));
     assert!(
-        body.contains(r##"<a href="#amount-2">Zeile 2, Betrag: Cent mit einem Komma abtrennen"##)
+        body.contains(r##"<a href="#amount-2">Zeile 2, Betrag: Betrag wie 1.234,50 eingeben"##)
     );
     // Every value stays, readable ones in their usual form.
     assert!(body.contains(r#"value="100,00""#));
     assert!(body.contains(r#"value="01.02.2025""#));
-    assert!(body.contains(r#"value="12.50""#));
+    assert!(body.contains(r#"value="12,505""#));
     assert!(body.contains(&format!(r#"name="entry" value="{}""#, ids[1])));
     assert!(body.contains(r#"aria-describedby="help-amount amount-2-error" aria-invalid="true""#));
     assert!(
@@ -352,7 +352,7 @@ async fn invalid_input_is_shown_again_with_every_error(pool: PgPool) {
     let reply = post(
         &pool,
         &list,
-        &format!("entry={id}&kind=&date=31.04.2026&amount=12.50&description=+Rest+"),
+        &format!("entry={id}&kind=&date=31.04.2026&amount=12,505&description=+Rest+"),
     )
     .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -363,11 +363,11 @@ async fn invalid_input_is_shown_again_with_every_error(pool: PgPool) {
         body.contains(r##"<a href="#kind-1">Zeile 1, Art: Einnahme oder Ausgabe auswählen.</a>"##)
     );
     assert!(body.contains("Diesen Tag gibt es im Kalender nicht."));
-    assert!(body.contains("Cent mit einem Komma abtrennen, zum Beispiel 12,50."));
+    assert!(body.contains("Betrag wie 1.234,50 eingeben"));
     assert!(!body.contains(r#"id="description-1-error""#));
     // What was entered stays, and the same id keeps the form idempotent.
     assert!(body.contains(r#"value="31.04.2026""#));
-    assert!(body.contains(r#"value="12.50""#));
+    assert!(body.contains(r#"value="12,505""#));
     assert!(body.contains(r#"value=" Rest ""#));
     assert!(body.contains(&format!(r#"name="entry" value="{id}""#)));
     assert_eq!(body.matches(r#"aria-invalid="true""#).count(), 3);
@@ -397,7 +397,8 @@ async fn zero_and_ambiguous_amounts_are_refused(pool: PgPool) {
     for (amount, message) in [
         ("0", "Einen Betrag über 0,00 € eingeben."),
         ("-5", "ohne Vorzeichen"),
-        ("1.23", "Cent mit einem Komma abtrennen"),
+        ("1,234", "Komma vor den Cent"),
+        ("12 50", "Punkte nur zwischen Tausendern"),
         ("1000000000", "höchstens 999.999.999,99 €"),
     ] {
         let id = new_form_id(&pool, &list).await;

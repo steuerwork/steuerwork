@@ -170,7 +170,7 @@ for (const scheme of ["light", "dark"] as const) {
       await openNewCase(page);
       await expectNoAxeViolations(page);
 
-      await cell(page, "Betrag in Euro", 2).fill("12.50");
+      await cell(page, "Betrag in Euro", 2).fill("12,505");
       await page.getByRole("button", { name: "Zahlungen speichern" }).click();
       await expect(page).toHaveTitle(/^Fehler: /);
       const summary = page.locator(".error-summary");
@@ -179,10 +179,10 @@ for (const scheme of ["light", "dark"] as const) {
       await expectNoAxeViolations(page);
 
       const amount = cell(page, "Betrag in Euro", 2);
-      await expect(amount).toHaveValue("12.50");
-      await expect(amount).toHaveAccessibleDescription(/Cent mit einem Komma abtrennen/);
+      await expect(amount).toHaveValue("12,505");
+      await expect(amount).toHaveAccessibleDescription(/Betrag wie 1\.234,50 eingeben/);
       await expect(amount).toHaveAccessibleDescription(/Ob Geld ein- oder ausging, sagt die Art/);
-      await summary.getByRole("link", { name: /Zeile 2, Betrag: Cent mit einem Komma/ }).click();
+      await summary.getByRole("link", { name: /Zeile 2, Betrag: Betrag wie 1\.234,50/ }).click();
       await expect(amount).toBeFocused();
 
       await fillEntry(page, "Einnahme", "15.03.2026", "12,50", "Honorar", 2);

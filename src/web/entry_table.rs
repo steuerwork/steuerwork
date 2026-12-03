@@ -221,7 +221,7 @@ pub(super) fn check(table: &mut EntryTable, year: TaxYear) -> Checked {
         if let Ok(date) = german::parse_date(&row.date) {
             row.date = german::format_date(date);
         }
-        if let Ok(amount) = german::parse_amount(&row.amount) {
+        if let Ok(amount) = german::parse_typed_amount(&row.amount) {
             row.amount = german::amount_for_input(amount);
         }
         match row.fields().parse(year) {
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn every_wrong_cell_is_marked_and_listed() {
         let sent = [
-            row(ID1, "", "31.04.2026", "12.50", "x"),
+            row(ID1, "", "31.04.2026", "12,505", "x"),
             row(ID2, "receipt", "01.01.2025", "-5", ""),
         ]
         .concat();
@@ -367,7 +367,7 @@ mod tests {
         assert!(table.has_errors());
         // Values stay as typed where they can't be read.
         assert_eq!(table.rows[0].date, "31.04.2026");
-        assert_eq!(table.rows[0].amount, "12.50");
+        assert_eq!(table.rows[0].amount, "12,505");
     }
 
     #[test]

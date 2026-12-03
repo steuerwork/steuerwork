@@ -234,7 +234,7 @@ impl EntryFields {
             )),
             Err(err) => Err(date_message(err).to_owned()),
         };
-        let amount = german::parse_amount(&self.amount)
+        let amount = german::parse_typed_amount(&self.amount)
             .map_err(amount_message)
             .and_then(|amount| PaymentAmount::new(amount).map_err(payment_amount_message));
         let description = Description::parse(&self.description).map_err(description_message);

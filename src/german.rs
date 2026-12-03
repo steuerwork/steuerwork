@@ -54,6 +54,71 @@ pub fn parse_amount(text: &str) -> Result<Eur, AmountError> {
         .ok_or(AmountError::TooLarge)
 }
 
+/// Reads an amount as people type it into a form, a little more leniently
+/// than [`parse_amount`] but never ambiguously:
+///
+/// - a full stop before the last one or two digits is a decimal point
+///   when it is the only separator, as in `15.50` (thousands groups always
+///   have three digits, so this can't be one);
+/// - spaces may group thousands, as in `1 200,50`, also no-break and
+///   narrow no-break spaces as programs copy them;
+/// - `15,-` and `15,--` are whole euros, as invoices write them.
+///
+/// Imports keep the stricter [`parse_amount`], where a column in the other
+/// number format must be recognised rather than read.
+pub fn parse_typed_amount(text: &str) -> Result<Eur, AmountError> {
+    let text = text.trim();
+    let text = text.strip_suffix('€').unwrap_or(text).trim_end();
+    let text = text.strip_prefix('€').unwrap_or(text).trim_start();
+    let text = text
+        .strip_suffix(",--")
+        .or_else(|| text.strip_suffix(",-"))
+        .unwrap_or(text);
+    let is_space = |c: char| matches!(c, ' ' | '\u{a0}' | '\u{202f}');
+    if text.contains(is_space) {
+        // Spaces only ever group thousands.
+        let grouped: String = text
+            .chars()
+            .map(|c| if is_space(c) { '.' } else { c })
+            .collect();
+        return match parse_amount(&grouped) {
+            Err(AmountError::DotAsDecimal) => Err(AmountError::Format),
+            result => result,
+        };
+    }
+    if !text.contains(',')
+        && let Some((euros, cents)) = text.split_once('.')
+        && !euros.is_empty()
+        && all_digits(euros)
+        && (1..=2).contains(&cents.len())
+        && all_digits(cents)
+    {
+        return parse_amount(&format!("{euros},{cents}"));
+    }
+    parse_amount(text)
+}
+
+/// Reads a typed amount with an optional leading `+` or `-`, such as
+/// `-49,90` or `+1.200`, by the rules of [`parse_typed_amount`]. Without
+/// a sign the amount is positive.
+pub fn parse_signed_typed_amount(text: &str) -> Result<Eur, AmountError> {
+    let text = text.trim();
+    let (negative, number) = match (text.strip_prefix('-'), text.strip_prefix('+')) {
+        (Some(rest), _) => (true, rest),
+        (_, Some(rest)) => (false, rest),
+        _ => (false, text),
+    };
+    if number.trim_start().starts_with(['-', '+']) {
+        return Err(AmountError::Format);
+    }
+    let amount = parse_typed_amount(number)?;
+    if negative {
+        amount.checked_neg().map_err(|_| AmountError::TooLarge)
+    } else {
+        Ok(amount)
+    }
+}
+
 /// Without a comma, a final group of one or two digits after a full stop
 /// means someone wrote a decimal point.
 fn euros_only_dot_as_decimal(text: &str) -> Result<&str, AmountError> {
@@ -344,6 +409,58 @@ mod tests {
         assert_eq!(cents("1.234,50"), Ok(123_450));
         assert_eq!(cents("1.234.567,89"), Ok(123_456_789));
         assert_eq!(cents("30000"), Ok(3_000_000));
+    }
+
+    fn typed(text: &str) -> Result<i64, AmountError> {
+        parse_typed_amount(text).map(Eur::cents)
+    }
+
+    #[test]
+    fn typed_amounts_take_a_lone_full_stop_as_decimal_point() {
+        assert_eq!(typed("15"), Ok(1_500));
+        assert_eq!(typed("15.5"), Ok(1_550));
+        assert_eq!(typed("15.50"), Ok(1_550));
+        assert_eq!(typed("0.99 €"), Ok(99));
+        assert_eq!(typed("1.500"), Ok(150_000), "three digits group thousands");
+        assert_eq!(typed("15.505"), Ok(1_550_500));
+        assert_eq!(typed("1.234,50"), Ok(123_450));
+        for text in ["1.234.50", "1.234.5", ".50", "15.", "15.5.0"] {
+            assert!(typed(text).is_err(), "{text:?}");
+        }
+        // Imports keep refusing it.
+        assert_eq!(cents("15.50"), Err(AmountError::DotAsDecimal));
+    }
+
+    #[test]
+    fn typed_amounts_may_group_thousands_with_spaces() {
+        assert_eq!(typed("1 200"), Ok(120_000));
+        assert_eq!(typed("1 200,50"), Ok(120_050));
+        assert_eq!(typed("1\u{a0}234\u{202f}567,89 €"), Ok(123_456_789));
+        for text in ["12 50", "1 20", "1  200", "1 200.50", "12 345 6"] {
+            assert_eq!(typed(text), Err(AmountError::Format), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn typed_amounts_read_a_dash_as_whole_euros() {
+        assert_eq!(typed("15,-"), Ok(1_500));
+        assert_eq!(typed("1.500,--"), Ok(150_000));
+        assert_eq!(typed("15,- €"), Ok(1_500));
+        assert!(typed("15,---").is_err());
+        assert!(typed(",-").is_err());
+    }
+
+    #[test]
+    fn signed_typed_amounts_keep_their_sign() {
+        let signed = |text| parse_signed_typed_amount(text).map(Eur::cents);
+        assert_eq!(signed("-49,90"), Ok(-4_990));
+        assert_eq!(signed("- 49.9"), Ok(-4_990));
+        assert_eq!(signed("+1.200"), Ok(120_000));
+        assert_eq!(signed("1 200,-"), Ok(120_000));
+        assert_eq!(signed("-0"), Ok(0));
+        for text in ["--5", "+-5", "-", "5-", "\u{2212}5", "-€"] {
+            assert!(signed(text).is_err(), "{text:?}");
+        }
     }
 
     #[test]
