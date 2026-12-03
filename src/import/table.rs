@@ -13,6 +13,7 @@
 //! because it needs delimiter detection, source lines per row and these
 //! bounds, which would otherwise be bolted around a general parser.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -121,8 +122,14 @@ pub enum TableError {
     Nul { line: usize },
     /// A file in UTF-16, as some spreadsheets write "Unicode text".
     Utf16,
-    /// A file that is not UTF-8, for example an older Windows encoding.
+    /// A file read as UTF-8 that is not UTF-8, for example Windows-1252.
     NotUtf8 { line: usize },
+    /// A file read as Windows-1252 with a byte that Windows-1252 leaves
+    /// undefined.
+    NotWindows1252 { line: usize },
+    /// A file read as Windows-1252 that is valid UTF-8 with characters
+    /// beyond ASCII, so reading it as Windows-1252 would garble them.
+    LooksLikeUtf8,
 }
 
 impl fmt::Display for TableError {
@@ -149,18 +156,35 @@ impl fmt::Display for TableError {
             Self::Nul { line } => write!(f, "line {line}: NUL character"),
             Self::Utf16 => write!(f, "UTF-16 instead of UTF-8"),
             Self::NotUtf8 { line } => write!(f, "line {line}: not UTF-8"),
+            Self::NotWindows1252 { line } => write!(f, "line {line}: not Windows-1252"),
+            Self::LooksLikeUtf8 => write!(f, "UTF-8 read as Windows-1252"),
         }
     }
 }
 
 impl std::error::Error for TableError {}
 
-/// Checks the size of an uploaded file and reads it as UTF-8 text,
-/// without a byte order mark.
+/// The character encoding of an uploaded file, as chosen by the user.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Encoding {
+    /// Today's default, with or without a byte order mark.
+    #[default]
+    Utf8,
+    /// What many German banks and older Windows programs still export.
+    Windows1252,
+}
+
+/// Checks the size of an uploaded file and reads it as text in the
+/// encoding the user chose, without a byte order mark.
 ///
-/// Other encodings are refused, not guessed: a wrong guess would change
-/// descriptions without any visible error.
-pub fn decode(bytes: &[u8], limits: Limits) -> Result<&str, TableError> {
+/// The encoding is never guessed, because a wrong guess would change
+/// descriptions without any visible error. A file that doesn't fit the
+/// chosen encoding is refused instead, and so is UTF-16 in either case.
+pub fn decode(
+    bytes: &[u8],
+    encoding: Encoding,
+    limits: Limits,
+) -> Result<Cow<'_, str>, TableError> {
     if bytes.len() > limits.max_bytes {
         return Err(TableError::TooLarge {
             limit: limits.max_bytes,
@@ -169,13 +193,87 @@ pub fn decode(bytes: &[u8], limits: Limits) -> Result<&str, TableError> {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         return Err(TableError::Utf16);
     }
+    match encoding {
+        Encoding::Utf8 => decode_utf8(bytes).map(Cow::Borrowed),
+        Encoding::Windows1252 => decode_windows_1252(bytes).map(Cow::Owned),
+    }
+}
+
+fn decode_utf8(bytes: &[u8]) -> Result<&str, TableError> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    std::str::from_utf8(bytes).map_err(|error| {
-        let valid = &bytes[..error.valid_up_to()];
-        TableError::NotUtf8 {
-            line: 1 + valid.iter().filter(|&&byte| byte == b'\n').count(),
-        }
+    std::str::from_utf8(bytes).map_err(|error| TableError::NotUtf8 {
+        line: line_of(bytes, error.valid_up_to()),
     })
+}
+
+fn decode_windows_1252(bytes: &[u8]) -> Result<String, TableError> {
+    // Valid UTF-8 beyond ASCII practically never happens in a real
+    // Windows-1252 text: "ü" would have to be written as "Ã¼".
+    if !bytes.is_ascii() && std::str::from_utf8(bytes).is_ok() {
+        return Err(TableError::LooksLikeUtf8);
+    }
+    bytes
+        .iter()
+        .enumerate()
+        .map(|(offset, &byte)| {
+            windows_1252_char(byte).ok_or_else(|| TableError::NotWindows1252 {
+                line: line_of(bytes, offset),
+            })
+        })
+        .collect()
+}
+
+/// The 1-based line on which the byte at `offset` lies.
+fn line_of(bytes: &[u8], offset: usize) -> usize {
+    1 + bytes[..offset]
+        .iter()
+        .filter(|&&byte| byte == b'\n')
+        .count()
+}
+
+/// Windows-1252 as the WHATWG Encoding Standard defines it, except that
+/// the five bytes it leaves undefined are refused rather than read as
+/// control characters.
+fn windows_1252_char(byte: u8) -> Option<char> {
+    const HIGH: [Option<char>; 32] = [
+        Some('€'),
+        None,
+        Some('‚'),
+        Some('ƒ'),
+        Some('„'),
+        Some('…'),
+        Some('†'),
+        Some('‡'),
+        Some('ˆ'),
+        Some('‰'),
+        Some('Š'),
+        Some('‹'),
+        Some('Œ'),
+        None,
+        Some('Ž'),
+        None,
+        None,
+        Some('\u{2018}'),
+        Some('\u{2019}'),
+        Some('\u{201C}'),
+        Some('\u{201D}'),
+        Some('•'),
+        Some('–'),
+        Some('—'),
+        Some('˜'),
+        Some('™'),
+        Some('š'),
+        Some('›'),
+        Some('œ'),
+        None,
+        Some('ž'),
+        Some('Ÿ'),
+    ];
+    match byte {
+        0x80..=0x9F => HIGH[usize::from(byte - 0x80)],
+        // ASCII and the Latin-1 range map to the same code points.
+        _ => Some(char::from(byte)),
+    }
 }
 
 /// Reads text with the delimiter that splits the most rows into the same
@@ -472,8 +570,8 @@ mod tests {
                     02.01.2026;02.01.2026;\"Miete; Januar\";-500,00\n\
                     05.01.2026;05.01.2026;Honorar Projekt A, Teil 1;2.000,00\n\
                     07.01.2026;07.01.2026;Bürobedarf;-19,99\n";
-        let text = decode(text.as_bytes(), Limits::FILE).unwrap();
-        let table = parse(text, Limits::FILE).unwrap();
+        let text = decode(text.as_bytes(), Encoding::Utf8, Limits::FILE).unwrap();
+        let table = parse(&text, Limits::FILE).unwrap();
         assert_eq!(table.delimiter, Some(Delimiter::Semicolon));
         assert_eq!(table.rows.len(), 6);
         assert_eq!(
@@ -709,21 +807,101 @@ mod tests {
         );
     }
 
+    fn utf8(bytes: &[u8]) -> Result<Cow<'_, str>, TableError> {
+        decode(bytes, Encoding::Utf8, Limits::FILE)
+    }
+
+    fn windows_1252(bytes: &[u8]) -> Result<Cow<'_, str>, TableError> {
+        decode(bytes, Encoding::Windows1252, Limits::FILE)
+    }
+
     #[test]
-    fn files_must_be_utf8() {
-        assert_eq!(decode(b"a;b\n", Limits::FILE), Ok("a;b\n"));
-        assert_eq!(decode(b"\xEF\xBB\xBFa;b", Limits::FILE), Ok("a;b"));
-        assert_eq!(decode(b"\xFF\xFEa\0", Limits::FILE), Err(TableError::Utf16));
-        assert_eq!(decode(b"\xFE\xFF\0a", Limits::FILE), Err(TableError::Utf16));
+    fn utf8_files_are_read_with_or_without_byte_order_mark() {
+        assert_eq!(utf8(b"a;b\n").unwrap(), "a;b\n");
+        assert_eq!(utf8(b"\xEF\xBB\xBFa;\xC3\xBC").unwrap(), "a;ü");
         // "Bürobedarf" in Windows-1252 on the third line.
         assert_eq!(
-            decode(b"a;b\nc;d\nB\xFCrobedarf;1\n", Limits::FILE),
+            utf8(b"a;b\nc;d\nB\xFCrobedarf;1\n"),
             Err(TableError::NotUtf8 { line: 3 })
         );
+    }
+
+    #[test]
+    fn windows_1252_files_are_read_when_chosen() {
         assert_eq!(
-            decode(&[b'a'; 101], SMALL),
-            Err(TableError::TooLarge { limit: 100 })
+            windows_1252(b"Text;Betrag\nB\xFCrobedarf \x80;\x8412,50\x93\n").unwrap(),
+            "Text;Betrag\nBürobedarf €;„12,50“\n"
         );
+        assert_eq!(windows_1252(b"plain ASCII").unwrap(), "plain ASCII");
+    }
+
+    #[test]
+    fn windows_1252_matches_an_independent_table() {
+        // Code points for 0x80 to 0x9F as printed by GNU iconv
+        // (`iconv -f WINDOWS-1252 -t UTF-32BE`, one byte at a time);
+        // 0 marks the bytes iconv refuses.
+        const ICONV: [u32; 32] = [
+            0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+            0x2039, 0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013,
+            0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+        ];
+        for byte in 0..=u8::MAX {
+            let expected = match byte {
+                0x80..=0x9F => ICONV[usize::from(byte - 0x80)],
+                _ => u32::from(byte),
+            };
+            assert_eq!(
+                windows_1252_char(byte).map(u32::from),
+                (expected != 0 || byte == 0).then_some(expected),
+                "byte {byte:#04X}"
+            );
+        }
+    }
+
+    #[test]
+    fn undefined_windows_1252_bytes_are_refused_with_their_line() {
+        for byte in [0x81, 0x8D, 0x8F, 0x90, 0x9D] {
+            assert_eq!(
+                windows_1252(&[b'a', b'\n', byte]),
+                Err(TableError::NotWindows1252 { line: 2 })
+            );
+        }
+    }
+
+    #[test]
+    fn utf8_chosen_as_windows_1252_is_refused_instead_of_garbled() {
+        assert_eq!(
+            windows_1252("Bürobedarf;1\n".as_bytes()),
+            Err(TableError::LooksLikeUtf8)
+        );
+        assert_eq!(
+            windows_1252(b"\xEF\xBB\xBFa;b"),
+            Err(TableError::LooksLikeUtf8)
+        );
+    }
+
+    #[test]
+    fn utf16_and_oversized_files_are_refused_in_either_encoding() {
+        for encoding in [Encoding::Utf8, Encoding::Windows1252] {
+            assert_eq!(
+                decode(b"\xFF\xFEa\0", encoding, Limits::FILE),
+                Err(TableError::Utf16)
+            );
+            assert_eq!(
+                decode(b"\xFE\xFF\0a", encoding, Limits::FILE),
+                Err(TableError::Utf16)
+            );
+            assert_eq!(
+                decode(&[b'a'; 101], encoding, SMALL),
+                Err(TableError::TooLarge { limit: 100 })
+            );
+        }
+    }
+
+    #[test]
+    fn a_nul_byte_survives_decoding_and_is_refused_by_the_parser() {
+        let text = windows_1252(b"a;\0\n").unwrap();
+        assert_eq!(parse(&text, Limits::FILE), Err(TableError::Nul { line: 1 }));
     }
 
     #[test]
