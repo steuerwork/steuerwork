@@ -110,10 +110,92 @@ main:focus {
   border: 0;
 }
 
+/* Icons are SVG files of their own in static/icons, never inline SVG.
+   Each is drawn through a mask in the text colour, so it follows the
+   theme, hover and forced colours like text does. The files draw in
+   black; only their shape counts. */
 .icon {
+  display: inline-block;
   flex: none;
-  inline-size: var(--sw-icon-size-large);
-  block-size: var(--sw-icon-size-large);
+  inline-size: var(--sw-icon-size);
+  block-size: var(--sw-icon-size);
+  background-color: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+  forced-color-adjust: none;
+  vertical-align: -0.2em;
+}
+
+.icon-help {
+  --icon: url("/static/icons/help.svg");
+}
+
+.icon-history {
+  --icon: url("/static/icons/history.svg");
+}
+
+.icon-keyboard {
+  --icon: url("/static/icons/keyboard.svg");
+}
+
+.icon-status-success {
+  --icon: url("/static/icons/status-success.svg");
+}
+
+.icon-status-danger {
+  --icon: url("/static/icons/status-danger.svg");
+}
+
+.icon-status-warning {
+  --icon: url("/static/icons/status-warning.svg");
+}
+
+.icon-status-neutral {
+  --icon: url("/static/icons/status-neutral.svg");
+}
+
+.icon-theme-system {
+  --icon: url("/static/icons/theme-system.svg");
+}
+
+.icon-theme-light {
+  --icon: url("/static/icons/theme-light.svg");
+}
+
+.icon-theme-dark {
+  --icon: url("/static/icons/theme-dark.svg");
+}
+
+/* Forced colours would replace the mask's background with the page's;
+   the icons take the system colour of what they stand in instead. */
+@media (forced-colors: active) {
+  .icon {
+    background-color: CanvasText;
+  }
+
+  a .icon {
+    background-color: LinkText;
+  }
+
+  button .icon {
+    background-color: ButtonText;
+  }
+
+  .theme-option[aria-pressed="true"] .icon {
+    background-color: Highlight;
+  }
+}
+
+/* The chosen theme shows its icon filled. */
+.theme-option[aria-pressed="true"] .icon-theme-system {
+  --icon: url("/static/icons/theme-system-chosen.svg");
+}
+
+.theme-option[aria-pressed="true"] .icon-theme-light {
+  --icon: url("/static/icons/theme-light-chosen.svg");
+}
+
+.theme-option[aria-pressed="true"] .icon-theme-dark {
+  --icon: url("/static/icons/theme-dark-chosen.svg");
 }
 
 fieldset {
@@ -355,20 +437,6 @@ main {
   color: var(--sw-primary);
 }
 
-.theme-option .icon {
-  inline-size: var(--sw-icon-size);
-  block-size: var(--sw-icon-size);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: var(--sw-icon-stroke);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.theme-option[aria-pressed="true"] .icon {
-  fill: currentColor;
-}
-
 /* Content building blocks. */
 
 .lead {
@@ -576,13 +644,6 @@ input[aria-invalid="true"] {
 }
 
 /* Status: text and icon carry the meaning; colour only supports them. */
-.status-icon {
-  flex: none;
-  inline-size: var(--sw-icon-size);
-  block-size: var(--sw-icon-size);
-  vertical-align: -0.2em;
-}
-
 .status-panel {
   margin-block-end: var(--sw-space-24);
   padding: var(--sw-space-16);
@@ -1181,11 +1242,6 @@ table.calculation tfoot td {
   color: var(--sw-link);
 }
 
-.icon-link svg {
-  inline-size: var(--sw-icon-size);
-  block-size: var(--sw-icon-size);
-}
-
 /* The line between two columns, added by the script: drag it, or move it
    with the arrow keys while it has focus. It covers the column line over
    the whole table and shows it in the primary colour while in use. */
@@ -1328,9 +1384,6 @@ html:has(.entry-table) {
 }
 
 .sheet-keys-icon {
-  inline-size: var(--sw-icon-size);
-  block-size: var(--sw-icon-size);
-  vertical-align: -0.25em;
   margin-inline-end: var(--sw-space-4);
 }
 

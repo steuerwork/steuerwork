@@ -193,6 +193,34 @@ async fn logo_is_served_for_both_themes_and_used_as_favicon(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn every_icon_is_a_served_svg_file(pool: PgPool) {
+    let css = get(&pool, "/static/css/base.css").await.2;
+    let icons: Vec<&str> = css
+        .split(r#"url("/static/icons/"#)
+        .skip(1)
+        .map(|rest| &rest[..rest.find('"').unwrap()])
+        .collect();
+    assert!(icons.len() >= 10, "{icons:?}");
+    for icon in icons {
+        let path = format!("/static/icons/{icon}");
+        let (status, headers, body) = get(&pool, &path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml", "{path}");
+        assert!(
+            body.starts_with("<svg") && !body.contains("<script"),
+            "{path}"
+        );
+    }
+
+    // Pages link their icons rather than carrying SVG markup.
+    for entry in std::fs::read_dir("templates").unwrap() {
+        let path = entry.unwrap().path();
+        let template = std::fs::read_to_string(&path).unwrap();
+        assert!(!template.contains("<svg"), "{}", path.display());
+    }
+}
+
+#[sqlx::test]
 async fn health_endpoints_answer_when_the_database_does(pool: PgPool) {
     for path in ["/healthz", "/readyz"] {
         let (status, _, body) = get(&pool, path).await;

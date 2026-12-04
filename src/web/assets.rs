@@ -19,6 +19,33 @@ const WOFF2: &str = "font/woff2";
 const SVG: &str = "image/svg+xml";
 const JS: &str = "text/javascript; charset=utf-8";
 
+/// Icons, each an SVG file drawn through a CSS mask (see base.css).
+macro_rules! icons {
+    ($($name:literal),* $(,)?) => {
+        &[$(Asset {
+            path: concat!("icons/", $name, ".svg"),
+            content_type: SVG,
+            body: include_bytes!(concat!("../../static/icons/", $name, ".svg")),
+        }),*]
+    };
+}
+
+const ICONS: &[Asset] = icons![
+    "help",
+    "history",
+    "keyboard",
+    "status-danger",
+    "status-neutral",
+    "status-success",
+    "status-warning",
+    "theme-dark",
+    "theme-dark-chosen",
+    "theme-light",
+    "theme-light-chosen",
+    "theme-system",
+    "theme-system-chosen",
+];
+
 const ASSETS: &[Asset] = &[
     Asset {
         path: "css/tokens.css",
@@ -72,7 +99,7 @@ const ASSETS: &[Asset] = &[
 ];
 
 pub(super) async fn serve(Path(path): Path<String>) -> Response {
-    match ASSETS.iter().find(|asset| asset.path == path) {
+    match ASSETS.iter().chain(ICONS).find(|asset| asset.path == path) {
         Some(asset) => (
             [
                 (header::CONTENT_TYPE, asset.content_type),
