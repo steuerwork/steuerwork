@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}Einnahmen und Ausgaben{% endblock %}
 
@@ -12,8 +13,7 @@
 {% block content %}
 {% if let Some(table) = table %}
 {% if table.has_errors() %}
-<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
-  <h2 id="errors-title">Nichts gespeichert</h2>
+{% call messages::error_summary("Nichts gespeichert") %}
   {% if table.conflict %}
   <p>
     Einige neue Zeilen wurden schon einmal gespeichert, mit anderen Angaben. Damit
@@ -28,7 +28,7 @@
     {% for error in table.errors() %}<li><a href="#{{ error.target }}">{{ error.text }}</a></li>{% endfor %}
   </ul>
   {% endif %}
-</div>
+{% endcall %}
 {% endif %}
 {% if let Some(saved) = table.saved %}
 {% let tone = "success" %}

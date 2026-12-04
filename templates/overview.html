@@ -1,17 +1,17 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 {% import "fields.html" as fields %}
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}Übersicht{% endblock %}
 
 {% block content %}
 {% if has_errors() %}
-<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
-  <h2 id="errors-title">Steuerfall nicht angelegt</h2>
+{% call messages::error_summary("Steuerfall nicht angelegt") %}
   <ul>
     {% if let Some(error) = label_error %}<li><a href="#label">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = year_error %}<li><a href="#year">{{ error }}</a></li>{% endif %}
   </ul>
-</div>
+{% endcall %}
 {% endif %}
 
 <h1>Übersicht</h1>

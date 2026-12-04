@@ -1276,6 +1276,17 @@ impl ImportPage {
         Limits::FILE.max_bytes / (1024 * 1024)
     }
 
+    /// The heading of the error summary: whether the table itself couldn't
+    /// be read, or only no preview could be made from it.
+    fn errors_title(&self) -> &'static str {
+        if self.text_error.is_some() || self.file_error.is_some() || self.encoding_error().is_some()
+        {
+            "Tabelle nicht lesbar"
+        } else {
+            "Keine Vorschau möglich"
+        }
+    }
+
     /// The label of the file field: a file may already be chosen.
     fn file_label(&self) -> &'static str {
         if self.file.is_some() {

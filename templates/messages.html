@@ -1,0 +1,17 @@
+{#- Messages. See "Error summary" in docs/ui-components.md.
+
+    Import with `{% import "messages.html" as messages %}`. -#}
+
+{#- Shown first in `main` after a submit that stored nothing, and focused
+    on load. The heading says what didn't happen; the body, between
+    `{% call messages::error_summary("…") %}` and `{% endcall %}`, lists
+    each problem as a link to its control or explains a conflict in a
+    paragraph. `id` names the heading (`{id}-title`) where a page shows
+    more than one, as the component guide does, which also passes
+    `focus = false`. -#}
+{% macro error_summary(title, id = "errors", focus = true) %}
+<div class="error-summary" tabindex="-1"{% if focus %} autofocus{% endif %} aria-labelledby="{{ id }}-title">
+  <h2 id="{{ id }}-title">{{ title }}</h2>
+  {{- caller() }}
+</div>
+{% endmacro %}

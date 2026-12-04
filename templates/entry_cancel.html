@@ -1,17 +1,17 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 
 {% block title %}{% if changed_meanwhile %}Fehler: {% endif %}Eintrag stornieren – Einnahmen und Ausgaben{% endblock %}
 
 {% block content %}
 {% if changed_meanwhile %}
-<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
-  <h2 id="errors-title">Nicht storniert</h2>
+{% call messages::error_summary("Nicht storniert") %}
   <p>
     Der Eintrag wurde inzwischen an anderer Stelle korrigiert, zum Beispiel in
     einem anderen Tab. Unten stehen jetzt die gespeicherten Angaben; zum
     Stornieren erneut bestätigen.
   </p>
-</div>
+{% endcall %}
 {% endif %}
 
 <h1>Eintrag stornieren?</h1>

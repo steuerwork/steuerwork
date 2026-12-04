@@ -1,12 +1,12 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 {% import "fields.html" as fields %}
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}{% if preview.is_some() %}Vorschau: {% endif %}Aus Tabelle einfügen – Einnahmen und Ausgaben{% endblock %}
 
 {% block content %}
 {% if has_errors() %}
-<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
-  <h2 id="errors-title">{% if text_error.is_some() || file_error.is_some() || encoding_error().is_some() %}Tabelle nicht lesbar{% else %}Keine Vorschau möglich{% endif %}</h2>
+{% call messages::error_summary(errors_title()) %}
   <ul>
     {% if let Some(error) = text_error %}<li><a href="#text">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = file_error %}<li><a href="#file">{{ error }}</a></li>{% endif %}
@@ -15,7 +15,7 @@
     {% for (id, error) in errors.list() %}<li><a href="#{{ id }}">{{ error }}</a></li>{% endfor %}
     {% if nothing_to_commit %}<li><a href="#preview-title">Keine Zahlung zum Übernehmen. Lesbare Zeilen oder angekreuzte Duplikate sind nötig.</a></li>{% endif %}
   </ul>
-</div>
+{% endcall %}
 {% else if stale %}
 {% let tone = "warning" %}
 <section class="status-panel status-warning" aria-labelledby="stale-title" tabindex="-1" autofocus>

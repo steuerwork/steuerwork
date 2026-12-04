@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 {% import "fields.html" as fields %}
 
 {#- The component guide (development builds only). Every section's id is
@@ -355,19 +356,17 @@
 <section class="specimen" id="error-summary" aria-labelledby="error-summary-name">
   <h2 class="specimen-name" id="error-summary-name" lang="en">Error summary</h2>
   <p>Auf echten Seiten zuoberst, über der Überschrift, und beim Laden fokussiert.</p>
-  <div class="error-summary" tabindex="-1" aria-labelledby="error-summary-title">
-    <h2 id="error-summary-title">Steuerfall nicht angelegt</h2>
+  {% call messages::error_summary("Steuerfall nicht angelegt", id = "error-summary", focus = false) %}
     <ul>
       <li><a href="#error-year">{{ year_error.unwrap_or_default() }}</a></li>
     </ul>
-  </div>
-  <div class="error-summary" tabindex="-1" aria-labelledby="error-conflict-title">
-    <h2 id="error-conflict-title">Korrektur nicht gespeichert</h2>
+    {% endcall %}
+  {% call messages::error_summary("Korrektur nicht gespeichert", id = "error-conflict", focus = false) %}
     <p>
       Der Eintrag wurde inzwischen an anderer Stelle korrigiert, zum Beispiel in
       einem anderen Tab. Erneut speichern ersetzt die gespeicherten Angaben.
     </p>
-  </div>
+    {% endcall %}
 </section>
 
 {#- Status and messages. -#}

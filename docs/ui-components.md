@@ -428,9 +428,20 @@ A titled group of related selects (`.settings`, legend in heading size), with su
 
 ### Error summary
 
-**Pattern** · `.error-summary` · `overview.html`, `question.html`, `entries.html`, `entry_correct.html`, `entry_cancel.html`, `entries_import.html`
+**Partial** · `messages::error_summary` in `templates/messages.html`, `.error-summary` · `overview.html`, `question.html`, `entries.html`, `entry_correct.html`, `entry_cancel.html`, `entries_import.html`
 
-Shown first in `main`, above the `h1`, after a submit that stored nothing. It is focused on load and lists each problem as a link to its control.
+Shown first in `main`, above the `h1`, after a submit that stored nothing. It is focused on load and lists each problem as a link to its control. The macro writes the frame, the focus and the heading; the page writes only the body.
+
+```askama
+{% import "messages.html" as messages %}
+{% call messages::error_summary("Korrektur nicht gespeichert") %}
+  <ul>
+    <li><a href="#amount">Betrag eingeben, zum Beispiel 1.234,50.</a></li>
+  </ul>
+{% endcall %}
+```
+
+renders:
 
 ```html
 <div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
@@ -711,17 +722,16 @@ These are part of the design system but have no page yet. Build one only when a 
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **The error summary is repeated in six templates.** Make it a partial that takes a heading and a list of (target, text) pairs, plus a variant for the conflict paragraph.
-2. **The status panel is repeated about fifteen times**, each time with `{% let tone %}`, the class and the icon include. A macro taking tone, heading and body would keep the three in step.
-3. **The totals list is repeated four times**, three of them with the same plural logic. One partial.
-4. **`.actions` and `.form-actions` do the same job** with different gaps (12/16 px and 16/24 px). Merge them into one action row.
-5. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
-6. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
-7. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
-8. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
-9. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-10. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-11. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **The status panel is repeated about fifteen times**, each time with `{% let tone %}`, the class and the icon include. A macro taking tone, heading and body would keep the three in step.
+2. **The totals list is repeated four times**, three of them with the same plural logic. One partial.
+3. **`.actions` and `.form-actions` do the same job** with different gaps (12/16 px and 16/24 px). Merge them into one action row.
+4. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
+5. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
+6. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
+7. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
+8. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
+9. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+10. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

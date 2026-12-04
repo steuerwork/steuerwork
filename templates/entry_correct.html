@@ -1,11 +1,11 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}Eintrag korrigieren – Einnahmen und Ausgaben{% endblock %}
 
 {% block content %}
 {% if errors.any() %}
-<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
-  <h2 id="errors-title">Korrektur nicht gespeichert</h2>
+{% call messages::error_summary("Korrektur nicht gespeichert") %}
   <ul>
     {% if let Some(error) = errors.reference %}<li><a href="#reference">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = errors.kind %}<li><a href="#kind-receipt">{{ error }}</a></li>{% endif %}
@@ -13,11 +13,10 @@
     {% if let Some(error) = errors.amount %}<li><a href="#amount">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = errors.description %}<li><a href="#description">{{ error }}</a></li>{% endif %}
   </ul>
-</div>
+{% endcall %}
 {% endif %}
 {% if let Some(shown) = changed_meanwhile %}
-<div class="error-summary" tabindex="-1" autofocus aria-labelledby="errors-title">
-  <h2 id="errors-title">Korrektur nicht gespeichert</h2>
+{% call messages::error_summary("Korrektur nicht gespeichert") %}
   <p>
     Der Eintrag wurde inzwischen an anderer Stelle korrigiert, zum Beispiel in
     einem anderen Tab. Gespeichert ist jetzt:
@@ -27,7 +26,7 @@
     Das Formular enthält weiter die eben eingegebenen Angaben. Erneut speichern
     ersetzt damit die gespeicherten; sonst <a href="{{ entry_url }}">abbrechen</a>.
   </p>
-</div>
+{% endcall %}
 {% endif %}
 
 <h1>Eintrag korrigieren</h1>
