@@ -152,6 +152,9 @@ async fn the_entries_page_leads_to_an_empty_paste_form(pool: PgPool) {
     let reply = get(&pool, &import).await;
     assert_eq!(reply.status, StatusCode::OK);
     assert!(reply.body.contains("<h1>Aus Tabelle einfügen</h1>"));
+    assert!(reply.body.contains(&format!(
+        r#"<a class="back-link" href="{list}">Zurück zu Einnahmen und Ausgaben</a>"#
+    )));
     assert!(
         reply
             .body

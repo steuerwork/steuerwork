@@ -3,6 +3,8 @@
 
 {% block title %}{% if changed_meanwhile %}Fehler: {% endif %}Eintrag stornieren – Einnahmen und Ausgaben{% endblock %}
 
+{% block back %}<a class="back-link" href="{{ entry_url }}">Zurück zum Eintrag</a>{% endblock %}
+
 {% block content %}
 {% if changed_meanwhile %}
 {% call messages::error_summary("Nicht storniert") %}

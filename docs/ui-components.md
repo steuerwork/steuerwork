@@ -77,7 +77,8 @@ Never use toasts, messages that disappear on their own, modal alerts or `role="a
 |---|---|
 | goes to another page or a place on this one, and is the page's main next step | link styled as [primary button](#primary-button) (`a.button`) |
 | goes elsewhere as an alternative to that step | link styled as [secondary button](#secondary-button) (`a.button.button-secondary`) |
-| goes elsewhere, and is not a main step: back, cancel, details | plain link, in the [action row](#action-row) if it belongs to a form |
+| leads one level up from a sub-page | [back link](#back-link) at the top |
+| goes elsewhere, and is not a main step: cancel, details | plain link, in the [action row](#action-row) if it belongs to a form |
 | changes data | `<button type="submit">` in a `<form method="post">`: [primary](#primary-button) or [secondary](#secondary-button) |
 | destroys or cancels something that can't easily be undone | [danger button](#danger-button), only on its own confirmation page |
 | acts on another part of the page through a script (insert a row, undo) | [icon button](#icon-button) in a [toolbar](#toolbar) |
@@ -158,6 +159,20 @@ Links to the sections of the current case. The current section has `aria-current
 - Add a link only for a page that exists and works; never a disabled or „bald verfügbar“ entry.
 - A sub-page (an entry, a question) marks its section as current.
 
+### Back link
+
+**Pattern** · `a.back-link` in `{% block back %}` of `base.html` · `entry.html`, `entry_correct.html`, `entry_cancel.html`, `entries_import.html`
+
+The way from a sub-page one level up, at the top of the page: after the case context, before any error summary and the `h1`. The page fills the block; `base.html` places it, so it is in the same spot everywhere.
+
+```askama
+{% block back %}<a class="back-link" href="{{ entry_url }}">Zurück zum Eintrag</a>{% endblock %}
+```
+
+- One level up, named by where it leads: „Zurück zu Einnahmen und Ausgaben“ from an entry or the import, „Zurück zum Eintrag“ from its correction or cancellation. Not „Zurück“ alone, and not the browser's history.
+- Every sub-page has one, except outcome pages (the import result leads on with its own buttons) and interview questions (they have the [step navigation](#step-navigation)). Top-level pages, which the main navigation reaches, have none.
+- A form that can be abandoned also has „Abbrechen“ in its [action row](#action-row); other back links don't go there.
+
 ### Case context
 
 **Partial** · `.case-context` · `base.html`
@@ -215,7 +230,7 @@ A vertical rhythm for a form: fields and groups 16 px apart, left-aligned. Every
 
 **Pattern** · `div.actions` · several pages
 
-The buttons and links that finish a form or lead on from a page, in one row that wraps. The primary action comes first; cancel and back links come last.
+The buttons and links that finish a form or lead on from a page, in one row that wraps. The primary action comes first; „Abbrechen“ comes last.
 
 ```html
 <div class="actions">
@@ -265,7 +280,7 @@ For an action that destroys or cancels data and can't simply be undone: „Eintr
 
 **Pattern** · a plain `<a>` · `entry.html`, `entry_correct.html`, `entries_import.html`
 
-Cancel, back and secondary destinations („Abbrechen“, „Zurück zur Liste“, „Stornieren“ on the entry page, which leads to the confirmation). In an [action row](#action-row) it comes after the buttons.
+Cancel and secondary destinations („Abbrechen“, „Stornieren“ on the entry page, which leads to the confirmation). In an [action row](#action-row) it comes after the buttons. The way back one level is a [back link](#back-link) at the top instead.
 
 ### Icon button
 
@@ -734,9 +749,8 @@ These are part of the design system but have no page yet. Build one only when a 
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
-2. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-3. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
+2. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

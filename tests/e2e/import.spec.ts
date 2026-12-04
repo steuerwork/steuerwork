@@ -79,7 +79,7 @@ test.describe("without JavaScript", () => {
     await expect(page.locator(".preview .totals")).toContainText("51,50 €");
 
     // Nothing was stored.
-    await page.getByRole("link", { name: "Zurück zur Liste" }).click();
+    await page.getByRole("link", { name: "Zurück zu Einnahmen und Ausgaben" }).click();
     await expect(page.getByText("Noch keine Zahlung gespeichert.")).toBeVisible();
   });
 

@@ -640,6 +640,10 @@ async fn a_correction_is_visible_and_counted_once(pool: PgPool) {
     let page = get(&pool, &entry).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("<h1>Einnahme: Honorar Projekt A</h1>"));
+    // A sub-page leads one level up, at the top.
+    assert!(page.body.contains(&format!(
+        r#"<a class="back-link" href="{list}">Zurück zu Einnahmen und Ausgaben</a>"#
+    )));
     assert!(
         page.body
             .contains(r#"<caption class="visually-hidden">Fassungen dieses Eintrags</caption>"#)
@@ -656,6 +660,9 @@ async fn a_correction_is_visible_and_counted_once(pool: PgPool) {
     // The form starts with the stored values, based on version 1.
     let form_page = get(&pool, &format!("{entry}/correct")).await;
     assert_eq!(form_page.status, StatusCode::OK);
+    assert!(form_page.body.contains(&format!(
+        r#"<a class="back-link" href="{entry}">Zurück zum Eintrag</a>"#
+    )));
     for value in [
         r#"value="receipt" checked"#,
         r#"value="15.03.2026""#,
@@ -783,6 +790,9 @@ async fn a_cancelled_entry_stays_visible_and_stops_counting(pool: PgPool) {
     let confirm = get(&pool, &path).await;
     assert_eq!(confirm.status, StatusCode::OK);
     assert!(confirm.body.contains("<h1>Eintrag stornieren?</h1>"));
+    assert!(confirm.body.contains(&format!(
+        r#"<a class="back-link" href="{entry}">Zurück zum Eintrag</a>"#
+    )));
     assert!(confirm.body.contains("500,00\u{a0}€"));
     assert!(confirm.body.contains(r#"name="version" value="1""#));
 

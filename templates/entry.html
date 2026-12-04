@@ -3,6 +3,8 @@
 
 {% block title %}{{ current.kind }}: {{ current.title }} – Einnahmen und Ausgaben{% endblock %}
 
+{% block back %}<a class="back-link" href="{{ list_url }}">Zurück zu Einnahmen und Ausgaben</a>{% endblock %}
+
 {% block content %}
 <h1>{{ current.kind }}: {{ current.title }}</h1>
 
@@ -63,5 +65,4 @@
   </div>
 </section>
 
-<p><a href="{{ list_url }}">Zurück zu Einnahmen und Ausgaben</a></p>
 {% endblock %}

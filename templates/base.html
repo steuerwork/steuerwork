@@ -52,6 +52,8 @@
         {% if let Some(year) = case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %}
       </p>
       {% endif %}
+      {#- A sub-page's link one level up, in the same place on every page. -#}
+      {% block back %}{% endblock %}
       {% block content %}{% endblock %}
     </main>
     <footer class="site-footer">

@@ -649,6 +649,14 @@ input[aria-invalid="true"] {
   padding-inline-start: var(--sw-space-20);
 }
 
+/* Back link: a sub-page's way one level up, above its heading. */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--sw-target-min);
+  margin-block-end: var(--sw-space-8);
+}
+
 /* Case context: which case and year every page of a case is about. */
 .case-context {
   margin-block-end: var(--sw-space-16);

@@ -5,6 +5,8 @@
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}{% if preview.is_some() %}Vorschau: {% endif %}Aus Tabelle einfügen – Einnahmen und Ausgaben{% endblock %}
 
+{% block back %}<a class="back-link" href="{{ list_url }}">Zurück zu Einnahmen und Ausgaben</a>{% endblock %}
+
 {% block content %}
 {% if has_errors() %}
 {% call messages::error_summary(errors_title()) %}
@@ -184,7 +186,6 @@
 
   <div class="actions">
     <button type="submit">{% if sent %}Vorschau aktualisieren{% else %}Vorschau anzeigen{% endif %}</button>
-    <a href="{{ list_url }}">Zurück zur Liste</a>
   </div>
 </form>
 
