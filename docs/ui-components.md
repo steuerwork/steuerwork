@@ -316,9 +316,18 @@ Labels sit above their controls; help and errors sit between the label and the c
 
 ### Field
 
-**Pattern** (the select variant is a **Partial**) · `.field`, `.field-help`, `.field-error`, `.field-required` · `overview.html`, `entry_fields.html`, `entries_import.html`, `select_field.html`
+**Partial** · `templates/fields.html` (macros `text`, `money`, `textarea`, `file`) and `templates/select_field.html` · `.field`, `.field-help`, `.field-error`, `.field-required` · `overview.html`, `entry_fields.html`, `entries_import.html`
 
-The frame for one control: label, optional help, optional error, control.
+The frame for one control: label, optional help, optional error, control. Every text, money, textarea and file field comes from a macro in `fields.html`, which writes the label, requirement, help, error, `aria-describedby` and `aria-invalid` the same way each time; never write this markup by hand.
+
+```askama
+{% import "fields.html" as fields %}
+{% call fields::text("label", "Bezeichnung", form.label, label_error,
+  requirement = "Pflichtangabe", required = true,
+  help = "Ein Name zum Wiederfinden, höchstens 100 Zeichen.") %}{% endcall %}
+```
+
+renders, with an error:
 
 ```html
 <div class="field">
@@ -334,30 +343,32 @@ The frame for one control: label, optional help, optional error, control.
 - `aria-describedby` lists the help and, when present, the error, in that order; `aria-invalid="true"` only with an error.
 - Mark requirements in text: „(Pflichtangabe)“ with `required`, „(optional)“ where a form mixes both. A conditional requirement says its condition: „(Pflichtangabe ohne Beleg-Nr.)“.
 - Help says what to enter and gives an example in the expected format; it doesn't repeat the label.
-- `.field-wide` lifts the reading-width limit (textarea, file); `.field-short` limits text inputs to 8 rem.
+- `.field-wide` lifts the reading-width limit (textarea and file do this themselves); `.field-short` (`width = "short"`) limits text inputs to 8 rem.
+- Help with a value in it uses the `format` filter: `help = "Höchstens {} Zeichen."|format(Description::MAX_CHARS)`.
+- The id is also the control's name.
 - `autocomplete` is set deliberately: `off` for tax data that the browser shouldn't suggest, the proper token for personal data later.
 
 ### Text field
 
-**Pattern** · `input[type="text"]` in a [field](#field)
+**Partial** · `fields::text` in `templates/fields.html`
 
 For text, dates and numbers alike. Use `inputmode="numeric"` for whole numbers and `inputmode="decimal"` for amounts, never `type="number"` (it rounds, rejects „1.234,50“ and changes values on scroll).
 
 ### Money field
 
-**Page-specific** · `.money-input` · `entry_fields.html`
+**Partial** · `fields::money` in `templates/fields.html`, `.money-input` · `entry_fields.html`
 
 A text input with `inputmode="decimal"` and a „€“ after it (`aria-hidden`, since the label says „Betrag in Euro“). The server parses the exact amount; ambiguous input is refused with an example („Zum Beispiel 1.234,50.“). Use it for every single amount outside the editable table.
 
 ### Textarea
 
-**Pattern** · `textarea` in a `.field.field-wide` · `entries_import.html`
+**Partial** · `fields::textarea` in `templates/fields.html` · `entries_import.html`
 
 For pasted tables and other multi-line text. It keeps lines unwrapped (`white-space: pre`) and scrolls inside itself, so columns stay recognisable. Set `spellcheck="false"` for data.
 
 ### File field
 
-**Page-specific** · `input[type="file"]` in a `.field.field-wide` · `entries_import.html`
+**Partial** · `fields::file` in `templates/fields.html` · `entries_import.html`
 
 The native file input, its button styled like a secondary button. Restrict `accept` to what the server reads, name the size limit in the help and keep the chosen file's name visible after a round trip (`.file-name`).
 
@@ -700,18 +711,17 @@ These are part of the design system but have no page yet. Build one only when a 
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **Field markup is written by hand eight times** (`overview.html`, `entry_fields.html`, `entries_import.html`), with the `aria-describedby` and error logic repeated each time. Add partials like `select_field.html` for text, money, textarea and file fields.
-2. **The error summary is repeated in six templates.** Make it a partial that takes a heading and a list of (target, text) pairs, plus a variant for the conflict paragraph.
-3. **The status panel is repeated about fifteen times**, each time with `{% let tone %}`, the class and the icon include. A macro taking tone, heading and body would keep the three in step.
-4. **The totals list is repeated four times**, three of them with the same plural logic. One partial.
-5. **`.actions` and `.form-actions` do the same job** with different gaps (12/16 px and 16/24 px). Merge them into one action row.
-6. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
-7. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
-8. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
-9. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
-10. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-11. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-12. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **The error summary is repeated in six templates.** Make it a partial that takes a heading and a list of (target, text) pairs, plus a variant for the conflict paragraph.
+2. **The status panel is repeated about fifteen times**, each time with `{% let tone %}`, the class and the icon include. A macro taking tone, heading and body would keep the three in step.
+3. **The totals list is repeated four times**, three of them with the same plural logic. One partial.
+4. **`.actions` and `.form-actions` do the same job** with different gaps (12/16 px and 16/24 px). Merge them into one action row.
+5. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
+6. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
+7. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
+8. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
+9. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
+10. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+11. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

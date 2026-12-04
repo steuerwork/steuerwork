@@ -1,0 +1,82 @@
+{#- Form fields: label, requirement, help, error and one control, linked for
+    assistive technology. See "Field" in docs/ui-components.md; a select
+    field is select_field.html.
+
+    Import with `{% import "fields.html" as fields %}` and call, for example,
+    `{% call fields::text("year", "Steuerjahr", form.year, year_error, requirement = "Pflichtangabe", required = true) %}{% endcall %}`.
+
+    Arguments of every field:
+    - id: the control's id and name.
+    - label: the visible label.
+    - value: what the control shows (not for files).
+    - error: an Option with the message; when Some, the field shows it,
+      links it and marks the control invalid.
+    - requirement: shown in brackets after the label: "Pflichtangabe",
+      "optional" or a condition. Empty for none.
+    - help: what to enter, with an example. Empty for none. -#}
+
+{#- The label, help and error above every control. -#}
+{% macro head(id, label, error, requirement, help) -%}
+<label for="{{ id }}">{{ label }}{% if !requirement.is_empty() %} <span class="field-required">({{ requirement }})</span>{% endif %}</label>
+{%- if !help.is_empty() %}
+<p class="field-help" id="{{ id }}-help">{{ help }}</p>
+{%- endif %}
+{%- if let Some(error) = error %}
+<p class="field-error" id="{{ id }}-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
+{%- endif %}
+{%- endmacro %}
+
+{#- The attributes that tie a control to its help and error. -#}
+{% macro links(id, error, help) -%}
+{%- if !help.is_empty() || error.is_some() %} aria-describedby="
+  {%- if !help.is_empty() %}{{ id }}-help{% endif %}
+  {%- if !help.is_empty() && error.is_some() %} {% endif %}
+  {%- if error.is_some() %}{{ id }}-error{% endif %}"
+{%- endif %}
+{%- if error.is_some() %} aria-invalid="true"{% endif %}
+{%- endmacro %}
+
+{#- A text field. `width` "short" for a few characters, such as a year or a
+    date; `inputmode` "numeric" for whole numbers. Amounts use `money`. -#}
+{% macro text(id, label, value, error, requirement = "", help = "", required = false, inputmode = "", width = "") %}
+<div class="field{% if !width.is_empty() %} field-{{ width }}{% endif %}">
+  {% call head(id, label, error, requirement, help) %}{% endcall %}
+  <input type="text" id="{{ id }}" name="{{ id }}" value="{{ value }}"
+    {%- if required %} required{% endif %} autocomplete="off"
+    {%- if !inputmode.is_empty() %} inputmode="{{ inputmode }}"{% endif %}
+    {%- call links(id, error, help) %}{% endcall %}>
+</div>
+{% endmacro %}
+
+{#- An amount in euro: a short text field for decimals, with „€“ after it. -#}
+{% macro money(id, label, value, error, requirement = "", help = "", required = false) %}
+<div class="field field-short">
+  {% call head(id, label, error, requirement, help) %}{% endcall %}
+  <div class="money-input">
+    <input type="text" id="{{ id }}" name="{{ id }}" value="{{ value }}"
+      {%- if required %} required{% endif %} autocomplete="off" inputmode="decimal"
+      {%- call links(id, error, help) %}{% endcall %}>
+    <span aria-hidden="true">€</span>
+  </div>
+</div>
+{% endmacro %}
+
+{#- Text of several lines, such as a pasted table: kept unwrapped and
+    without spell checking. -#}
+{% macro textarea(id, label, value, error, requirement = "", help = "", rows = 10) %}
+<div class="field field-wide">
+  {% call head(id, label, error, requirement, help) %}{% endcall %}
+  <textarea id="{{ id }}" name="{{ id }}" rows="{{ rows }}" spellcheck="false" autocomplete="off"
+    {%- call links(id, error, help) %}{% endcall %}>
+{{ value }}</textarea>
+</div>
+{% endmacro %}
+
+{#- A file chooser; `accept` lists what the server reads. -#}
+{% macro file(id, label, error, accept, requirement = "", help = "") %}
+<div class="field field-wide">
+  {% call head(id, label, error, requirement, help) %}{% endcall %}
+  <input type="file" id="{{ id }}" name="{{ id }}" accept="{{ accept }}"
+    {%- call links(id, error, help) %}{% endcall %}>
+</div>
+{% endmacro %}

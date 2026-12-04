@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "fields.html" as fields %}
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}Übersicht{% endblock %}
 
@@ -45,27 +46,12 @@
 
   <form class="stack" method="post" action="/cases" novalidate>
     <h3>Steuerfall anlegen</h3>
-    <div class="field">
-      <label for="label">Bezeichnung <span class="field-required">(Pflichtangabe)</span></label>
-      <p class="field-help" id="label-help">Ein Name zum Wiederfinden, höchstens 100 Zeichen.</p>
-      {% if let Some(error) = label_error %}
-      <p class="field-error" id="label-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
-      {% endif %}
-      <input type="text" id="label" name="label" value="{{ form.label }}" required autocomplete="off"
-        aria-describedby="label-help{% if label_error.is_some() %} label-error{% endif %}"
-        {%- if label_error.is_some() %} aria-invalid="true"{% endif %}>
-    </div>
-    <div class="field field-short">
-      <label for="year">Steuerjahr <span class="field-required">(Pflichtangabe)</span></label>
-      <p class="field-help" id="year-help">Das Kalenderjahr, um das es geht, zum Beispiel 2026. Es lässt sich später nicht ändern.</p>
-      {% if let Some(error) = year_error %}
-      <p class="field-error" id="year-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
-      {% endif %}
-      <input type="text" id="year" name="year" value="{{ form.year }}" required autocomplete="off"
-        inputmode="numeric"
-        aria-describedby="year-help{% if year_error.is_some() %} year-error{% endif %}"
-        {%- if year_error.is_some() %} aria-invalid="true"{% endif %}>
-    </div>
+    {% call fields::text("label", "Bezeichnung", form.label, label_error,
+      requirement = "Pflichtangabe", required = true,
+      help = "Ein Name zum Wiederfinden, höchstens 100 Zeichen.") %}{% endcall %}
+    {% call fields::text("year", "Steuerjahr", form.year, year_error,
+      requirement = "Pflichtangabe", required = true, inputmode = "numeric", width = "short",
+      help = "Das Kalenderjahr, um das es geht, zum Beispiel 2026. Es lässt sich später nicht ändern.") %}{% endcall %}
     <button type="submit">Steuerfall anlegen</button>
   </form>
 </section>

@@ -1,15 +1,9 @@
 {#- The fields of an entry for a correction. Needs `form` (the entered
     values), `errors` and `year`. -#}
-<div class="field field-short">
-  <label for="reference">Beleg-Nr. <span class="field-required">(optional)</span></label>
-  <p class="field-help" id="reference-help">Die Nummer des Belegs, zum Beispiel der Rechnung. Höchstens {{ Reference::MAX_CHARS }} Zeichen. Mit ihr ist die Beschreibung freiwillig.</p>
-  {% if let Some(error) = errors.reference %}
-  <p class="field-error" id="reference-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
-  {% endif %}
-  <input type="text" id="reference" name="reference" value="{{ form.reference }}" autocomplete="off"
-    aria-describedby="reference-help{% if errors.reference.is_some() %} reference-error{% endif %}"
-    {%- if errors.reference.is_some() %} aria-invalid="true"{% endif %}>
-</div>
+{% import "fields.html" as fields %}
+{% call fields::text("reference", "Beleg-Nr.", form.reference, errors.reference,
+  requirement = "optional", width = "short",
+  help = "Die Nummer des Belegs, zum Beispiel der Rechnung. Höchstens {} Zeichen. Mit ihr ist die Beschreibung freiwillig."|format(Reference::MAX_CHARS)) %}{% endcall %}
 <fieldset class="field"
   {%- if errors.kind.is_some() %} aria-describedby="kind-error"{% endif %}>
   <legend>Art <span class="field-required">(Pflichtangabe)</span></legend>
@@ -29,37 +23,12 @@
     </label>
   </div>
 </fieldset>
-<div class="field field-short">
-  <label for="date">Zahlungsdatum <span class="field-required">(Pflichtangabe)</span></label>
-  <p class="field-help" id="date-help">Der Tag, an dem das Geld eingegangen ist oder bezahlt wurde, im Jahr {{ year }}. Zum Beispiel 15.03.{{ year }}.</p>
-  {% if let Some(error) = errors.date %}
-  <p class="field-error" id="date-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
-  {% endif %}
-  <input type="text" id="date" name="date" value="{{ form.date }}" required autocomplete="off"
-    aria-describedby="date-help{% if errors.date.is_some() %} date-error{% endif %}"
-    {%- if errors.date.is_some() %} aria-invalid="true"{% endif %}>
-</div>
-<div class="field field-short">
-  <label for="amount">Betrag in Euro <span class="field-required">(Pflichtangabe)</span></label>
-  <p class="field-help" id="amount-help">Zum Beispiel 1.234,50.</p>
-  {% if let Some(error) = errors.amount %}
-  <p class="field-error" id="amount-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
-  {% endif %}
-  <div class="money-input">
-    <input type="text" id="amount" name="amount" value="{{ form.amount }}" required autocomplete="off"
-      inputmode="decimal"
-      aria-describedby="amount-help{% if errors.amount.is_some() %} amount-error{% endif %}"
-      {%- if errors.amount.is_some() %} aria-invalid="true"{% endif %}>
-    <span aria-hidden="true">€</span>
-  </div>
-</div>
-<div class="field">
-  <label for="description">Beschreibung <span class="field-required">(Pflichtangabe ohne Beleg-Nr.)</span></label>
-  <p class="field-help" id="description-help">Wofür, zum Beispiel Rechnungsnummer und Kunde. Höchstens {{ Description::MAX_CHARS }} Zeichen.</p>
-  {% if let Some(error) = errors.description %}
-  <p class="field-error" id="description-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
-  {% endif %}
-  <input type="text" id="description" name="description" value="{{ form.description }}" autocomplete="off"
-    aria-describedby="description-help{% if errors.description.is_some() %} description-error{% endif %}"
-    {%- if errors.description.is_some() %} aria-invalid="true"{% endif %}>
-</div>
+{% call fields::text("date", "Zahlungsdatum", form.date, errors.date,
+  requirement = "Pflichtangabe", required = true, width = "short",
+  help = "Der Tag, an dem das Geld eingegangen ist oder bezahlt wurde, im Jahr {0}. Zum Beispiel 15.03.{0}."|format(year)) %}{% endcall %}
+{% call fields::money("amount", "Betrag in Euro", form.amount, errors.amount,
+  requirement = "Pflichtangabe", required = true,
+  help = "Zum Beispiel 1.234,50.") %}{% endcall %}
+{% call fields::text("description", "Beschreibung", form.description, errors.description,
+  requirement = "Pflichtangabe ohne Beleg-Nr.",
+  help = "Wofür, zum Beispiel Rechnungsnummer und Kunde. Höchstens {} Zeichen."|format(Description::MAX_CHARS)) %}{% endcall %}

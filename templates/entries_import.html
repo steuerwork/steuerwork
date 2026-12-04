@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "fields.html" as fields %}
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}{% if preview.is_some() %}Vorschau: {% endif %}Aus Tabelle einfügen – Einnahmen und Ausgaben{% endblock %}
 
@@ -89,37 +90,12 @@
     <input type="hidden" name="file-copy" value="{{ file.copy }}">
   </div>
   {% else %}
-  <div class="field field-wide">
-    <label for="text">Eingefügte Tabelle</label>
-    <p class="field-help" id="text-help">
-      Eine Zeile je Zahlung, mit Zahlungsdatum, Betrag und Beschreibung. Aus
-      Tabellenkalkulationen kommen die Zellen durch Tabulatoren getrennt; auch
-      Text aus CSV-Dateien mit Semikolon oder Komma passt.
-    </p>
-    {% if let Some(error) = text_error %}
-    <p class="field-error" id="text-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
-    {% endif %}
-    <textarea id="text" name="text" rows="10" spellcheck="false" autocomplete="off"
-      aria-describedby="text-help{% if text_error.is_some() %} text-error{% endif %}"
-      {%- if text_error.is_some() %} aria-invalid="true"{% endif %}>
-{{ text }}</textarea>
-  </div>
+  {% call fields::textarea("text", "Eingefügte Tabelle", text, text_error,
+    help = "Eine Zeile je Zahlung, mit Zahlungsdatum, Betrag und Beschreibung. Aus Tabellenkalkulationen kommen die Zellen durch Tabulatoren getrennt; auch Text aus CSV-Dateien mit Semikolon oder Komma passt.") %}{% endcall %}
   {% endif %}
 
-  <div class="field field-wide">
-    <label for="file">{% if file.is_some() %}Andere CSV-Datei wählen{% else %}Oder eine CSV-Datei wählen{% endif %}</label>
-    <p class="field-help" id="file-help">
-      Eine CSV-Datei aus dem Online-Banking oder einer Tabellenkalkulation, höchstens
-      {{ file_limit_mib() }} MiB. ODS- und Excel-Dateien vorher als CSV speichern.
-      Nach der Wahl die Vorschau aktualisieren.
-    </p>
-    {% if let Some(error) = file_error %}
-    <p class="field-error" id="file-error"><span class="visually-hidden">Fehler:</span> {{ error }}</p>
-    {% endif %}
-    <input type="file" id="file" name="file" accept=".csv,.txt,text/csv,text/plain"
-      aria-describedby="file-help{% if file_error.is_some() %} file-error{% endif %}"
-      {%- if file_error.is_some() %} aria-invalid="true"{% endif %}>
-  </div>
+  {% call fields::file("file", file_label(), file_error, ".csv,.txt,text/csv,text/plain",
+    help = "Eine CSV-Datei aus dem Online-Banking oder einer Tabellenkalkulation, höchstens {} MiB. ODS- und Excel-Dateien vorher als CSV speichern. Nach der Wahl die Vorschau aktualisieren."|format(file_limit_mib())) %}{% endcall %}
 
   {% if sent %}
   <fieldset class="settings">

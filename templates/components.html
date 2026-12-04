@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "fields.html" as fields %}
 
 {#- The component guide (development builds only). Every section's id is
     the anchor of its entry in docs/ui-components.md; a test keeps the two
@@ -186,72 +187,49 @@
 <section class="specimen" id="field" aria-labelledby="field-name">
   <h2 class="specimen-name" id="field-name" lang="en">Field</h2>
   <div class="stack">
-    <div class="field">
-      <label for="field-label">Bezeichnung <span class="field-required">(Pflichtangabe)</span></label>
-      <p class="field-help" id="field-label-help">Ein Name zum Wiederfinden, höchstens 100 Zeichen.</p>
-      <input type="text" id="field-label" value="Beispiel Freiberuf" required autocomplete="off" aria-describedby="field-label-help">
-    </div>
-    <div class="field">
-      <label for="field-description">Beschreibung <span class="field-required">(Pflichtangabe ohne Beleg-Nr.)</span></label>
-      <p class="field-help" id="field-description-help">Wofür, zum Beispiel Rechnungsnummer und Kunde.</p>
-      <input type="text" id="field-description" autocomplete="off" aria-describedby="field-description-help">
-    </div>
+    {% call fields::text("field-label", "Bezeichnung", "Beispiel Freiberuf", no_error,
+      requirement = "Pflichtangabe", required = true,
+      help = "Ein Name zum Wiederfinden, höchstens 100 Zeichen.") %}{% endcall %}
+    {% call fields::text("field-description", "Beschreibung", "", no_error,
+      requirement = "Pflichtangabe ohne Beleg-Nr.",
+      help = "Wofür, zum Beispiel Rechnungsnummer und Kunde.") %}{% endcall %}
   </div>
 </section>
 
 <section class="specimen" id="text-field" aria-labelledby="text-field-name">
   <h2 class="specimen-name" id="text-field-name" lang="en">Text field</h2>
   <div class="stack">
-    <div class="field field-short">
-      <label for="text-year">Steuerjahr <span class="field-required">(Pflichtangabe)</span></label>
-      <p class="field-help" id="text-year-help">Das Kalenderjahr, zum Beispiel 2026.</p>
-      <input type="text" id="text-year" value="2026" required autocomplete="off" inputmode="numeric" aria-describedby="text-year-help">
-    </div>
-    <div class="field field-short">
-      <label for="text-reference">Beleg-Nr. <span class="field-required">(optional)</span></label>
-      <input type="text" id="text-reference" autocomplete="off">
-    </div>
+    {% call fields::text("text-year", "Steuerjahr", "2026", no_error,
+      requirement = "Pflichtangabe", required = true, inputmode = "numeric", width = "short",
+      help = "Das Kalenderjahr, zum Beispiel 2026.") %}{% endcall %}
+    {% call fields::text("text-reference", "Beleg-Nr.", "", no_error,
+      requirement = "optional", width = "short") %}{% endcall %}
   </div>
 </section>
 
 <section class="specimen" id="field-error" aria-labelledby="field-error-name">
   <h2 class="specimen-name" id="field-error-name" lang="en">Field error</h2>
   <div class="stack">
-    <div class="field field-short">
-      <label for="error-year">Steuerjahr <span class="field-required">(Pflichtangabe)</span></label>
-      <p class="field-help" id="error-year-help">Das Kalenderjahr, zum Beispiel 2026.</p>
-      <p class="field-error" id="error-year-error"><span class="visually-hidden">Fehler:</span> Steuerjahr als vierstellige Jahreszahl eingeben, zum Beispiel 2026.</p>
-      <input type="text" id="error-year" value="26" required autocomplete="off" inputmode="numeric"
-        aria-describedby="error-year-help error-year-error" aria-invalid="true">
-    </div>
+    {% call fields::text("error-year", "Steuerjahr", "26", year_error,
+      requirement = "Pflichtangabe", required = true, inputmode = "numeric", width = "short",
+      help = "Das Kalenderjahr, zum Beispiel 2026.") %}{% endcall %}
   </div>
 </section>
 
 <section class="specimen" id="money-field" aria-labelledby="money-field-name">
   <h2 class="specimen-name" id="money-field-name" lang="en">Money field</h2>
   <div class="stack">
-    <div class="field field-short">
-      <label for="money-amount">Betrag in Euro <span class="field-required">(Pflichtangabe)</span></label>
-      <p class="field-help" id="money-amount-help">Zum Beispiel 1.234,50.</p>
-      <div class="money-input">
-        <input type="text" id="money-amount" value="1.200,00" required autocomplete="off" inputmode="decimal" aria-describedby="money-amount-help">
-        <span aria-hidden="true">€</span>
-      </div>
-    </div>
+    {% call fields::money("money-amount", "Betrag in Euro", "1.200,00", no_error,
+      requirement = "Pflichtangabe", required = true,
+      help = "Zum Beispiel 1.234,50.") %}{% endcall %}
   </div>
 </section>
 
 <section class="specimen" id="textarea" aria-labelledby="textarea-name">
   <h2 class="specimen-name" id="textarea-name" lang="en">Textarea</h2>
   <div class="stack">
-    <div class="field field-wide">
-      <label for="textarea-text">Eingefügte Tabelle</label>
-      <p class="field-help" id="textarea-text-help">Eine Zeile je Zahlung, mit Zahlungsdatum, Betrag und Beschreibung.</p>
-      <textarea id="textarea-text" rows="4" spellcheck="false" autocomplete="off" aria-describedby="textarea-text-help">
-Buchungstag	Betrag	Verwendungszweck
-15.03.2026	1.200,00	RE-2026-014 Website Beispiel GmbH
-02.04.2026	-49,90	Hosting April, Rechnung 2026-04-0001-BEISPIEL-HOSTING-ANBIETER</textarea>
-    </div>
+    {% call fields::textarea("textarea-text", "Eingefügte Tabelle", pasted, no_error, rows = 4,
+      help = "Eine Zeile je Zahlung, mit Zahlungsdatum, Betrag und Beschreibung.") %}{% endcall %}
   </div>
 </section>
 
@@ -261,11 +239,8 @@ Buchungstag	Betrag	Verwendungszweck
     <div class="field field-wide">
       <p>Gewählte Datei: <strong class="file-name">kontoauszug_2026_beispielbank_girokonto_januar_bis_dezember.csv</strong>, 12 KiB</p>
     </div>
-    <div class="field field-wide">
-      <label for="file-file">Andere CSV-Datei wählen</label>
-      <p class="field-help" id="file-file-help">Eine CSV-Datei aus dem Online-Banking oder einer Tabellenkalkulation, höchstens 2 MiB.</p>
-      <input type="file" id="file-file" accept=".csv,.txt,text/csv,text/plain" aria-describedby="file-file-help">
-    </div>
+    {% call fields::file("file-file", "Andere CSV-Datei wählen", no_error, ".csv,.txt,text/csv,text/plain",
+      help = "Eine CSV-Datei aus dem Online-Banking oder einer Tabellenkalkulation, höchstens 2 MiB.") %}{% endcall %}
   </div>
 </section>
 
@@ -383,7 +358,7 @@ Buchungstag	Betrag	Verwendungszweck
   <div class="error-summary" tabindex="-1" aria-labelledby="error-summary-title">
     <h2 id="error-summary-title">Steuerfall nicht angelegt</h2>
     <ul>
-      <li><a href="#error-year">Steuerjahr als vierstellige Jahreszahl eingeben, zum Beispiel 2026.</a></li>
+      <li><a href="#error-year">{{ year_error.unwrap_or_default() }}</a></li>
     </ul>
   </div>
   <div class="error-summary" tabindex="-1" aria-labelledby="error-conflict-title">

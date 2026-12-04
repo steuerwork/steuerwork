@@ -1276,6 +1276,15 @@ impl ImportPage {
         Limits::FILE.max_bytes / (1024 * 1024)
     }
 
+    /// The label of the file field: a file may already be chosen.
+    fn file_label(&self) -> &'static str {
+        if self.file.is_some() {
+            "Andere CSV-Datei wählen"
+        } else {
+            "Oder eine CSV-Datei wählen"
+        }
+    }
+
     fn encoding_error(&self) -> Option<&str> {
         self.encoding.as_ref()?.error.as_deref()
     }

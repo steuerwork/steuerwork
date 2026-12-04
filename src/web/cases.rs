@@ -85,14 +85,17 @@ fn label_message(err: CaseLabelError) -> &'static str {
     }
 }
 
+/// The error for a year that isn't four digits.
+pub(super) const YEAR_FORMAT: &str =
+    "Steuerjahr als vierstellige Jahreszahl eingeben, zum Beispiel 2026.";
+
 /// Any four-digit year is accepted here. Whether SteuerWork supports it
 /// is a separate question, answered for the case afterwards.
 fn parse_year(text: &str) -> Result<TaxYear, &'static str> {
     if text.trim().is_empty() {
         Err("Steuerjahr eingeben, zum Beispiel 2026.")
     } else {
-        TaxYear::parse(text)
-            .ok_or("Steuerjahr als vierstellige Jahreszahl eingeben, zum Beispiel 2026.")
+        TaxYear::parse(text).ok_or(YEAR_FORMAT)
     }
 }
 

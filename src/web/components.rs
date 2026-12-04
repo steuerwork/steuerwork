@@ -11,6 +11,7 @@ use axum::http::Uri;
 use axum::response::Response;
 use jiff::civil::date;
 
+use super::cases::YEAR_FORMAT;
 use super::corrections::Shown;
 use super::entry_table::AMOUNT_FORMAT;
 use super::import::{Opt, SelectField};
@@ -31,6 +32,12 @@ struct Components {
     shown: Shown,
     select: SelectField,
     select_with_error: SelectField,
+    /// No error, for fields shown in their normal state.
+    no_error: Option<&'static str>,
+    /// The error of an invalid year, as the overview shows it.
+    year_error: Option<&'static str>,
+    /// A table as pasted from a spreadsheet.
+    pasted: &'static str,
     /// The message a cell shows for an amount it can't read.
     amount_error: &'static str,
     receipts: String,
@@ -106,6 +113,11 @@ pub(super) async fn show(theme: Theme, uri: Uri) -> Response {
             ],
             error: Some("Die Spalte mit dem Zahlungsdatum auswählen.".to_owned()),
         },
+        no_error: None,
+        year_error: Some(YEAR_FORMAT),
+        pasted: "Buchungstag\tBetrag\tVerwendungszweck\n\
+            15.03.2026\t1.200,00\tRE-2026-014 Website Beispiel GmbH\n\
+            02.04.2026\t-49,90\tHosting April, Rechnung 2026-04-0001-BEISPIEL-HOSTING-ANBIETER",
         amount_error: AMOUNT_FORMAT,
         receipts: format_amount(Eur::from_cents(3_000_000)),
         expenses: format_amount(Eur::from_cents(600_000)),
