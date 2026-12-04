@@ -250,9 +250,7 @@ impl EntryFields {
             .unwrap_or_else(|| self.date.clone());
         let paid_on = match german::parse_date(&date) {
             Ok(date) if i32::from(date.year()) == i32::from(year.get()) => Ok(date),
-            Ok(_) => Err(format!(
-                "Ein Zahlungsdatum im Jahr {year} eingeben. Zahlungen aus anderen Jahren gehören nicht in diesen Steuerfall."
-            )),
+            Ok(_) => Err(other_year_message(year)),
             Err(err) => Err(date_message(err).to_owned()),
         };
         let amount = german::parse_typed_amount(&self.amount)
@@ -286,7 +284,13 @@ impl EntryFields {
     }
 }
 
-fn date_message(err: DateError) -> &'static str {
+pub(super) fn other_year_message(year: TaxYear) -> String {
+    format!(
+        "Ein Zahlungsdatum im Jahr {year} eingeben. Zahlungen aus anderen Jahren gehören nicht in diesen Steuerfall."
+    )
+}
+
+pub(super) fn date_message(err: DateError) -> &'static str {
     match err {
         DateError::Empty => "Zahlungsdatum eingeben, zum Beispiel 15.03.2026.",
         DateError::Format => {
@@ -316,14 +320,14 @@ fn payment_amount_message(err: PaymentAmountError) -> &'static str {
     }
 }
 
-fn reference_message(err: ReferenceError) -> &'static str {
+pub(super) fn reference_message(err: ReferenceError) -> &'static str {
     match err {
         ReferenceError::TooLong => "Beleg-Nr. auf höchstens 50 Zeichen kürzen.",
         ReferenceError::Control => "Beleg-Nr. ohne Tabulator oder Zeilenumbruch eingeben.",
     }
 }
 
-fn description_message(err: DescriptionError) -> &'static str {
+pub(super) fn description_message(err: DescriptionError) -> &'static str {
     match err {
         DescriptionError::Empty => {
             "Beschreibung oder Beleg-Nr. eingeben, damit sich die Zahlung zuordnen lässt."

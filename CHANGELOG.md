@@ -29,6 +29,8 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - A wrong cell gets an outline and a corner mark; its message shows next to it while the cell has focus or the pointer, and all messages are listed above.
 - A payment date typed short is completed to the tax year: 15.3. and 15.3.26 become 15.03.2026, in the table and in the correction form. Saving stores it at once.
 - With JavaScript, dates and amounts in the table take their usual form as soon as a cell is left, such as 01.01.2026 or -1.234,50.
+- With JavaScript, a cell of the table is checked as soon as it is left: a value saving would refuse, such as 31.04. or 12,505, is marked at once with the same message.
+- A marked cell loses its mark, and its line in the list of errors, as soon as it holds a value that saving accepts. Empty cells are only checked on saving.
 - With JavaScript, the table is used like a spreadsheet: arrow keys, Tab, Enter, Home and End move between cells, and Tab reaches the table at the cell last used.
 - Typing into a selected cell replaces its value, F2 or Enter edits it in place, and Escape puts back what the cell held before. Enter in the table no longer saves; the button does.
 - All keys of the table are listed under „Tastatur“ above it, folded away until opened.

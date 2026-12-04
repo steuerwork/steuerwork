@@ -301,6 +301,11 @@
       </div>
     </form>
   </div>
+  <template id="cell-messages">
+    {%- for (problem, text) in table.cell_messages(*year) %}
+    <span class="cell-error" data-problem="{{ problem }}">{{ text }}</span>
+    {%- endfor %}
+  </template>
 </section>
 <script type="module" src="/static/js/entry-table.js"></script>
 {% endif %}

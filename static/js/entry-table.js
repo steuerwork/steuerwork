@@ -204,92 +204,231 @@ function enhance(table) {
         }
     }, { passive: true });
 }
-// Values in their usual form as soon as a cell is left.
+// Values in their usual form, and checked, as soon as a cell is left.
 //
-// The server reads dates and amounts by the same rules and stays the only
-// authority: these functions only rewrite what reads unambiguously and
-// leave anything else as typed, for the server to explain on saving.
-// Amounts are handled as text, never as numbers, so no rounding can
-// creep in.
+// The functions below read dates and amounts as the server does: they are
+// ports of its readers (src/german.rs and the table's own checks), with
+// the same outcomes for the same text, tested against the same cases on
+// both sides. A value that reads unambiguously is rewritten in its usual
+// form; anything else stays as typed. A value saving would refuse gets the
+// server's message at its cell, which the page hands over in a template,
+// so both say the same; an empty cell gets none, since what is missing is
+// said on saving. The server checks everything again on saving and stays
+// the only authority. Amounts are handled as digits in text, never as
+// numbers, so no rounding can creep in.
+/** White space as the server trims it: Unicode's, which differs from JavaScript's own. */
+const trimStart = (text) => text.replace(/^\p{White_Space}+/u, "");
+const trimEnd = (text) => text.replace(/\p{White_Space}+$/u, "");
+const trim = (text) => trimStart(trimEnd(text));
+/** ASCII digits only, as the server reads them; also true for "". */
+const allDigits = (text) => /^[0-9]*$/.test(text);
 const pad2 = (value) => String(value).padStart(2, "0");
+/** Splits text into exactly three parts. */
+function split3(text, separator) {
+    const [first, second, third, ...more] = text.split(separator);
+    return first !== undefined && second !== undefined && third !== undefined && more.length === 0
+        ? [first, second, third]
+        : null;
+}
 function daysInMonth(year, month) {
     const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
     return [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0;
 }
-/**
- * A date as TT.MM.JJJJ: written that way or as ISO, or typed short in a
- * table of `taxYear`: 15.3. takes the tax year, 15.3.26 its century.
- * `null` if the text isn't such a date.
- */
-export function normaliseDate(text, taxYear) {
-    const trimmed = text.trim();
-    let day;
-    let month;
-    let year;
-    const german = /^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?$/.exec(trimmed);
-    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+/** A date written as TT.MM.JJJJ (day and month with one or two digits) or as ISO. */
+function parseDate(text) {
+    const trimmed = trim(text);
+    if (trimmed === "") {
+        return "date-empty";
+    }
+    let parts;
+    const german = split3(trimmed, ".");
+    const iso = german ? null : split3(trimmed, "-");
     if (german) {
-        day = Number(german[1]);
-        month = Number(german[2]);
-        const written = german[3];
-        year =
-            written === undefined
-                ? taxYear
-                : written.length === 2
-                    ? Math.floor(taxYear / 100) * 100 + Number(written)
-                    : Number(written);
+        const [day, month] = german;
+        if (day.length < 1 || day.length > 2 || month.length < 1 || month.length > 2) {
+            return "date-format";
+        }
+        parts = german;
     }
     else if (iso) {
-        year = Number(iso[1]);
-        month = Number(iso[2]);
-        day = Number(iso[3]);
+        const [year, month, day] = iso;
+        if (day.length !== 2 || month.length !== 2) {
+            return "date-format";
+        }
+        parts = [day, month, year];
     }
     else {
-        return null;
+        return "date-format";
     }
-    if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
-        return null;
+    const [day, month, year] = parts;
+    if (year.length !== 4 || !parts.every(allDigits)) {
+        return "date-format";
     }
-    return `${pad2(day)}.${pad2(month)}.${String(year).padStart(4, "0")}`;
+    const date = { year: Number(year), month: Number(month), day: Number(day) };
+    return date.month < 1 || date.month > 12 || date.day < 1 || date.day > daysInMonth(date.year, date.month)
+        ? "date-no-such-day"
+        : date;
 }
-/** Whole euros and cents in German form, from digits only. */
-function germanAmount(sign, euros, cents) {
-    const digits = euros.replace(/^0+(?=\d)/, "");
-    if (digits.length > 9) {
+/**
+ * A date typed short, completed for a table of `year`: 15.3. takes the
+ * year, 15.3.26 its century. `null` for any other text.
+ */
+function completeShortDate(text, year) {
+    const parts = split3(trim(text), ".");
+    if (!parts) {
         return null;
     }
-    const grouped = digits.replace(/\B(?=(\d{3})+$)/g, ".");
-    const allZero = /^0*$/.test(digits) && /^0*$/.test(cents);
-    return `${allZero ? "" : sign}${grouped},${cents.padEnd(2, "0")}`;
+    const [day, month, rest] = parts;
+    const short = (part) => part.length >= 1 && part.length <= 2 && allDigits(part);
+    if (!short(day) || !short(month)) {
+        return null;
+    }
+    const start = `${day.padStart(2, "0")}.${month.padStart(2, "0")}.`;
+    if (rest.length === 0) {
+        return start + String(year).padStart(4, "0");
+    }
+    return rest.length === 2 && allDigits(rest) ? start + pad2(Math.floor(year / 100)) + rest : null;
 }
+/** A date typed into the table of `taxYear`. */
+const readDate = (text, taxYear) => parseDate(completeShortDate(text, taxYear) ?? text);
+/**
+ * A date as TT.MM.JJJJ: written that way or as ISO, or typed short in a
+ * table of `taxYear`. `null` if the text isn't such a date.
+ */
+export function normaliseDate(text, taxYear) {
+    const date = readDate(text, taxYear);
+    return typeof date === "string"
+        ? null
+        : `${pad2(date.day)}.${pad2(date.month)}.${String(date.year).padStart(4, "0")}`;
+}
+/** The largest number of cents the server can hold before it calls an amount too large. */
+const I64_MAX = "9223372036854775807";
+/** Text without the euro sign before or after it. */
+function withoutEuro(text) {
+    const rest = trimEnd(trim(text).replace(/€$/, ""));
+    return trimStart(rest.replace(/^€/, ""));
+}
+/** Whole euros: digits, optionally grouped in thousands by full stops. */
+function parseEuros(text) {
+    const [first = "", ...groups] = text.split(".");
+    if (first === "" || !allDigits(first) || groups.some((group) => group.length !== 3 || !allDigits(group))) {
+        return "amount-format";
+    }
+    if (groups.length > 0 && first.length > 3) {
+        return "amount-format";
+    }
+    const digits = (first + groups.join("")).replace(/^0+(?=\d)/, "");
+    return digits.length > I64_MAX.length || (digits.length === I64_MAX.length && digits > I64_MAX)
+        ? "amount-too-large"
+        : digits;
+}
+/** An amount written the German way, 1.234,50, with € allowed around it. */
+function parseAmount(text) {
+    const rest = withoutEuro(text);
+    if (rest === "") {
+        return "amount-empty";
+    }
+    const comma = rest.indexOf(",");
+    if (comma < 0) {
+        // Without a comma, one or two digits after a full stop are cents
+        // written with a decimal point.
+        const dot = rest.lastIndexOf(".");
+        const before = rest.slice(0, dot);
+        const after = rest.slice(dot + 1);
+        if (dot >= 0 && after.length >= 1 && after.length <= 2 && allDigits(after) && before !== "" && allDigits(before)) {
+            return "amount-dot";
+        }
+    }
+    const euros = parseEuros(comma < 0 ? rest : rest.slice(0, comma));
+    if (euros.startsWith("amount-")) {
+        return euros;
+    }
+    const cents = comma < 0 ? "00" : rest.slice(comma + 1);
+    if (!allDigits(cents) || cents.length < 1 || cents.length > 2) {
+        return "amount-format";
+    }
+    return { euros, cents: cents.padEnd(2, "0") };
+}
+/** An amount as typed into a form: also 15.50, 1 200,50 and 15,-. */
+function parseTypedAmount(text) {
+    let rest = withoutEuro(text);
+    rest = rest.endsWith(",--") ? rest.slice(0, -3) : rest.endsWith(",-") ? rest.slice(0, -2) : rest;
+    if (/[ \u00a0\u202f]/.test(rest)) {
+        // Spaces only ever group thousands.
+        const grouped = parseAmount(rest.replace(/[ \u00a0\u202f]/g, "."));
+        return grouped === "amount-dot" ? "amount-format" : grouped;
+    }
+    const dot = rest.indexOf(".");
+    const euros = rest.slice(0, dot);
+    const cents = rest.slice(dot + 1);
+    if (!rest.includes(",") && dot >= 0 && euros !== "" && allDigits(euros) && cents.length >= 1 && cents.length <= 2 && allDigits(cents)) {
+        return parseAmount(`${euros},${cents}`);
+    }
+    return parseAmount(rest);
+}
+/** An amount as typed into the table, with + or - before it. */
+function readAmount(text) {
+    const trimmed = trim(text);
+    const negative = trimmed.startsWith("-");
+    const number = negative || trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
+    if (/^[-+]/.test(trimStart(number))) {
+        return "amount-format";
+    }
+    const amount = parseTypedAmount(number);
+    return typeof amount === "string" ? amount : { negative, ...amount };
+}
+/** The most euro digits a payment may have: up to 999.999.999,99 €. */
+const MAX_EURO_DIGITS = 9;
 /**
  * An amount in German form with its sign, such as -1.234,50, from the ways
  * a typed amount may be written: 1234, 1.234,5, 15.50, 1 200,50, 15,-,
  * with + or - before it and € around it. `null` if the text isn't such an
- * amount.
+ * amount, or one too large for a payment.
  */
 export function normaliseAmount(text) {
-    let rest = text.trim();
-    let sign = "";
-    if (rest.startsWith("-") || rest.startsWith("+")) {
-        sign = rest.startsWith("-") ? "-" : "";
-        rest = rest.slice(1).trimStart();
-    }
-    rest = rest.replace(/€$/, "").trimEnd().replace(/^€/, "").trimStart();
-    rest = rest.replace(/,--?$/, "");
-    if (/[\s]/.test(rest)) {
-        // Spaces, also no-break ones, only ever group thousands.
-        rest = rest.replace(/[ \u00a0\u202f]/g, ".");
-    }
-    else if (/^\d+\.\d{1,2}$/.test(rest)) {
-        // A lone full stop before one or two digits is a decimal point.
-        rest = rest.replace(".", ",");
-    }
-    const match = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?$/.exec(rest);
-    if (!match || match[1] === undefined) {
+    const amount = readAmount(text);
+    if (typeof amount === "string" || amount.euros.length > MAX_EURO_DIGITS) {
         return null;
     }
-    return germanAmount(sign, match[1].replace(/\./g, ""), match[2] ?? "");
+    const zero = amount.euros === "0" && amount.cents === "00";
+    const grouped = amount.euros.replace(/\B(?=(\d{3})+$)/g, ".");
+    return `${amount.negative && !zero ? "-" : ""}${grouped},${amount.cents}`;
+}
+/**
+ * What saving would refuse in the cell `name` of the table of `taxYear`,
+ * named as the page's messages are, or `null`: also for an empty cell.
+ */
+export function cellProblem(name, text, taxYear) {
+    switch (name) {
+        case "date": {
+            const date = readDate(text, taxYear);
+            if (typeof date === "string") {
+                return date === "date-empty" ? null : date;
+            }
+            return date.year === taxYear ? null : "date-other-year";
+        }
+        case "amount": {
+            const amount = readAmount(text);
+            if (typeof amount === "string") {
+                return amount === "amount-empty" ? null : amount === "amount-too-large" ? amount : "amount-format";
+            }
+            if (amount.euros.length > MAX_EURO_DIGITS) {
+                return "amount-too-large";
+            }
+            return amount.euros === "0" && amount.cents === "00" ? "amount-zero" : null;
+        }
+        case "reference": {
+            const reference = trim(text);
+            if ([...reference].length > 50) {
+                return "reference-too-long";
+            }
+            return /\p{Cc}/u.test(reference) ? "reference-control" : null;
+        }
+        case "description":
+            return [...trim(text)].length > 300 ? "description-too-long" : null;
+        default:
+            return null;
+    }
 }
 /** Puts a date or amount in a cell into its usual form, where it reads unambiguously. */
 function tidy(input, taxYear) {
@@ -302,12 +441,101 @@ function tidy(input, taxYear) {
         input.value = value;
     }
 }
-function formatOnLeaving(table) {
+/** How long a new message waits before it is spoken, so it follows the next cell's name. */
+const SPEAK_DELAY = 500;
+let speaking = null;
+/** Says a cell's new message through the page's polite live region, a moment later. */
+function speak(input, text) {
+    const status = document.getElementById("sheet-status");
+    const cell = input.closest("td");
+    const row = input.closest("tr");
+    const column = cell?.closest("table")?.tHead?.rows[0]?.cells[cell.cellIndex]?.querySelector(".col-name");
+    if (!status || !cell || !row || !column) {
+        return;
+    }
+    silence(null);
+    const said = `Zeile ${row.sectionRowIndex + 1}, ${column.textContent?.trim() ?? ""}: ${text}`;
+    speaking = { input, timer: window.setTimeout(() => (status.textContent = said), SPEAK_DELAY) };
+}
+/** Takes back what is being said about `input` (or anything, with null). */
+function silence(input) {
+    if (speaking && (input === null || speaking.input === input)) {
+        window.clearTimeout(speaking.timer);
+        speaking = null;
+    }
+}
+/**
+ * Marks `input`'s cell with the message for its value, as the server marks
+ * it, or clears the mark and its line in the error summary. Returns the
+ * message now shown, if it is a new one.
+ */
+function check(input, taxYear) {
+    const cell = input.closest("td");
+    const messages = document.getElementById("cell-messages");
+    if (!cell || !(messages instanceof HTMLTemplateElement) || !Number.isInteger(taxYear)) {
+        return null;
+    }
+    const problem = cellProblem(input.name, input.value, taxYear);
+    const text = problem
+        ? (messages.content.querySelector(`[data-problem='${problem}']`)?.textContent ?? null)
+        : null;
+    const id = `${input.id}-error`;
+    let shown = cell.querySelector(".cell-error");
+    const described = (input.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .filter((token) => token !== "" && token !== id);
+    if (text === null) {
+        shown?.remove();
+        cell.classList.remove("cell-invalid");
+        input.removeAttribute("aria-invalid");
+        input.setAttribute("aria-describedby", described.join(" "));
+        silence(input);
+        document.querySelector(`.error-summary a[href='#${CSS.escape(input.id)}']`)?.closest("li")?.remove();
+        return null;
+    }
+    const fresh = shown?.textContent !== text;
+    if (!shown) {
+        shown = document.createElement("span");
+        shown.className = "cell-error";
+        shown.id = id;
+        cell.append(shown);
+    }
+    shown.textContent = text;
+    cell.classList.add("cell-invalid");
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", [...described, shown.id].join(" "));
+    return fresh ? text : null;
+}
+/**
+ * Checks `input` after its value changed; a Beleg-Nr. also checks the
+ * row's Beschreibung, which may be left out once a Beleg-Nr. is given.
+ */
+function recheck(input, taxYear) {
+    const text = check(input, taxYear);
+    if (input.name === "reference" && trim(input.value) !== "") {
+        const description = input.closest("tr")?.querySelector("input[name='description']");
+        if (description) {
+            check(description, taxYear);
+        }
+    }
+    return text;
+}
+function checkOnLeaving(table) {
     const taxYear = Number(table.dataset["taxYear"]);
     table.addEventListener("focusout", (event) => {
         const input = event.target;
         if (input instanceof HTMLInputElement && input.type === "text") {
             tidy(input, taxYear);
+        }
+    });
+    // A changed value is checked as its cell is left, never while typing.
+    table.addEventListener("change", (event) => {
+        const input = event.target;
+        if (input instanceof HTMLInputElement && input.type === "text") {
+            const text = recheck(input, taxYear);
+            if (text !== null) {
+                speak(input, text);
+            }
         }
     });
 }
@@ -472,6 +700,8 @@ function navigate(table) {
             status.textContent = "";
             return;
         }
+        // Newer news than a cell's message still waiting to be said.
+        silence(null);
         // Only once the range rests, so moving it doesn't flood the speech.
         announcing = setTimeout(() => {
             status.textContent = text;
@@ -953,6 +1183,11 @@ function navigate(table) {
         if (changes.length === 0) {
             return;
         }
+        for (const change of changes) {
+            if (change.kind === "value") {
+                recheck(change.input, taxYear);
+            }
+        }
         done.push({ label, changes });
         if (done.length > HISTORY) {
             done.shift();
@@ -1024,6 +1259,7 @@ function navigate(table) {
         for (const change of changes) {
             if (change.kind === "value") {
                 change.input.value = back ? change.from : change.to;
+                recheck(change.input, taxYear);
                 shown = change.input;
             }
             else if (change.kind === "check") {
@@ -1391,7 +1627,7 @@ function warnBeforeLeaving(table) {
 }
 for (const table of document.querySelectorAll("table.entry-table")) {
     enhance(table);
-    formatOnLeaving(table);
+    checkOnLeaving(table);
     navigate(table);
     warnBeforeLeaving(table);
 }

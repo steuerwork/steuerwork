@@ -359,6 +359,146 @@ test.describe("values on leaving a cell", () => {
       "-49,90", "1.200,00", null, null, null, null, null, null, null, "0,00", "12,50",
     ]);
   });
+
+  test("the checks find what the server finds", async ({ page }) => {
+    await openNewCase(page);
+    // The same cases as the server's test of the table's checks
+    // (src/web/entry_table.rs), which also checks the messages.
+    const cases: [string, string, string | null][] = [
+      ["date", "31.4.", "date-no-such-day"],
+      ["date", "29.02.2026", "date-no-such-day"],
+      ["date", "15.13.2026", "date-no-such-day"],
+      ["date", "0.1.", "date-no-such-day"],
+      ["date", "15.3.2025", "date-other-year"],
+      ["date", "1.1.27", "date-other-year"],
+      ["date", "2025-12-31", "date-other-year"],
+      ["date", "15.1", "date-format"],
+      ["date", "15/03/2026", "date-format"],
+      ["date", "2026-3-15", "date-format"],
+      ["date", "15.3.026", "date-format"],
+      ["date", "morgen", "date-format"],
+      ["date", "15.3.", null],
+      ["date", "15.03.26", null],
+      ["date", " 2026-03-15 ", null],
+      ["amount", "1,234", "amount-format"],
+      ["amount", "12 50", "amount-format"],
+      ["amount", "1.234.50", "amount-format"],
+      ["amount", "--5", "amount-format"],
+      ["amount", "- 5", null],
+      ["amount", "5-", "amount-format"],
+      ["amount", "12,", "amount-format"],
+      ["amount", "12,50€€", null],
+      ["amount", "zwölf", "amount-format"],
+      ["amount", "0", "amount-zero"],
+      ["amount", "-0,00", "amount-zero"],
+      ["amount", "00000000000000000000000", "amount-zero"],
+      ["amount", "1000000000", "amount-too-large"],
+      ["amount", "-99999999999999999999", "amount-too-large"],
+      ["amount", "999.999.999,99", null],
+      ["amount", "0000999999999", null],
+      ["amount", "-49,9", null],
+      ["amount", "15.50", null],
+      ["amount", "1 200,50 €", null],
+      ["amount", "15,-", null],
+      ["reference", "RE\u{85}1", "reference-control"],
+      ["reference", "RE-1\u{85}", null],
+      ["reference", "ÄÖÜäöüß-RE-2026-0001-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "reference-too-long"],
+      ["reference", "ÄÖÜäöüß-RE-2026-0001-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx", null],
+      ["description", "", null],
+      ["description", "ä".repeat(301), "description-too-long"],
+      ["description", "ä".repeat(300), null],
+      // An empty cell has no message until saving.
+      ["date", "", null],
+      ["amount", " ", null],
+    ];
+    const found = await page.evaluate(async (all) => {
+      const sheet = (await import("/static/js/entry-table.js")) as {
+        cellProblem: (name: string, text: string, year: number) => string | null;
+      };
+      return all.map(([name, text]) => sheet.cellProblem(name, text, 2026));
+    }, cases);
+    expect(found).toEqual(cases.map(([, , problem]) => problem));
+  });
+
+  test("a wrong value is marked once its cell is left, and the mark goes once it is right", async ({ page }) => {
+    await openNewCase(page);
+    const amount = cell(page, "Betrag in Euro", 1);
+    const message = page.locator("#amount-1-error");
+    await amount.fill("1,234");
+    // Never while typing.
+    await expect(amount).not.toHaveAttribute("aria-invalid");
+    await cell(page, "Beschreibung", 1).focus();
+    await expect(amount).toHaveAttribute("aria-invalid", "true");
+    await expect(amount).toHaveAttribute("aria-describedby", "help-amount amount-1-error");
+    await expect(message).toHaveText("Betrag wie 1.234,50 eingeben, mit Minus davor für eine Ausgabe, zum Beispiel -49,90.");
+    await expect(page.locator("#sheet-status")).toHaveText(
+      "Zeile 1, Betrag: Betrag wie 1.234,50 eingeben, mit Minus davor für eine Ausgabe, zum Beispiel -49,90.",
+    );
+    await amount.fill("0");
+    await cell(page, "Beschreibung", 1).focus();
+    await expect(message).toHaveText("Ein Betrag von 0,00 € ist keine Zahlung.");
+
+    await amount.fill("12,5");
+    await cell(page, "Beschreibung", 1).focus();
+    await expect(amount).toHaveValue("12,50");
+    await expect(amount).not.toHaveAttribute("aria-invalid");
+    await expect(amount).toHaveAttribute("aria-describedby", "help-amount");
+    await expect(message).toHaveCount(0);
+    await expect(page.locator("td.cell-invalid")).toHaveCount(0);
+
+    // A cell only passed through keeps quiet, even if empty.
+    await cell(page, "Zahlungsdatum", 1).focus();
+    await cell(page, "Beschreibung", 1).focus();
+    await expect(cell(page, "Zahlungsdatum", 1)).not.toHaveAttribute("aria-invalid");
+
+    await cell(page, "Zahlungsdatum", 1).fill("1.1.25");
+    await amount.focus();
+    await expect(page.locator("#date-1-error")).toHaveText(
+      "Ein Zahlungsdatum im Jahr 2026 eingeben. Zahlungen aus anderen Jahren gehören nicht in diesen Steuerfall.",
+    );
+  });
+
+  test("after saving, a corrected cell leaves the error summary", async ({ page }) => {
+    await openNewCase(page);
+    await fillEntry(page, "Ausgabe", "31.4.", "12,5", "Porto");
+    await fillEntry(page, "Einnahme", "1.5.", "100", "", 2);
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    const summary = page.locator(".error-summary li");
+    await expect(summary).toHaveCount(2);
+    await cell(page, "Zahlungsdatum", 1).fill("30.4.");
+    await cell(page, "Betrag in Euro", 1).focus();
+    await expect(cell(page, "Zahlungsdatum", 1)).not.toHaveAttribute("aria-invalid");
+    await expect(summary).toHaveCount(1);
+    // A Beleg-Nr. may stand in for the Beschreibung.
+    await cell(page, "Beleg-Nr.", 2).fill("RE-7");
+    await cell(page, "Zahlungsdatum", 2).focus();
+    await expect(cell(page, "Beschreibung", 2)).not.toHaveAttribute("aria-invalid");
+    await expect(summary).toHaveCount(0);
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: "2 neue Zahlungen gespeichert" })).toBeVisible();
+  });
+
+  test("pasted, undone and redone values are checked too", async ({ page }) => {
+    await openNewCase(page);
+    const amount = cell(page, "Betrag in Euro", 1);
+    await page.evaluate(() => {
+      const field = document.createElement("textarea");
+      field.id = "clip";
+      field.value = "0\tPorto";
+      document.body.append(field);
+      field.select();
+    });
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.evaluate(() => document.getElementById("clip")?.remove());
+    await amount.focus();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(amount).toHaveAttribute("aria-invalid", "true");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(amount).toHaveValue("");
+    await expect(amount).not.toHaveAttribute("aria-invalid");
+    await page.keyboard.press("ControlOrMeta+y");
+    await expect(amount).toHaveAttribute("aria-invalid", "true");
+  });
 });
 
 test.describe("column lines without JavaScript", () => {
@@ -1068,6 +1208,14 @@ test.describe("on a 320 px wide screen", () => {
     await cell(page, "Beschreibung", 1).focus();
     await page.keyboard.press("ArrowDown");
     await expect(cell(page, "Beschreibung", 1)).toBeFocused();
+  });
+
+  test("a wrong value shows its message below the field once it is left", async ({ page }) => {
+    await openNewCase(page);
+    await cell(page, "Zahlungsdatum", 1).fill("31.4.");
+    await cell(page, "Betrag in Euro", 1).focus();
+    await expect(page.locator("#date-1-error")).toBeVisible();
+    await expect(page.locator("#date-1-error")).toHaveText("Diesen Tag gibt es im Kalender nicht. Zahlungsdatum prüfen.");
   });
 
   for (const scheme of ["light", "dark"] as const) {

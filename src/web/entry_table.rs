@@ -19,11 +19,11 @@
 use std::collections::{HashMap, HashSet};
 
 use super::columns::{self, EntryColumns};
-use super::entries::{EntryFields, TOO_LARGE};
-use crate::domain::entry::{Entry, EntryKind};
+use super::entries::{self, EntryFields, TOO_LARGE};
+use crate::domain::entry::{DescriptionError, Entry, EntryKind, ReferenceError};
 use crate::domain::money::Eur;
 use crate::domain::period::TaxYear;
-use crate::german::{self, AmountError};
+use crate::german::{self, AmountError, DateError};
 use crate::persistence::entries::{Change, Current, EntryId};
 
 /// Empty rows in a fresh table, and added by "Weitere Zeilen".
@@ -263,6 +263,39 @@ impl EntryTable {
 
     pub(super) fn has_errors(&self) -> bool {
         self.nothing || self.conflict || self.rows.iter().any(TableRow::has_errors)
+    }
+
+    /// The messages the script shows when a cell is left with a value
+    /// that saving would refuse, by the name of the problem it finds. The
+    /// server's own words, so both say the same. An empty cell has none:
+    /// what is missing is said on saving.
+    pub(super) fn cell_messages(&self, year: TaxYear) -> [(&'static str, String); 9] {
+        [
+            (
+                "date-format",
+                entries::date_message(DateError::Format).to_owned(),
+            ),
+            (
+                "date-no-such-day",
+                entries::date_message(DateError::NoSuchDay).to_owned(),
+            ),
+            ("date-other-year", entries::other_year_message(year)),
+            ("amount-format", AMOUNT_FORMAT.to_owned()),
+            ("amount-zero", AMOUNT_ZERO.to_owned()),
+            ("amount-too-large", TOO_LARGE.to_owned()),
+            (
+                "reference-too-long",
+                entries::reference_message(ReferenceError::TooLong).to_owned(),
+            ),
+            (
+                "reference-control",
+                entries::reference_message(ReferenceError::Control).to_owned(),
+            ),
+            (
+                "description-too-long",
+                entries::description_message(DescriptionError::TooLong).to_owned(),
+            ),
+        ]
     }
 
     /// The least width of a data column, for the script that moves the
@@ -630,6 +663,10 @@ fn kind_code(kind: EntryKind) -> &'static str {
     }
 }
 
+const AMOUNT_FORMAT: &str =
+    "Betrag wie 1.234,50 eingeben, mit Minus davor für eine Ausgabe, zum Beispiel -49,90.";
+const AMOUNT_ZERO: &str = "Ein Betrag von 0,00 € ist keine Zahlung.";
+
 /// Reads a signed amount: without a sign or with `+` a receipt, with `-`
 /// an expense. Returns the kind and the amount without its sign.
 fn read_signed(text: &str) -> Result<(EntryKind, Eur), &'static str> {
@@ -637,13 +674,11 @@ fn read_signed(text: &str) -> Result<(EntryKind, Eur), &'static str> {
         AmountError::Empty => {
             "Betrag eingeben, zum Beispiel 1.200,00 für eine Einnahme oder -49,90 für eine Ausgabe."
         }
-        AmountError::DotAsDecimal | AmountError::Format => {
-            "Betrag wie 1.234,50 eingeben, mit Minus davor für eine Ausgabe, zum Beispiel -49,90."
-        }
+        AmountError::DotAsDecimal | AmountError::Format => AMOUNT_FORMAT,
         AmountError::TooLarge => TOO_LARGE,
     })?;
     if amount == Eur::ZERO {
-        Err("Ein Betrag von 0,00 € ist keine Zahlung.")
+        Err(AMOUNT_ZERO)
     } else if amount.is_negative() {
         Ok((
             EntryKind::Expense,
@@ -838,6 +873,117 @@ mod tests {
         assert_eq!(new[1].1.amount.get().cents(), 120_000);
         assert_eq!(table.rows[0].amount, "-12,50");
         assert_eq!(table.rows[1].amount, "1.200,00");
+    }
+
+    /// Values typed into one cell, and the problem the script names when
+    /// the cell is left, as in the browser test (tests/e2e/entries.spec.ts).
+    /// The server must find the same problem, with the message the page
+    /// hands the script for it, and nothing where the script finds none.
+    const CELL_CHECKS: &[(&str, &str, Option<&str>)] = &[
+        ("date", "31.4.", Some("date-no-such-day")),
+        ("date", "29.02.2026", Some("date-no-such-day")),
+        ("date", "15.13.2026", Some("date-no-such-day")),
+        ("date", "0.1.", Some("date-no-such-day")),
+        ("date", "15.3.2025", Some("date-other-year")),
+        ("date", "1.1.27", Some("date-other-year")),
+        ("date", "2025-12-31", Some("date-other-year")),
+        ("date", "15.1", Some("date-format")),
+        ("date", "15/03/2026", Some("date-format")),
+        ("date", "2026-3-15", Some("date-format")),
+        ("date", "15.3.026", Some("date-format")),
+        ("date", "morgen", Some("date-format")),
+        ("date", "15.3.", None),
+        ("date", "15.03.26", None),
+        ("date", " 2026-03-15 ", None),
+        ("amount", "1,234", Some("amount-format")),
+        ("amount", "12 50", Some("amount-format")),
+        ("amount", "1.234.50", Some("amount-format")),
+        ("amount", "--5", Some("amount-format")),
+        ("amount", "- 5", None),
+        ("amount", "5-", Some("amount-format")),
+        ("amount", "12,", Some("amount-format")),
+        ("amount", "12,50€€", None),
+        ("amount", "zwölf", Some("amount-format")),
+        ("amount", "0", Some("amount-zero")),
+        ("amount", "-0,00", Some("amount-zero")),
+        ("amount", "00000000000000000000000", Some("amount-zero")),
+        ("amount", "1000000000", Some("amount-too-large")),
+        ("amount", "-99999999999999999999", Some("amount-too-large")),
+        ("amount", "999.999.999,99", None),
+        ("amount", "0000999999999", None),
+        ("amount", "-49,9", None),
+        ("amount", "15.50", None),
+        ("amount", "1 200,50 €", None),
+        ("amount", "15,-", None),
+        ("reference", "RE\u{85}1", Some("reference-control")),
+        ("reference", "RE-1\u{85}", None),
+        (
+            "reference",
+            "ÄÖÜäöüß-RE-2026-0001-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            Some("reference-too-long"),
+        ),
+        (
+            "reference",
+            "ÄÖÜäöüß-RE-2026-0001-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            None,
+        ),
+        ("description", "", None),
+    ];
+
+    #[test]
+    fn the_server_finds_the_problems_the_script_names() {
+        let messages = EntryTable::default().cell_messages(year());
+        let message = |problem: &str| {
+            messages
+                .iter()
+                .find(|(name, _)| *name == problem)
+                .map(|(_, text)| text.clone())
+                .unwrap_or_else(|| panic!("no message for {problem}"))
+        };
+        let long = "ä".repeat(301);
+        let fine = "ä".repeat(300);
+        let cases = CELL_CHECKS.iter().copied().chain([
+            ("description", long.as_str(), Some("description-too-long")),
+            ("description", fine.as_str(), None),
+        ]);
+        for (column, text, problem) in cases {
+            let mut values = [
+                ("reference", ""),
+                ("date", "15.03.2026"),
+                ("amount", "-1"),
+                ("description", "Porto"),
+            ];
+            if column == "description" {
+                values[0].1 = "RE-1";
+            }
+            values
+                .iter_mut()
+                .find(|(name, _)| *name == column)
+                .unwrap()
+                .1 = text;
+            let [reference, date, amount, description] = values.map(|(_, value)| value);
+            let (table, _) = check_sent(&new(ID1, reference, date, amount, description), &[]);
+            let row = &table.rows[0];
+            let found = match column {
+                "reference" => row.reference_error.map(str::to_owned),
+                "date" => row.date_error.clone(),
+                "amount" => row.amount_error.map(str::to_owned),
+                _ => row.description_error.map(str::to_owned),
+            };
+            assert_eq!(found, problem.map(message), "{column} {text:?}");
+            let others = [
+                ("reference", row.reference_error.is_some()),
+                ("date", row.date_error.is_some()),
+                ("amount", row.amount_error.is_some()),
+                ("description", row.description_error.is_some()),
+            ];
+            for (name, wrong) in others {
+                assert!(
+                    name == column || !wrong,
+                    "{column} {text:?} made {name} wrong"
+                );
+            }
+        }
     }
 
     #[test]
