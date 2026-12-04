@@ -291,20 +291,23 @@ export function normaliseAmount(text) {
     }
     return germanAmount(sign, match[1].replace(/\./g, ""), match[2] ?? "");
 }
+/** Puts a date or amount in a cell into its usual form, where it reads unambiguously. */
+function tidy(input, taxYear) {
+    const value = input.name === "date" && Number.isInteger(taxYear)
+        ? normaliseDate(input.value, taxYear)
+        : input.name === "amount"
+            ? normaliseAmount(input.value)
+            : null;
+    if (value !== null && value !== input.value) {
+        input.value = value;
+    }
+}
 function formatOnLeaving(table) {
     const taxYear = Number(table.dataset["taxYear"]);
     table.addEventListener("focusout", (event) => {
         const input = event.target;
-        if (!(input instanceof HTMLInputElement) || input.type !== "text") {
-            return;
-        }
-        const value = input.name === "date" && Number.isInteger(taxYear)
-            ? normaliseDate(input.value, taxYear)
-            : input.name === "amount"
-                ? normaliseAmount(input.value)
-                : null;
-        if (value !== null && value !== input.value) {
-            input.value = value;
+        if (input instanceof HTMLInputElement && input.type === "text") {
+            tidy(input, taxYear);
         }
     });
 }
@@ -323,6 +326,70 @@ const valueOf = (cell) => cell.querySelector("input[name]:not([type='checkbox'])
 export function toTsv(rows) {
     const quote = (value) => (/[\t\r\n"]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
     return rows.map((row) => row.map(quote).join("\t")).join("\r\n");
+}
+/**
+ * Rows of values from tab-separated text as spreadsheets write it: lines
+ * end with CR LF, LF or CR, a quoted value may hold tabs, line breaks and
+ * doubled quotes, and a final line break ends the last row rather than
+ * starting an empty one.
+ */
+export function fromTsv(text) {
+    const rows = [];
+    let row = [];
+    let value = "";
+    let index = 0;
+    let quoted = false;
+    while (index < text.length) {
+        const char = text[index] ?? "";
+        if (quoted) {
+            if (char === '"' && text[index + 1] === '"') {
+                value += '"';
+                index += 2;
+                continue;
+            }
+            if (char === '"') {
+                quoted = false;
+            }
+            else {
+                value += char;
+            }
+            index += 1;
+            continue;
+        }
+        if (char === '"' && value === "") {
+            quoted = true;
+        }
+        else if (char === "\t") {
+            row.push(value);
+            value = "";
+        }
+        else if (char === "\r" || char === "\n") {
+            row.push(value);
+            rows.push(row);
+            row = [];
+            value = "";
+            if (char === "\r" && text[index + 1] === "\n") {
+                index += 1;
+            }
+        }
+        else {
+            value += char;
+        }
+        index += 1;
+    }
+    if (value !== "" || row.length > 0) {
+        row.push(value);
+        rows.push(row);
+    }
+    return rows;
+}
+/** A random version 4 UUID, also where `crypto.randomUUID` is missing. */
+function uuid() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+    bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 /** Rows of values as a plain HTML table, for pasting into other programs. */
 export function toHtmlTable(rows) {
@@ -781,6 +848,131 @@ function navigate(table) {
             event.preventDefault();
             announce("Mehrere Zellen lassen sich kopieren, nicht ausschneiden.");
         }
+    });
+    // Rows added by pasting are copies of an empty new row: the last row if
+    // it is one, taken as the page came. Each gets an id of its own, made
+    // here as the server makes them for "Weitere Zeilen"; the server checks
+    // every row it is sent anyway.
+    const taxYear = Number(table.dataset["taxYear"]);
+    const maxRows = Number(table.dataset["maxRows"]) || 0;
+    const blank = (() => {
+        const last = body.rows[body.rows.length - 1];
+        const version = last?.querySelector("input[name='version']");
+        if (!last || !version || version.value !== "" || last.classList.contains("row-cancelled")) {
+            return null;
+        }
+        const row = last.cloneNode(true);
+        row.removeAttribute("id");
+        row.querySelectorAll(".cell-error").forEach((message) => message.remove());
+        row.querySelectorAll(".cell-invalid").forEach((cell) => cell.classList.remove("cell-invalid"));
+        row.querySelectorAll("[tabindex]").forEach((element) => element.removeAttribute("tabindex"));
+        row.querySelectorAll("input[type='text']").forEach((input) => {
+            input.value = "";
+            input.removeAttribute("aria-invalid");
+            // Only the column's explanation stays; messages belong to the row copied.
+            input.setAttribute("aria-describedby", input.getAttribute("aria-describedby")?.split(" ")[0] ?? "");
+        });
+        return row;
+    })();
+    /** Appends an empty row, or returns null if none may be added. */
+    const addRow = () => {
+        if (!blank || body.rows.length >= maxRows) {
+            return null;
+        }
+        const row = blank.cloneNode(true);
+        const number = body.rows.length + 1;
+        row.id = `row-${number}`;
+        const shown = row.querySelector(".row-head > span")?.lastChild;
+        if (shown) {
+            shown.textContent = String(number);
+        }
+        row.querySelectorAll("input[type='text']").forEach((input) => {
+            input.id = input.id.replace(/-\d+$/, `-${number}`);
+            input.setAttribute("aria-label", input.getAttribute("aria-label")?.replace(/\d+$/, String(number)) ?? "");
+        });
+        const entry = row.querySelector("input[name='entry']");
+        if (entry) {
+            entry.value = uuid();
+        }
+        body.append(row);
+        if (on) {
+            Array.from(row.cells, gridTarget).forEach((target) => (target.tabIndex = -1));
+        }
+        // The last two rows open their messages upwards.
+        Array.from(body.rows).forEach((each, index) => each.classList.toggle("near-end", index >= body.rows.length - 2));
+        return row;
+    };
+    const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+    // Pasting puts the values into the cells, from the active cell on, or
+    // into the range from its first cell; a single value fills all of a
+    // range. Cancelled rows are passed over, values beyond Beschreibung left
+    // out, and rows added when the values run past the last row. Dates and
+    // amounts take their usual form, as when a cell is left. While a cell
+    // is being edited the browser pastes into it as usual.
+    document.addEventListener("paste", (event) => {
+        const position = ours() ? positionOf(active) : null;
+        const text = event.clipboardData?.getData("text/plain") ?? "";
+        if (!position || position[1] > LAST_VALUE) {
+            return;
+        }
+        event.preventDefault();
+        const values = fromTsv(text);
+        if (values.length === 0) {
+            return;
+        }
+        const chosen = range();
+        const single = values.length === 1 && values[0]?.length === 1;
+        const top = chosen?.top ?? position[0];
+        const left = chosen?.left ?? Math.max(position[1], FIRST_VALUE);
+        const rows = single && chosen ? Array(chosen.bottom - chosen.top + 1).fill(values[0] ?? []) : values;
+        const width = single && chosen ? chosen.right - chosen.left + 1 : 0;
+        let row = top;
+        let filled = 0;
+        let added = 0;
+        let leftOut = 0;
+        let last = [top, left];
+        for (const [index, line] of rows.entries()) {
+            while (body.rows[row]?.classList.contains("row-cancelled")) {
+                row += 1;
+            }
+            if (row >= body.rows.length) {
+                if (!addRow()) {
+                    leftOut += rows.slice(index).reduce((sum, each) => sum + (width || each.length), 0);
+                    break;
+                }
+                added += 1;
+            }
+            const cells = width > 0 ? Array(width).fill(line[0] ?? "") : line;
+            cells.forEach((value, offset) => {
+                const column = left + offset;
+                const cell = column <= LAST_VALUE ? at(row, column) : null;
+                const input = cell?.querySelector("input[type='text']");
+                if (!input) {
+                    leftOut += 1;
+                    return;
+                }
+                input.value = value.trim();
+                tidy(input, taxYear);
+                filled += 1;
+                last = [row, Math.max(last[1], column)];
+            });
+            last = [row, last[1]];
+            row += 1;
+        }
+        // What was pasted stays selected, as in spreadsheets.
+        choose(filled > 1 ? [top, left] : null, filled > 1 ? last : null);
+        if (isText(active)) {
+            before = active.value;
+            active.select();
+        }
+        const parts = [`${plural(filled, "Zelle", "Zellen")} eingefügt`];
+        if (added > 0) {
+            parts.push(`${plural(added, "Zeile", "Zeilen")} angefügt`);
+        }
+        if (leftOut > 0) {
+            parts.push(`${plural(leftOut, "Wert", "Werte")} ohne Platz in der Tabelle weggelassen`);
+        }
+        announce(parts.join(", "));
     });
     update();
     new ResizeObserver(update).observe(sheet);

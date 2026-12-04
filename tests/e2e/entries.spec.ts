@@ -696,6 +696,133 @@ test.describe("selecting cells", () => {
   });
 });
 
+test.describe("pasting cells", () => {
+  const selected = (page: Page) => page.locator("table.entry-table [aria-selected='true']");
+  const status = (page: Page) => page.locator("#sheet-status");
+
+  /** Puts text on the clipboard by copying it from a field of its own. */
+  async function clip(page: Page, text: string) {
+    await page.evaluate((value) => {
+      const field = document.createElement("textarea");
+      field.id = "clip";
+      field.value = value;
+      document.body.append(field);
+      field.select();
+    }, text);
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.evaluate(() => document.getElementById("clip")?.remove());
+  }
+
+  test("tab-separated text reads as spreadsheets write it", async ({ page }) => {
+    await openNewCase(page);
+    const results = await page.evaluate(async () => {
+      const sheet = (await import("/static/js/entry-table.js")) as {
+        fromTsv: (text: string) => string[][];
+        toTsv: (rows: string[][]) => string;
+      };
+      const texts = ["a\tb\r\nc\td\r\n", '"x\ty"\t"er sagte ""ja"""\n', '"zwei\nZeilen"\tb', "a\n\nb", "a\r", "", "\t"];
+      const rows = [["a", "b"], ["x\ty", 'er sagte "ja"'], ["zwei\nZeilen", ""]];
+      return { read: texts.map(sheet.fromTsv), back: sheet.fromTsv(sheet.toTsv(rows)) };
+    });
+    expect(results.read).toEqual([
+      [["a", "b"], ["c", "d"]],
+      [["x\ty", 'er sagte "ja"']],
+      [["zwei\nZeilen", "b"]],
+      [["a"], [""], ["b"]],
+      [["a"]],
+      [],
+      [["", ""]],
+    ]);
+    expect(results.back).toEqual([["a", "b"], ["x\ty", 'er sagte "ja"'], ["zwei\nZeilen", ""]]);
+  });
+
+  test("pasted rows fill the cells from the active one, in their usual form, and are saved", async ({ page }) => {
+    await openNewCase(page);
+    await clip(page, "15.3.\t1200\tHonorar\r\n1.4.26\t-49,9\tSoftware\r\n");
+    await cell(page, "Zahlungsdatum", 1).focus();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(cell(page, "Zahlungsdatum", 1)).toHaveValue("15.03.2026");
+    await expect(cell(page, "Betrag in Euro", 1)).toHaveValue("1.200,00");
+    await expect(cell(page, "Beschreibung", 2)).toHaveValue("Software");
+    await expect(cell(page, "Betrag in Euro", 2)).toHaveValue("-49,90");
+    await expect(cell(page, "Beleg-Nr.", 1)).toHaveValue("");
+    // What was pasted stays selected, and is announced.
+    await expect(selected(page)).toHaveCount(6);
+    await expect(cell(page, "Zahlungsdatum", 1)).toBeFocused();
+    await expect(status(page)).toHaveText("6 Zellen eingefügt");
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: "2 neue Zahlungen gespeichert" })).toBeVisible();
+  });
+
+  test("rows are added when the values run past the last row", async ({ page }) => {
+    await openNewCase(page);
+    const rows = page.locator("table.entry-table tbody tr");
+    const count = await rows.count();
+    const lines = Array.from({ length: count + 2 }, (_, index) => `${index + 1}.2.\t-${index + 1}\tPosten ${index + 1}`);
+    await clip(page, lines.join("\n"));
+    await cell(page, "Zahlungsdatum", 2).focus();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(rows).toHaveCount(count + 3);
+    await expect(status(page)).toHaveText(`${3 * (count + 2)} Zellen eingefügt, 3 Zeilen angefügt`);
+    const last = count + 3;
+    await expect(cell(page, "Beschreibung", last)).toHaveValue(`Posten ${count + 2}`);
+    await expect(page.locator(`#row-${last} th`)).toContainText(String(last));
+    // New rows work like the others: arrows reach them, ids are unique.
+    await cell(page, "Beschreibung", last - 1).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(cell(page, "Beschreibung", last)).toBeFocused();
+    const ids = await page.locator("input[name='entry']").evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: `${count + 2} neue Zahlungen gespeichert` })).toBeVisible();
+    await expect(savedRows(page)).toHaveCount(count + 2);
+  });
+
+  test("one value fills a range; values beyond Beschreibung are left out; editing pastes as usual", async ({ page }) => {
+    await openNewCase(page);
+    await clip(page, "Porto");
+    await cell(page, "Beschreibung", 1).focus();
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("ControlOrMeta+v");
+    for (const row of [1, 2, 3]) {
+      await expect(cell(page, "Beschreibung", row)).toHaveValue("Porto");
+    }
+    await expect(cell(page, "Beschreibung", 4)).toHaveValue("");
+
+    await clip(page, "Miete\tx\ty");
+    await cell(page, "Beschreibung", 4).focus();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(cell(page, "Beschreibung", 4)).toHaveValue("Miete");
+    await expect(status(page)).toHaveText("1 Zelle eingefügt, 2 Werte ohne Platz in der Tabelle weggelassen");
+
+    await clip(page, "\tund Strom");
+    await cell(page, "Beschreibung", 4).focus();
+    await page.keyboard.press("F2");
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(cell(page, "Beschreibung", 4)).toHaveValue(/^Miete.*und Strom$/);
+    await expect(cell(page, "Beschreibung", 5)).toHaveValue("");
+  });
+
+  test("cancelled rows are passed over", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
+    await page.getByRole("checkbox", { name: "Stornieren, Zeile 1" }).check();
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.locator("tr.row-cancelled")).toHaveCount(1);
+
+    await clip(page, "01.05.2026\n02.05.2026");
+    await page.locator("#row-1 td").nth(1).focus();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(page.locator("#row-1 td").nth(1)).toContainText("15.03.2026");
+    await expect(cell(page, "Zahlungsdatum", 2)).toHaveValue("01.05.2026");
+    await expect(cell(page, "Zahlungsdatum", 3)).toHaveValue("02.05.2026");
+  });
+});
+
 test.describe("on a 320 px wide screen", () => {
   test.use({ viewport: { width: 320, height: 640 } });
 

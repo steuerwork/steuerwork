@@ -220,6 +220,12 @@ impl EntryTable {
         }
     }
 
+    /// The most rows the table may have; the script that pastes rows
+    /// reads it from the table.
+    pub(super) fn max_rows(&self) -> usize {
+        MAX_ROWS
+    }
+
     /// Whether "Weitere Zeilen" can add rows.
     pub(super) fn can_grow(&self) -> bool {
         self.rows.len() + EMPTY_ROWS <= MAX_ROWS

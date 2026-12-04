@@ -70,7 +70,7 @@ Automated checks find some accessibility problems, but passing them is no proof 
 
 ### Page scripts
 
-Every page works without JavaScript. A few small scripts add comfort, such as movable column lines and moving between cells with the arrow keys in the entry table. Their TypeScript source is in `ui/src/`, and the compiled JavaScript in `static/js/` is committed, so building SteuerWork needs no Node.js. After changing a script, compile it with Node.js at the version in [`ui/.nvmrc`](ui/.nvmrc) and commit both; CI checks that they match:
+Every page works without JavaScript. A few small scripts add comfort, such as movable column lines, moving between cells with the arrow keys, and selecting, copying and pasting cells in the entry table. Their TypeScript source is in `ui/src/`, and the compiled JavaScript in `static/js/` is committed, so building SteuerWork needs no Node.js. After changing a script, compile it with Node.js at the version in [`ui/.nvmrc`](ui/.nvmrc) and commit both; CI checks that they match:
 
 ```sh
 cd ui
