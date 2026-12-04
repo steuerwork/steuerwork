@@ -64,10 +64,10 @@
 {% endmatch %}
 
 {% if year.is_some() %}
-<p class="actions">
+<div class="actions">
   <a class="button" href="#payments-title">Zahlungen eintragen</a>
   <a class="button button-secondary" href="{{ import_url }}">Aus Tabelle einfügen</a>
-</p>
+</div>
 {% else %}
 <p>
   Für diesen Steuerfall ist kein Steuerjahr gespeichert, deshalb lassen sich keine
@@ -281,7 +281,7 @@
           </tbody>
         </table>
       </div>
-      <div class="form-actions">
+      <div class="actions">
         <button type="submit" name="action" value="save">Zahlungen speichern</button>
         {% if table.can_grow() %}
         <button type="submit" class="button button-secondary" name="action" value="more">Weitere Zeilen</button>

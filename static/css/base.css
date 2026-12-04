@@ -652,13 +652,6 @@ input[aria-invalid="true"] {
   color: var(--sw-text);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sw-space-12) var(--sw-space-16);
-  margin-block: 0 var(--sw-space-24);
-}
-
 .button {
   text-decoration: none;
 }
@@ -944,14 +937,23 @@ td:last-child {
   gap: var(--sw-space-8);
 }
 
-.form-actions {
+/* The action row: the buttons and links that finish a form or lead on
+   from a page, primary first. Links in it get the full target size. It
+   keeps a gap to whatever follows, and adds none at the end of a card or
+   form. */
+.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sw-space-16) var(--sw-space-24);
+  margin-block: 0 var(--sw-space-24);
 }
 
-.form-actions a {
+.actions:last-child {
+  margin-block-end: 0;
+}
+
+.actions a {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--sw-target-min);

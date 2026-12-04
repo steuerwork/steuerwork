@@ -213,20 +213,20 @@ A vertical rhythm for a form: fields and groups 16 px apart, left-aligned. Every
 
 ### Action row
 
-**Pattern** · `.form-actions` (in forms and cards), `.actions` (on the page) · several pages
+**Pattern** · `div.actions` · several pages
 
 The buttons and links that finish a form or lead on from a page, in one row that wraps. The primary action comes first; cancel and back links come last.
 
 ```html
-<div class="form-actions">
+<div class="actions">
   <button type="submit">Korrektur speichern</button>
   <a href="…">Abbrechen</a>
 </div>
 ```
 
 - One primary action per row.
-- Links in `.form-actions` get the 44 px target; links in `.actions` must be `.button`s.
-- The two classes differ only in spacing; they should become one (see the [backlog](#consolidation-backlog)). Until then use `.form-actions` inside a form or card and `.actions` for a row of button links directly on the page.
+- Links in the row get the 44 px target.
+- The row keeps 24 px to whatever follows it and adds nothing at the end of a card or form.
 
 ## Actions
 
@@ -732,14 +732,13 @@ These are part of the design system but have no page yet. Build one only when a 
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **`.actions` and `.form-actions` do the same job** with different gaps (12/16 px and 16/24 px). Merge them into one action row.
-2. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
-3. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
-4. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
-5. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
-6. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-7. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-8. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
+2. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
+3. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
+4. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
+5. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
+6. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+7. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

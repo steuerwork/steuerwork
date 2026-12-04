@@ -182,7 +182,7 @@
   {% endif %}
   {% endif %}
 
-  <div class="form-actions">
+  <div class="actions">
     <button type="submit">{% if sent %}Vorschau aktualisieren{% else %}Vorschau anzeigen{% endif %}</button>
     <a href="{{ list_url }}">Zurück zur Liste</a>
   </div>
@@ -248,7 +248,7 @@
       </tbody>
     </table>
   </div>
-  <div class="form-actions">
+  <div class="actions">
     {% if preview.commit_count() > 0 %}
     <button type="submit" form="import-form" name="action" value="commit">
       {{ preview.commit_count() }} {% if preview.commit_count() == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernehmen

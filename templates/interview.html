@@ -55,9 +55,9 @@
 {% endmatch %}
 
 {% if let Some(url) = continue_url %}
-<p class="actions">
+<div class="actions">
   <a class="button" href="{{ url }}">{% if answered == 0 %}Steuerinterview beginnen{% else %}Steuerinterview fortsetzen{% endif %}</a>
-</p>
+</div>
 {% endif %}
 
 <section class="card" aria-labelledby="questions-title">
