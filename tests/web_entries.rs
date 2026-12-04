@@ -553,9 +553,9 @@ async fn a_fitting_case_shows_no_warning_and_leads_here(pool: PgPool) {
 /// The path of the only entry on the list.
 async fn only_entry(pool: &PgPool, list: &str) -> String {
     let body = get(pool, list).await.body;
-    let marker = format!(r#"<a href="{list}/"#);
+    let marker = format!(r#"<a class="icon-link" href="{list}/"#);
     let mut links = body.match_indices(&marker).map(|(start, _)| {
-        let path = &body[start + r#"<a href=""#.len()..];
+        let path = &body[start + marker.len() - list.len() - 1..];
         path[..path.find('"').unwrap()].to_owned()
     });
     let path = links.find(|path| !path.ends_with("/new")).unwrap();
@@ -905,7 +905,7 @@ async fn column_widths_come_from_their_cookie_or_the_default(pool: PgPool) {
             .collect()
     };
     let default = get(&pool, &list).await.body;
-    assert_eq!(widths(&default), ["56", "136", "136", "136", "88"]);
+    assert_eq!(widths(&default), ["72", "136", "160", "136", "104"]);
     assert!(default.contains("<col>"), "Beschreibung takes the rest");
     assert!(!default.contains("is-wide"));
 
@@ -914,12 +914,12 @@ async fn column_widths_come_from_their_cookie_or_the_default(pool: PgPool) {
         with_cookie("theme=dark; entry-column-widths=200.96.150"),
     )
     .await;
-    assert_eq!(widths(&set.body), ["56", "200", "96", "150", "88"]);
+    assert_eq!(widths(&set.body), ["72", "200", "96", "150", "104"]);
 
     let wide = send(&pool, with_cookie("entry-column-widths=136.120.136.2400")).await;
     assert_eq!(
         widths(&wide.body),
-        ["56", "136", "120", "136", "2400", "88"]
+        ["72", "136", "120", "136", "2400", "104"]
     );
     assert!(wide.body.contains(r#"class="sheet-scroll is-wide""#));
 
@@ -1007,7 +1007,7 @@ async fn saved_rows_are_corrected_and_cancelled_in_the_grid(pool: PgPool) {
     assert_eq!(rows[1][5], "Honorar");
     assert_eq!(rows[2][1], "");
     assert!(page.contains(&format!(
-        r#"<a href="{list}/{}"><span class="sheet-row-prefix">Zeile </span>1"#,
+        r#"<span class="sheet-row-prefix">Zeile </span>1</span><a class="icon-link" href="{list}/{}">"#,
         rows[0][0]
     )));
     assert!(page.contains(r#"aria-label="Stornieren, Zeile 1""#));

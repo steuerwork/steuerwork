@@ -24,10 +24,10 @@ use axum::http::request::Parts;
 const COOKIE: &str = "entry-column-widths";
 
 /// The width of the row number column.
-pub(super) const ROW_NUMBER: u16 = 56;
+pub(super) const ROW_NUMBER: u16 = 72;
 
 /// The width of the Storno column, which isn't movable.
-pub(super) const STORNO: u16 = 88;
+pub(super) const STORNO: u16 = 104;
 
 /// The least width of any data column. The script that moves the column
 /// lines reads it from the table.
@@ -51,7 +51,7 @@ impl EntryColumns {
     /// Wide enough for a typical invoice number, a date with its column
     /// heading, and a large amount with its sign.
     pub(super) const DEFAULT: Self = Self {
-        fixed: [136, 136, 136],
+        fixed: [136, 160, 136],
         description: None,
     };
 

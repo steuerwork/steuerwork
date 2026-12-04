@@ -201,7 +201,7 @@ test.describe("the table as a grid", () => {
     };
     await spans();
     const date = cell(page, "Zahlungsdatum", 1);
-    expect(Math.abs((await date.boundingBox())!.width - 136)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await date.boundingBox())!.width - 160)).toBeLessThanOrEqual(2);
 
     await context.addCookies([{ name: "entry-column-widths", value: "136.240.136", url: baseURL! }]);
     await page.reload();
@@ -306,11 +306,11 @@ test.describe("the table as a grid", () => {
     await line.focus();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
-    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 152 Pixel, Zahlungsdatum 120 Pixel breit");
+    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 152 Pixel, Zahlungsdatum 144 Pixel breit");
     await page.keyboard.press("Home");
     await expect(line).toHaveAttribute("aria-valuenow", "64");
     await page.keyboard.press("End");
-    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 208 Pixel, Zahlungsdatum 64 Pixel breit");
+    await expect(line).toHaveAttribute("aria-valuetext", "Beleg-Nr. 232 Pixel, Zahlungsdatum 64 Pixel breit");
 
     const edge = page.getByRole("separator", { name: "Rechter Rand von Beschreibung" });
     const before = Number(await edge.getAttribute("aria-valuenow"));
@@ -503,7 +503,7 @@ test.describe("moving between cells", () => {
     await expect(list).toBeVisible();
     // It comes right before the table, whose column headers Tab reaches next.
     await page.keyboard.press("Tab");
-    await expect(page.locator("thead").getByRole("link", { name: "Beleg-Nr." })).toBeFocused();
+    await expect(page.locator("thead th").nth(1).getByRole("link", { name: "Erklärung" })).toBeFocused();
   });
 
   test("arrow keys, Home and End move between cells", async ({ page }) => {

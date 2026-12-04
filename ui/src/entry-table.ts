@@ -49,7 +49,9 @@ function enhance(table: HTMLTableElement): void {
   }
   const own = columns[LAST]?.getAttribute("width");
   let description: number | null = own ? Number(own) : null;
-  const names = headers.map((header) => header.textContent?.trim() ?? "");
+  const names = headers.map(
+    (header) => (header.querySelector(".col-name") ?? header).textContent?.trim() ?? "",
+  );
   const rtl = getComputedStyle(table).direction === "rtl";
 
   /** What Beschreibung gets when it takes the rest of the content. */

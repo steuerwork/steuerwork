@@ -19,7 +19,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - New payments are entered in a table on the Einnahmen und Ausgaben page, one row per payment, also without JavaScript. A „Spalten“ panel explains each column once for all rows.
 - Saved payments are rows of the same table, by payment date: change them in place, each change a new version, or tick „Storno“ to cancel one. Cancelled payments stay visible, struck through.
 - One „Speichern“ stores new rows, changes and cancellations together, or nothing. A payment changed elsewhere meanwhile is never overwritten: its row shows the stored values and what was typed.
-- The row number of a saved payment leads to its history.
+- A clock icon beside the row number of a saved payment leads to its history; a „?“ in each column heading leads to the column's explanation.
 - Saving the table checks every filled or changed row; each wrong cell is marked and listed, and everything typed stays. Empty rows are left out.
 - In the table, the amount's sign tells the kind: without a sign an Einnahme, with a minus an Ausgabe. The first column takes the Belegnummer instead.
 - The table looks like a spreadsheet: a grid of cells that keep their size. Its header row stays at the top of the window while the rows scroll by.

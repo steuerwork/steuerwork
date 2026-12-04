@@ -1147,10 +1147,43 @@ table.calculation tfoot td {
   vertical-align: bottom;
 }
 
-.entry-table thead th > a {
-  display: block;
+/* A heading is its column's name and a small link to its explanation in
+   "Spalten"; the name is cut first. With the script a click on the rest
+   of the header selects the column. */
+.col-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-4);
+}
+
+.numeric .col-head {
+  justify-content: end;
+}
+
+.col-name {
+  min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* An icon alone as a link, such as the explanation of a column or the
+   history of a row: 24 px, the minimum target size of WCAG 2.2 AA, since
+   the cell around it has its own use; the 44 px convention applies in the
+   cards. Its name is hidden text. */
+.icon-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: var(--sw-radius-small);
+  color: var(--sw-link);
+}
+
+.icon-link svg {
+  inline-size: var(--sw-icon-size);
+  block-size: var(--sw-icon-size);
 }
 
 /* The line between two columns, added by the script: drag it, or move it
@@ -1205,12 +1238,14 @@ table.calculation tfoot td {
   font-variant-numeric: tabular-nums;
 }
 
-/* The row number of a saved payment leads to its history; the link fills
-   the cell, so all of it is the target. */
-.entry-table tbody th > a {
-  display: block;
+/* The row number, and for a saved payment a link to its history. With
+   the script a click on the rest of the cell selects the row. */
+.row-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   min-block-size: var(--sw-target-min);
-  line-height: var(--sw-target-min);
 }
 
 /* Whatever scrolls into view, such as a cell reached with Tab, stops
@@ -1326,7 +1361,7 @@ html:has(.entry-table) {
   caret-color: transparent;
 }
 
-.entry-table[role="grid"] :is(td, th, th > a):focus-visible {
+.entry-table[role="grid"] :is(td, th):focus-visible {
   outline-offset: calc(-1 * var(--sw-focus-ring-width));
 }
 
@@ -1489,6 +1524,16 @@ html:has(.entry-table) {
 
   .entry-table :is(.cell-storno, td.numeric) {
     text-align: start;
+  }
+
+  .row-head {
+    justify-content: start;
+    gap: var(--sw-space-8);
+  }
+
+  .row-head .icon-link {
+    inline-size: var(--sw-target-min);
+    block-size: var(--sw-target-min);
   }
 
   .entry-table .storno {

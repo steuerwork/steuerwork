@@ -2,6 +2,15 @@
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}Einnahmen und Ausgaben{% endblock %}
 
+{% macro column_head(name, help) %}
+<span class="col-head"><span class="col-name">{{ name }}</span><a class="icon-link" href="#{{ help }}">
+  <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.5v.5"/><path d="M12 16.75v.01"/>
+  </svg>
+  <span class="visually-hidden">Erklärung</span>
+</a></span>
+{%- endmacro %}
+
 {% block content %}
 {% if let Some(table) = table %}
 {% if table.has_errors() %}
@@ -134,7 +143,7 @@
         <dt>Storno</dt>
         <dd id="help-storno">
           Ankreuzen, um eine gespeicherte Zahlung zu stornieren. Sie bleibt mit ihrem
-          Verlauf sichtbar, zählt aber nicht mehr. Die Zeilennummer führt zum Verlauf.
+          Verlauf sichtbar, zählt aber nicht mehr. Das Uhrsymbol neben der Zeilennummer führt zum Verlauf.
         </dd>
       </dl>
     </aside>
@@ -181,11 +190,11 @@
           <thead>
             <tr>
               <th scope="col">Zeile</th>
-              <th scope="col"><a href="#help-reference">Beleg-Nr.</a></th>
-              <th scope="col"><a href="#help-date">Zahlungsdatum</a></th>
-              <th scope="col" class="numeric"><a href="#help-amount">Betrag</a></th>
-              <th scope="col"><a href="#help-description">Beschreibung</a></th>
-              <th scope="col"><a href="#help-storno">Storno</a></th>
+              <th scope="col">{% call column_head("Beleg-Nr.", "help-reference") %}{% endcall %}</th>
+              <th scope="col">{% call column_head("Zahlungsdatum", "help-date") %}{% endcall %}</th>
+              <th scope="col" class="numeric">{% call column_head("Betrag", "help-amount") %}{% endcall %}</th>
+              <th scope="col">{% call column_head("Beschreibung", "help-description") %}{% endcall %}</th>
+              <th scope="col">{% call column_head("Storno", "help-storno") %}{% endcall %}</th>
             </tr>
           </thead>
           <tbody>
@@ -193,11 +202,16 @@
             {% let n = row.number %}
             <tr id="row-{{ n }}" class="{% if n + 2 > table.rows.len() %}near-end{% endif %}{% if row.is_cancelled() %} row-cancelled{% endif %}">
               <th scope="row"{% if row.row_error.is_some() %} class="cell-invalid"{% endif %}>
-                {% if let Some(url) = row.url %}
-                <a href="{{ url }}"><span class="sheet-row-prefix">Zeile </span>{{ n }}<span class="visually-hidden">, Verlauf</span></a>
-                {% else %}
-                <span class="sheet-row-prefix">Zeile </span>{{ n }}
-                {% endif %}
+                <span class="row-head"><span><span class="sheet-row-prefix">Zeile </span>{{ n }}</span>
+                {%- if let Some(url) = row.url -%}
+                <a class="icon-link" href="{{ url }}">
+                  <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5"/><path d="M3.5 3.5v5h5"/><path d="M12 7.5V12l3 2"/>
+                  </svg>
+                  <span class="visually-hidden">Verlauf</span>
+                </a>
+                {%- endif -%}
+                </span>
                 <input type="hidden" name="entry" value="{{ row.id }}">
                 <input type="hidden" name="version" value="{{ row.version() }}">
                 {% if let Some(error) = row.row_error %}<span class="cell-error" id="row-{{ n }}-error">{{ error }}</span>{% endif %}
