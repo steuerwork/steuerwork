@@ -34,6 +34,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - All keys of the table are listed under „Tastatur“ above it, folded away until opened.
 - With JavaScript, several cells of the table can be selected: Shift with the arrow keys or a click, whole rows with Shift+Space or a click on the row number.
 - Whole columns are selected with Ctrl+Space or a click on the column heading. Screen readers hear what is selected.
+- Ctrl+C copies the selected cells, as tab-separated text and as a table, so they can be pasted into a spreadsheet or a text.
 - Amounts in forms are shown with thousands separators, such as 1.200,00.
 - A payment may name its Belegnummer, such as an invoice number. The list, the entry page with its history and the correction form show it.
 - A payment needs a description or a Belegnummer, not both: the document says what was paid. A payment without a description is listed by its Belegnummer.

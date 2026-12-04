@@ -313,6 +313,23 @@ const FIRST_VALUE = 1;
 const LAST_VALUE = 4;
 /** How long a range has to stay unchanged before it is announced. */
 const ANNOUNCE_DELAY = 400;
+/** The value a cell holds: its control's, or a cancelled row's stored one. */
+const valueOf = (cell) => cell.querySelector("input[name]:not([type='checkbox'])")?.value ?? "";
+/**
+ * Rows of values as tab-separated text, as spreadsheets put it on the
+ * clipboard: a value with a tab, line break or quote is quoted, its quotes
+ * doubled.
+ */
+export function toTsv(rows) {
+    const quote = (value) => (/[\t\r\n"]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
+    return rows.map((row) => row.map(quote).join("\t")).join("\r\n");
+}
+/** Rows of values as a plain HTML table, for pasting into other programs. */
+export function toHtmlTable(rows) {
+    const escape = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const body = rows.map((row) => `<tr>${row.map((value) => `<td>${escape(value)}</td>`).join("")}</tr>`).join("");
+    return `<table><tbody>${body}</tbody></table>`;
+}
 /** The element of a cell that takes focus: its control or link, or the cell. */
 function gridTarget(cell) {
     return cell.querySelector("a[href], input:not([type='hidden'])") ?? cell;
@@ -716,6 +733,54 @@ function navigate(table) {
         event.preventDefault();
         destination.focus({ preventScroll: true });
         destination.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    /** The values of the range, or of the active cell alone, row by row. */
+    const chosenValues = () => {
+        const position = positionOf(active);
+        const chosen = range() ??
+            (position && isValue(position[1])
+                ? { top: position[0], bottom: position[0], left: position[1], right: position[1] }
+                : null);
+        if (!chosen) {
+            return null;
+        }
+        const rows = [];
+        for (let row = chosen.top; row <= chosen.bottom; row += 1) {
+            const values = [];
+            for (let column = chosen.left; column <= chosen.right; column += 1) {
+                const cell = at(row, column);
+                values.push(cell ? valueOf(cell) : "");
+            }
+            rows.push(values);
+        }
+        return rows;
+    };
+    /** Whether clipboard events are the grid's: a selected cell has focus. */
+    const ours = () => on && mode === "select" && document.activeElement === active && active !== null;
+    // Copying puts the selected values on the clipboard as tab-separated
+    // text and as a plain HTML table; through the copy event, so no
+    // clipboard permission is needed. While a cell is edited, the browser
+    // copies the marked text as usual.
+    document.addEventListener("copy", (event) => {
+        const values = ours() ? chosenValues() : null;
+        if (!values || !event.clipboardData) {
+            return;
+        }
+        event.preventDefault();
+        event.clipboardData.setData("text/plain", toTsv(values));
+        event.clipboardData.setData("text/html", toHtmlTable(values));
+        const count = values.length * (values[0]?.length ?? 0);
+        if (count > 1) {
+            announce(`${count} Zellen kopiert`);
+        }
+    });
+    // Cutting a range would clear cells a different way than typing does;
+    // it is left out. A single cell cuts its text as any field does.
+    document.addEventListener("cut", (event) => {
+        if (ours() && range()) {
+            event.preventDefault();
+            announce("Mehrere Zellen lassen sich kopieren, nicht ausschneiden.");
+        }
     });
     update();
     new ResizeObserver(update).observe(sheet);

@@ -632,6 +632,45 @@ test.describe("selecting cells", () => {
     await expect(status(page)).toHaveText("Spalten Beleg-Nr. bis Zahlungsdatum, Zeilen 1 bis 3 ausgewählt");
   });
 
+  test("copying puts the selected values on the clipboard as text and as a table", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar <A> & \"B\"");
+    await cell(page, "Beleg-Nr.", 2).fill("RE\t7");
+    await cell(page, "Zahlungsdatum", 1).focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Shift+ArrowDown");
+    /** Presses Ctrl+C and returns what the page put on the clipboard. */
+    const copy = async () => {
+      // Read during the event, after the page's handler, so no clipboard
+      // permission is needed.
+      await page.evaluate(() => {
+        addEventListener(
+          "copy",
+          (event) => {
+            const data = event.clipboardData!;
+            document.body.dataset["copied"] = JSON.stringify([data.getData("text/plain"), data.getData("text/html")]);
+          },
+          { once: true },
+        );
+      });
+      await page.keyboard.press("ControlOrMeta+c");
+      const [text, html] = JSON.parse((await page.locator("body").getAttribute("data-copied"))!) as [string, string];
+      return { text, html };
+    };
+    const copied = await copy();
+    expect(copied.text).toBe('15.03.2026\t1.000,00\t"Honorar <A> & ""B"""\r\n\t\t');
+    expect(copied.html).toBe(
+      "<table><tbody><tr><td>15.03.2026</td><td>1.000,00</td><td>Honorar &lt;A&gt; &amp; &quot;B&quot;</td></tr>" +
+        "<tr><td></td><td></td><td></td></tr></tbody></table>",
+    );
+    await expect(page.locator("#sheet-status")).toHaveText("6 Zellen kopiert");
+
+    // A single selected cell copies its value; a tab in it is quoted.
+    await cell(page, "Beleg-Nr.", 2).focus();
+    expect((await copy()).text).toBe('"RE\t7"');
+  });
+
   test("a click on a heading or row number selects its column or row; their links still lead on", async ({ page }) => {
     await openNewCase(page);
     await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
