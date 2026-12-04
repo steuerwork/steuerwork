@@ -117,6 +117,8 @@ async fn an_eligible_case_shows_profit_trace_sources_and_assumptions(pool: PgPoo
         r#"<a href="/cases/{case}/calculation" aria-current="page">Berechnung</a>"#
     )));
     assert!(body.contains("Vorschau: nur der Gewinn"));
+    // The table is named for screen readers; the card heading names it on screen.
+    assert!(body.contains(r#"<caption class="visually-hidden">Berechnung des Gewinns</caption>"#));
     // 18,000 + 12,000 = 30,000; 4,500 + 1,500 = 6,000; 30,000 − 6,000.
     assert!(body.contains("Betriebseinnahmen <span class=\"line-detail\">(2 Einnahmen)</span>"));
     assert!(body.contains("30.000,00\u{a0}€"));

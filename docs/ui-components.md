@@ -584,7 +584,7 @@ The fields of one object as label–value pairs, label above the value on narrow
 
 A native table for reading and comparing rows.
 
-- A `caption`, visible or `.visually-hidden`, names it.
+- A `caption` names it. Where a card heading already names the table on screen, the caption is `.visually-hidden`; otherwise it is visible and starts at the table's edge, so it stays readable when the table scrolls sideways.
 - Column headers `th scope="col"`; the first cell of each row is `th scope="row"` where it identifies the row.
 - Numeric columns are right-aligned with `.numeric` on header and cells; amounts also get `.amount`.
 - The current row is marked with `aria-current="true"` and in text („(aktuell)“).
@@ -733,12 +733,11 @@ These are part of the design system but have no page yet. Build one only when a 
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
-2. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
-3. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
-4. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-5. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-6. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
+2. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
+3. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
+4. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+5. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

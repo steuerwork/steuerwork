@@ -907,6 +907,14 @@ th {
   font-weight: var(--sw-font-weight-semibold);
 }
 
+/* A visible caption starts where the table starts, so it stays readable
+   when a wide table scrolls sideways. */
+caption {
+  padding-block-end: var(--sw-space-8);
+  text-align: start;
+  font-weight: var(--sw-font-weight-semibold);
+}
+
 th:first-child,
 td:first-child {
   padding-inline-start: 0;
@@ -1037,12 +1045,6 @@ button.button-danger:hover {
   border-radius: var(--sw-radius-control);
   background: var(--sw-info-bg);
   color: var(--sw-text);
-}
-
-.import-preview caption {
-  padding-block-end: var(--sw-space-8);
-  text-align: start;
-  font-weight: var(--sw-font-weight-semibold);
 }
 
 /* The line number stays in view while a wide preview scrolls sideways. */

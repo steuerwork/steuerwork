@@ -642,6 +642,10 @@ async fn a_correction_is_visible_and_counted_once(pool: PgPool) {
     assert!(page.body.contains("<h1>Einnahme: Honorar Projekt A</h1>"));
     assert!(
         page.body
+            .contains(r#"<caption class="visually-hidden">Fassungen dieses Eintrags</caption>"#)
+    );
+    assert!(
+        page.body
             .contains(&format!(r#"href="{entry}/correct">Korrigieren</a>"#))
     );
     assert_eq!(
