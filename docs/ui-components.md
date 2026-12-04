@@ -4,6 +4,8 @@ This is the catalogue of the building blocks SteuerWork's pages are made of: wha
 
 Read it before any UI work. A page should be built from these components, not from markup and classes of its own.
 
+Debug builds (`cargo run -- serve`) show every component and icon at `/dev/components`, filled with invented values: the place to check one in both themes, at 320 px, in forced-colours mode or with a screen reader. Each section there has the id of its entry here, so `/dev/components#status-panel` shows the status panel. Release builds don't have the page.
+
 ## Contents
 
 1. [How to use this catalogue](#how-to-use-this-catalogue)
@@ -25,7 +27,7 @@ Read it before any UI work. A page should be built from these components, not fr
 
 1. Describe what the page needs to say or ask, then look it up in [Choosing a component](#choosing-a-component). The decision tables there point to one entry.
 2. Use that entry's markup and classes as they are. Its rules on when not to use it count as much as the rules on when to use it.
-3. If nothing fits, check whether a native HTML element does the job. If it does not, add a new entry to this file in the same change as the component: name, purpose, when to use, when not to use, markup, accessibility and states. Put its CSS in `base.css` under a comment that names it.
+3. If nothing fits, check whether a native HTML element does the job. If it does not, add a new entry to this file in the same change as the component: name, purpose, when to use, when not to use, markup, accessibility and states. Put its CSS in `base.css` under a comment that names it, and add a specimen to `templates/components.html` in a section whose id is the entry's anchor; `tests/web_components.rs` fails until it is there.
 4. A component used a second time becomes an Askama partial (`templates/<name>.html`, included with `{% include %}`) or a macro. Don't copy its markup to a third page.
 5. When a component changes, update its entry here in the same commit.
 
@@ -678,8 +680,8 @@ The logo (`logo-light.svg`, `logo-dark.svg`) is in the same folder but is not an
 1. Add `static/icons/NAME.svg` (and `NAME-chosen.svg` if it has a chosen state).
 2. Add `"NAME"` to `ICONS` in `src/web/assets.rs`, in alphabetical order.
 3. Add `.icon-NAME { --icon: url("/static/icons/NAME.svg"); }` to the icon list in `static/css/base.css`.
-4. Add a row to the [inventory](#inventory) with its one meaning.
-5. Run `cargo test every_icon_is_a_served_svg_file`, and check it in both themes and in forced-colours mode.
+4. Add a row to the [inventory](#inventory) with its one meaning, and the icon to the table at the end of `templates/components.html`.
+5. Run `cargo test every_icon_is_a_served_svg_file` and `cargo test --test web_components`, and check it at `/dev/components#icons` in both themes and in forced-colours mode.
 
 ## Planned components
 
@@ -704,13 +706,14 @@ Found while scanning on 2026-12-04. Each item is a small change of its own.
 4. **The totals list is repeated four times**, three of them with the same plural logic. One partial.
 5. **`.actions` and `.form-actions` do the same job** with different gaps (12/16 px and 16/24 px). Merge them into one action row.
 6. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
-7. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption.
+7. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
 8. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
 9. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
 10. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
 11. **Dead and broken CSS:** in `base.css`, the rule `tr.cancelled .amount` lost the start of its comment, so browsers discard it; nothing uses the class `cancelled` anyway (the editable table uses `row-cancelled`). `table.entries .reference` matches nothing either. Remove both. The class `entries` on the import preview table is a misleading name for it.
 12. **Two comments in `base.css` cite a section of a local planning document** that contributors can't see. Describe the behaviour instead.
-13. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+13. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+14. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

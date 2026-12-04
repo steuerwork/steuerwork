@@ -793,7 +793,8 @@ input[aria-invalid="true"] {
   margin-block-end: var(--sw-space-8);
 }
 
-.question-form legend h1 {
+/* The question is the page's h1; the component guide shows it as h2. */
+.question-form legend :is(h1, h2) {
   margin: 0;
   font-size: var(--sw-font-size-subsection);
   line-height: var(--sw-line-height-subsection);
@@ -1772,6 +1773,32 @@ html:has(.entry-table) {
     color: var(--sw-danger);
     font-weight: var(--sw-font-weight-semibold);
   }
+}
+
+/* The component guide, a development page: one section per component,
+   divided by a line, its name in heading size. */
+.guide-toc ul {
+  display: grid;
+  gap: var(--sw-space-8);
+  margin: 0;
+  padding-inline-start: var(--sw-space-20);
+}
+
+.specimen {
+  display: grid;
+  gap: var(--sw-space-16);
+  margin-block-start: var(--sw-space-40);
+  padding-block-start: var(--sw-space-24);
+  border-block-start: 1px solid var(--sw-border);
+}
+
+.specimen > * {
+  margin-block: 0;
+}
+
+.specimen > .specimen-name {
+  font-size: var(--sw-font-size-subsection);
+  line-height: var(--sw-line-height-subsection);
 }
 
 @media (forced-colors: active) {

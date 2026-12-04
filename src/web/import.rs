@@ -564,14 +564,14 @@ fn signature(table: &Table) -> String {
 
 /// One option of a `select`.
 #[derive(Clone)]
-struct Opt {
-    value: String,
-    label: String,
-    selected: bool,
+pub(super) struct Opt {
+    pub(super) value: String,
+    pub(super) label: String,
+    pub(super) selected: bool,
 }
 
 impl Opt {
-    fn new(value: impl Into<String>, label: impl Into<String>, selected: bool) -> Self {
+    pub(super) fn new(value: impl Into<String>, label: impl Into<String>, selected: bool) -> Self {
         Self {
             value: value.into(),
             label: label.into(),
@@ -582,12 +582,12 @@ impl Opt {
 
 /// A `select` with its label, help and error.
 #[derive(Clone)]
-struct SelectField {
-    id: &'static str,
-    label: &'static str,
-    help: Option<String>,
-    options: Vec<Opt>,
-    error: Option<String>,
+pub(super) struct SelectField {
+    pub(super) id: &'static str,
+    pub(super) label: &'static str,
+    pub(super) help: Option<String>,
+    pub(super) options: Vec<Opt>,
+    pub(super) error: Option<String>,
 }
 
 /// The column settings as form controls.

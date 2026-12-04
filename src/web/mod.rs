@@ -4,6 +4,8 @@ mod assets;
 mod calculation;
 mod cases;
 mod columns;
+#[cfg(debug_assertions)]
+mod components;
 mod corrections;
 mod entries;
 mod entry_table;
@@ -122,7 +124,7 @@ async fn shutdown_signal() {
 
 /// All routes of the web interface, answering only to `origins`.
 pub fn router(origins: Origins, state: AppState) -> Router {
-    Router::new()
+    let routes = Router::new()
         .route("/", get(cases::overview))
         .route("/cases", post(cases::create))
         .route("/cases/{case}/interview", get(interview::summary))
@@ -154,7 +156,11 @@ pub fn router(origins: Origins, state: AppState) -> Router {
         .route("/theme", post(theme::choose))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .route("/static/{*path}", get(assets::serve))
+        .route("/static/{*path}", get(assets::serve));
+    // The component guide is a development tool: release builds lack it.
+    #[cfg(debug_assertions)]
+    let routes = routes.route(components::PATH, get(components::show));
+    routes
         .fallback(not_found)
         .with_state(state)
         // The last layer added runs first: rejections get headers too.
@@ -218,6 +224,9 @@ enum Nav {
     Interview,
     Entries,
     Calculation,
+    /// The component guide, which belongs to no entry.
+    #[cfg(debug_assertions)]
+    Components,
 }
 
 /// The process is up and answers requests.

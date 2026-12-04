@@ -663,7 +663,7 @@ fn kind_code(kind: EntryKind) -> &'static str {
     }
 }
 
-const AMOUNT_FORMAT: &str =
+pub(super) const AMOUNT_FORMAT: &str =
     "Betrag wie 1.234,50 eingeben, mit Minus davor für eine Ausgabe, zum Beispiel -49,90.";
 const AMOUNT_ZERO: &str = "Ein Betrag von 0,00 € ist keine Zahlung.";
 

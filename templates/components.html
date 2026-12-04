@@ -1,0 +1,757 @@
+{% extends "base.html" %}
+
+{#- The component guide (development builds only). Every section's id is
+    the anchor of its entry in docs/ui-components.md; a test keeps the two
+    in step. All values are invented. -#}
+
+{% block title %}Komponenten{% endblock %}
+
+{% macro column_head(name, help) %}
+<span class="col-head"><span class="col-name">{{ name }}</span><a class="icon-link" href="#{{ help }}">
+  <span class="icon icon-help" aria-hidden="true"></span>
+  <span class="visually-hidden">Erklärung</span>
+</a></span>
+{%- endmacro %}
+
+{% block content %}
+<h1>Komponenten</h1>
+<p class="lead">
+  Alle Bausteine der Oberfläche mit erfundenen Werten, zum Prüfen in beiden
+  Darstellungen, auf kleinen Bildschirmen und mit Hilfstechnik. Wann welcher
+  passt, steht in <code>docs/ui-components.md</code>. Nur in Entwicklungs-Builds;
+  nichts auf dieser Seite speichert etwas.
+</p>
+
+<nav class="guide-toc" aria-label="Komponenten">
+  <ul lang="en">
+    <li><a href="#shell">Shell</a>, <a href="#skip-link">skip link</a>, <a href="#brand">brand</a>, <a href="#theme-switch">theme switch</a>, <a href="#main-navigation">main navigation</a>, <a href="#case-context">case context</a>, <a href="#footer">footer</a></li>
+    <li><a href="#page-header">Page header</a>, <a href="#card">card</a>, <a href="#stack">stack</a>, <a href="#action-row">action row</a></li>
+    <li><a href="#primary-button">Primary button</a>, <a href="#secondary-button">secondary button</a>, <a href="#danger-button">danger button</a>, <a href="#quiet-action-link">quiet action</a>, <a href="#icon-button">icon button and toolbar</a>, <a href="#icon-link">icon link</a></li>
+    <li><a href="#field">Field</a>, <a href="#text-field">text field</a>, <a href="#field-error">field error</a>, <a href="#money-field">money field</a>, <a href="#textarea">textarea</a>, <a href="#file-field">file field</a>, <a href="#select-field">select field</a>, <a href="#choice-group">choice group</a>, <a href="#checkbox-choice">checkbox choice</a>, <a href="#question">question</a>, <a href="#settings-group">settings group</a>, <a href="#error-summary">error summary</a></li>
+    <li><a href="#status-panel">Status panel</a>, <a href="#status-tag">status tag</a>, <a href="#notice-card">notice card</a>, <a href="#inline-notice">inline notice</a>, <a href="#help-panel">help panel</a>, <a href="#column-help">column help</a>, <a href="#live-status">live status</a></li>
+    <li><a href="#amount">Amount</a>, <a href="#totals">totals</a>, <a href="#value-list">value list</a>, <a href="#data-table">data table</a>, <a href="#calculation-table">calculation table</a>, <a href="#editable-table">editable table</a>, <a href="#calculation-trace">calculation trace</a>, <a href="#reasons-list">reasons list</a>, <a href="#status-list">status list</a>, <a href="#disclosure">disclosure</a></li>
+    <li><a href="#icons">Icons</a></li>
+  </ul>
+</nav>
+
+{#- Shell and navigation: this page's own. -#}
+
+<section class="specimen" id="shell" aria-labelledby="shell-name">
+  <h2 class="specimen-name" id="shell-name" lang="en">Shell</h2>
+  <p>Kopf, Hauptnavigation, Inhalt und Fuß dieser Seite. Ab 64 rem steht die Navigation als Spalte links.</p>
+  <p id="skip-link"><span lang="en">Skip link:</span> die erste Taste Tab auf dieser Seite zeigt „Zum Inhalt springen“.</p>
+  <p id="brand"><span lang="en">Brand:</span> Logo und Name oben links, je Darstellung das passende Logo.</p>
+  <p id="theme-switch"><span lang="en">Theme switch:</span> die drei Symbole oben rechts; die gewählte Darstellung ist gefüllt.</p>
+  <p id="main-navigation"><span lang="en">Main navigation:</span> „Übersicht“; auf den Seiten eines Steuerfalls auch dessen Bereiche. Diese Seite gehört zu keinem Bereich.</p>
+  <p id="footer"><span lang="en">Footer:</span> Version, Lizenz und Quelltext ganz unten.</p>
+</section>
+
+<section class="specimen" id="case-context" aria-labelledby="case-context-name">
+  <h2 class="specimen-name" id="case-context-name" lang="en">Case context</h2>
+  <p class="case-context">
+    Steuerfall: <strong>Beispiel Freiberuf</strong> ·
+    Steuerjahr 2026
+  </p>
+  <p class="case-context">
+    Steuerfall: <strong>Altfall ohne Jahr</strong> ·
+    Steuerjahr fehlt
+  </p>
+</section>
+
+{#- Page structure. -#}
+
+<section class="specimen" id="page-header" aria-labelledby="page-header-name">
+  <h2 class="specimen-name" id="page-header-name" lang="en">Page header</h2>
+  <p>Die Überschrift „Komponenten“ und die Einleitung oben auf dieser Seite. Jede Seite hat genau eine Überschrift erster Ordnung.</p>
+</section>
+
+<section class="specimen" id="card" aria-labelledby="card-name">
+  <h2 class="specimen-name" id="card-name" lang="en">Card</h2>
+  <section class="card" aria-labelledby="card-example-title">
+    <h2 id="card-example-title">Steuerfälle</h2>
+    <p>Ein Thema der Seite: eine Liste, ein Formular, ein Ergebnis.</p>
+    <ul class="case-list">
+      <li><a href="#card">Beispiel Freiberuf</a> · Steuerjahr 2026</li>
+      <li><a href="#card">Beispiel mit einem sehr langen Namen, der auf kleinen Bildschirmen umbricht</a> · Steuerjahr 2026</li>
+    </ul>
+  </section>
+</section>
+
+<section class="specimen" id="stack" aria-labelledby="stack-name">
+  <h2 class="specimen-name" id="stack-name" lang="en">Stack</h2>
+  <div class="stack">
+    <div class="field">
+      <label for="stack-label">Bezeichnung</label>
+      <input type="text" id="stack-label" autocomplete="off">
+    </div>
+    <div class="field field-short">
+      <label for="stack-year">Steuerjahr</label>
+      <input type="text" id="stack-year" inputmode="numeric" autocomplete="off">
+    </div>
+    <button type="submit">Steuerfall anlegen</button>
+  </div>
+</section>
+
+<section class="specimen" id="action-row" aria-labelledby="action-row-name">
+  <h2 class="specimen-name" id="action-row-name" lang="en">Action row</h2>
+  <div class="form-actions">
+    <button type="submit">Korrektur speichern</button>
+    <a href="#action-row">Abbrechen</a>
+  </div>
+  <p class="actions">
+    <a class="button" href="#action-row">Zur Liste</a>
+    <a class="button button-secondary" href="#action-row">Weitere Tabelle einfügen</a>
+  </p>
+</section>
+
+{#- Actions. -#}
+
+<section class="specimen" id="primary-button" aria-labelledby="primary-button-name">
+  <h2 class="specimen-name" id="primary-button-name" lang="en">Primary button</h2>
+  <div class="form-actions">
+    <button type="submit">Zahlungen speichern</button>
+    <a class="button" href="#primary-button">Steuerinterview fortsetzen</a>
+  </div>
+</section>
+
+<section class="specimen" id="secondary-button" aria-labelledby="secondary-button-name">
+  <h2 class="specimen-name" id="secondary-button-name" lang="en">Secondary button</h2>
+  <div class="form-actions">
+    <button type="submit">Zahlungen speichern</button>
+    <button type="submit" class="button button-secondary">Weitere Zeilen</button>
+  </div>
+</section>
+
+<section class="specimen" id="danger-button" aria-labelledby="danger-button-name">
+  <h2 class="specimen-name" id="danger-button-name" lang="en">Danger button</h2>
+  <div class="form-actions">
+    <button type="submit" class="button-danger">Eintrag stornieren</button>
+    <a href="#danger-button">Abbrechen</a>
+  </div>
+</section>
+
+<section class="specimen" id="quiet-action-link" aria-labelledby="quiet-action-link-name">
+  <h2 class="specimen-name" id="quiet-action-link-name" lang="en">Quiet action (link)</h2>
+  <div class="form-actions">
+    <a class="button" href="#quiet-action-link">Korrigieren</a>
+    <a href="#quiet-action-link">Stornieren</a>
+  </div>
+</section>
+
+<section class="specimen" id="icon-button" aria-labelledby="icon-button-name">
+  <h2 class="specimen-name" id="icon-button-name" lang="en">Icon button and toolbar</h2>
+  <p>Auf der echten Seite erst sichtbar, wenn das Skript die Tabelle zum Raster macht. Hier ohne Skript: die Knöpfe tun nichts.</p>
+  <div class="sheet">
+    <div class="sheet-tools" id="toolbar" role="toolbar" aria-label="Zeilen (Beispiel)">
+      <button type="button" aria-label="Zeile einfügen" aria-keyshortcuts="Alt+Insert" title="Leere Zeile unter der aktuellen einfügen (Alt+Einfg)">
+        <span class="icon icon-row-insert" aria-hidden="true"></span>
+      </button>
+      <button type="button" aria-label="Zeile entfernen" aria-keyshortcuts="Alt+Delete" title="Neue, noch nicht gespeicherte Zeile entfernen (Alt+Entf)">
+        <span class="icon icon-row-remove" aria-hidden="true"></span>
+      </button>
+      <span class="sheet-tools-separator" role="separator" aria-orientation="vertical"></span>
+      <button type="button" aria-label="Rückgängig" aria-keyshortcuts="Control+Z" title="Rückgängig (Strg+Z)">
+        <span class="icon icon-undo" aria-hidden="true"></span>
+      </button>
+      <button type="button" aria-label="Wiederholen" aria-keyshortcuts="Control+Y Control+Shift+Z" aria-disabled="true" title="Wiederholen (Strg+Y)">
+        <span class="icon icon-redo" aria-hidden="true"></span>
+      </button>
+    </div>
+    <details class="sheet-keys">
+      <summary>
+        <span class="icon icon-keyboard sheet-keys-icon" aria-hidden="true"></span>
+        Tastatur
+      </summary>
+      <dl>
+        <dt><kbd>Pfeiltasten</kbd></dt>
+        <dd>Zelle wechseln</dd>
+        <dt><kbd>Strg</kbd>+<kbd>Z</kbd>, <kbd>Strg</kbd>+<kbd>Y</kbd></dt>
+        <dd>rückgängig machen und wiederholen, bis gespeichert wird</dd>
+      </dl>
+    </details>
+  </div>
+</section>
+
+<section class="specimen" id="icon-link" aria-labelledby="icon-link-name">
+  <h2 class="specimen-name" id="icon-link-name" lang="en">Icon link</h2>
+  <p>
+    In der <a href="#editable-table">bearbeitbaren Tabelle</a>: das Fragezeichen in
+    jeder Spaltenüberschrift führt zur Erklärung der Spalte, die Uhr neben der
+    Zeilennummer zum Verlauf einer gespeicherten Zahlung.
+  </p>
+</section>
+
+{#- Forms. -#}
+
+<section class="specimen" id="field" aria-labelledby="field-name">
+  <h2 class="specimen-name" id="field-name" lang="en">Field</h2>
+  <div class="stack">
+    <div class="field">
+      <label for="field-label">Bezeichnung <span class="field-required">(Pflichtangabe)</span></label>
+      <p class="field-help" id="field-label-help">Ein Name zum Wiederfinden, höchstens 100 Zeichen.</p>
+      <input type="text" id="field-label" value="Beispiel Freiberuf" required autocomplete="off" aria-describedby="field-label-help">
+    </div>
+    <div class="field">
+      <label for="field-description">Beschreibung <span class="field-required">(Pflichtangabe ohne Beleg-Nr.)</span></label>
+      <p class="field-help" id="field-description-help">Wofür, zum Beispiel Rechnungsnummer und Kunde.</p>
+      <input type="text" id="field-description" autocomplete="off" aria-describedby="field-description-help">
+    </div>
+  </div>
+</section>
+
+<section class="specimen" id="text-field" aria-labelledby="text-field-name">
+  <h2 class="specimen-name" id="text-field-name" lang="en">Text field</h2>
+  <div class="stack">
+    <div class="field field-short">
+      <label for="text-year">Steuerjahr <span class="field-required">(Pflichtangabe)</span></label>
+      <p class="field-help" id="text-year-help">Das Kalenderjahr, zum Beispiel 2026.</p>
+      <input type="text" id="text-year" value="2026" required autocomplete="off" inputmode="numeric" aria-describedby="text-year-help">
+    </div>
+    <div class="field field-short">
+      <label for="text-reference">Beleg-Nr. <span class="field-required">(optional)</span></label>
+      <input type="text" id="text-reference" autocomplete="off">
+    </div>
+  </div>
+</section>
+
+<section class="specimen" id="field-error" aria-labelledby="field-error-name">
+  <h2 class="specimen-name" id="field-error-name" lang="en">Field error</h2>
+  <div class="stack">
+    <div class="field field-short">
+      <label for="error-year">Steuerjahr <span class="field-required">(Pflichtangabe)</span></label>
+      <p class="field-help" id="error-year-help">Das Kalenderjahr, zum Beispiel 2026.</p>
+      <p class="field-error" id="error-year-error"><span class="visually-hidden">Fehler:</span> Steuerjahr als vierstellige Jahreszahl eingeben, zum Beispiel 2026.</p>
+      <input type="text" id="error-year" value="26" required autocomplete="off" inputmode="numeric"
+        aria-describedby="error-year-help error-year-error" aria-invalid="true">
+    </div>
+  </div>
+</section>
+
+<section class="specimen" id="money-field" aria-labelledby="money-field-name">
+  <h2 class="specimen-name" id="money-field-name" lang="en">Money field</h2>
+  <div class="stack">
+    <div class="field field-short">
+      <label for="money-amount">Betrag in Euro <span class="field-required">(Pflichtangabe)</span></label>
+      <p class="field-help" id="money-amount-help">Zum Beispiel 1.234,50.</p>
+      <div class="money-input">
+        <input type="text" id="money-amount" value="1.200,00" required autocomplete="off" inputmode="decimal" aria-describedby="money-amount-help">
+        <span aria-hidden="true">€</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="specimen" id="textarea" aria-labelledby="textarea-name">
+  <h2 class="specimen-name" id="textarea-name" lang="en">Textarea</h2>
+  <div class="stack">
+    <div class="field field-wide">
+      <label for="textarea-text">Eingefügte Tabelle</label>
+      <p class="field-help" id="textarea-text-help">Eine Zeile je Zahlung, mit Zahlungsdatum, Betrag und Beschreibung.</p>
+      <textarea id="textarea-text" rows="4" spellcheck="false" autocomplete="off" aria-describedby="textarea-text-help">
+Buchungstag	Betrag	Verwendungszweck
+15.03.2026	1.200,00	RE-2026-014 Website Beispiel GmbH
+02.04.2026	-49,90	Hosting April, Rechnung 2026-04-0001-BEISPIEL-HOSTING-ANBIETER</textarea>
+    </div>
+  </div>
+</section>
+
+<section class="specimen" id="file-field" aria-labelledby="file-field-name">
+  <h2 class="specimen-name" id="file-field-name" lang="en">File field</h2>
+  <div class="stack">
+    <div class="field field-wide">
+      <p>Gewählte Datei: <strong class="file-name">kontoauszug_2026_beispielbank_girokonto_januar_bis_dezember.csv</strong>, 12 KiB</p>
+    </div>
+    <div class="field field-wide">
+      <label for="file-file">Andere CSV-Datei wählen</label>
+      <p class="field-help" id="file-file-help">Eine CSV-Datei aus dem Online-Banking oder einer Tabellenkalkulation, höchstens 2 MiB.</p>
+      <input type="file" id="file-file" accept=".csv,.txt,text/csv,text/plain" aria-describedby="file-file-help">
+    </div>
+  </div>
+</section>
+
+<section class="specimen" id="select-field" aria-labelledby="select-field-name">
+  <h2 class="specimen-name" id="select-field-name" lang="en">Select field</h2>
+  <div class="stack">
+    {% let field = select.clone() %}
+    {% include "select_field.html" %}
+    {% let field = select_with_error.clone() %}
+    {% include "select_field.html" %}
+  </div>
+</section>
+
+<section class="specimen" id="choice-group" aria-labelledby="choice-group-name">
+  <h2 class="specimen-name" id="choice-group-name" lang="en">Choice group</h2>
+  <div class="stack">
+    <fieldset class="field">
+      <legend>Art <span class="field-required">(Pflichtangabe)</span></legend>
+      <div class="choices choices-inline">
+        <label class="choice">
+          <input type="radio" name="example-kind" id="choice-receipt" value="receipt" checked>
+          Einnahme
+        </label>
+        <label class="choice">
+          <input type="radio" name="example-kind" id="choice-expense" value="expense">
+          Ausgabe
+        </label>
+      </div>
+    </fieldset>
+    <fieldset class="field" aria-describedby="choice-layout-error">
+      <legend>Beträge</legend>
+      <p class="field-error" id="choice-layout-error"><span class="visually-hidden">Fehler:</span> Eine Antwort auswählen.</p>
+      <div class="choices">
+        <label class="choice">
+          <input type="radio" name="example-layout" id="choice-single" value="single">
+          In einer Spalte
+        </label>
+        <label class="choice">
+          <input type="radio" name="example-layout" id="choice-debit-credit" value="debit-credit">
+          In zwei Spalten, Soll und Haben getrennt
+        </label>
+      </div>
+    </fieldset>
+  </div>
+</section>
+
+<section class="specimen" id="checkbox-choice" aria-labelledby="checkbox-choice-name">
+  <h2 class="specimen-name" id="checkbox-choice-name" lang="en">Checkbox choice</h2>
+  <label class="choice">
+    <input type="checkbox" id="checkbox-include" value="3">
+    Zeile 3 trotzdem übernehmen
+  </label>
+</section>
+
+<section class="specimen" id="question" aria-labelledby="question-name">
+  <h2 class="specimen-name" id="question-name" lang="en">Question, with layout with help, help panel and step navigation</h2>
+  <p class="question-progress">Frage 3 von 16</p>
+  <p class="saved-answer">Gespeicherte Antwort: Nein</p>
+  <div class="with-help" id="layout-with-help">
+    <div class="question-form">
+      <fieldset aria-describedby="question-hint">
+        {#- On a question page this heading is the page's h1. #}
+        <legend><h2>Gab es Einnahmen aus dem Ausland?</h2></legend>
+        <p class="field-help" id="question-hint">Auch Zahlungen von Kundinnen und Kunden mit Sitz im Ausland.</p>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="example-answer" id="question-yes" value="yes"> Ja</label>
+          <label class="choice"><input type="radio" name="example-answer" id="question-no" value="no" checked> Nein</label>
+          <label class="choice"><input type="radio" name="example-answer" id="question-unknown" value="unknown"> Weiß nicht</label>
+        </div>
+      </fieldset>
+      <button type="submit">Speichern</button>
+    </div>
+    <aside class="help-panel" id="help-panel" aria-labelledby="help-panel-title">
+      <h2 id="help-panel-title">Warum diese Frage?</h2>
+      <p>Ein erfundener Erklärtext: warum die Antwort für den Umfang dieser Version zählt.</p>
+      <p>
+        Rechtsgrundlage: <a href="#help-panel">§ 1 Beispielgesetz</a>
+        (externe Links zur aktuellen Fassung, die nicht für jedes Steuerjahr gilt)
+      </p>
+      <p class="help-review">Erklärtext von SteuerWork, noch nicht fachlich geprüft.</p>
+    </aside>
+  </div>
+  <nav class="question-nav" id="step-navigation" aria-label="Steuerinterview (Beispiel)">
+    <ul>
+      <li><a href="#question">Vorherige Frage</a></li>
+      <li><a href="#question">Zur Zusammenfassung</a></li>
+      <li><a href="#question">Nächste Frage</a></li>
+    </ul>
+  </nav>
+</section>
+
+<section class="specimen" id="settings-group" aria-labelledby="settings-group-name">
+  <h2 class="specimen-name" id="settings-group-name" lang="en">Settings group</h2>
+  <fieldset class="settings">
+    <legend>Welche Spalte was enthält</legend>
+    <fieldset class="settings-group">
+      <legend>Beträge in einer Spalte</legend>
+      <p class="notice-inline">
+        Soll und Haben sind umgekehrt vorgeschlagen: Jedes Vorzeichen in der Spalte
+        des Betrags passt nur zu dieser Lesart. Vor dem Übernehmen prüfen.
+      </p>
+      <div class="field">
+        <label for="settings-amount">Betrag</label>
+        <select id="settings-amount">
+          <option>Spalte 2: Betrag</option>
+        </select>
+      </div>
+    </fieldset>
+  </fieldset>
+</section>
+
+<section class="specimen" id="error-summary" aria-labelledby="error-summary-name">
+  <h2 class="specimen-name" id="error-summary-name" lang="en">Error summary</h2>
+  <p>Auf echten Seiten zuoberst, über der Überschrift, und beim Laden fokussiert.</p>
+  <div class="error-summary" tabindex="-1" aria-labelledby="error-summary-title">
+    <h2 id="error-summary-title">Steuerfall nicht angelegt</h2>
+    <ul>
+      <li><a href="#error-year">Steuerjahr als vierstellige Jahreszahl eingeben, zum Beispiel 2026.</a></li>
+    </ul>
+  </div>
+  <div class="error-summary" tabindex="-1" aria-labelledby="error-conflict-title">
+    <h2 id="error-conflict-title">Korrektur nicht gespeichert</h2>
+    <p>
+      Der Eintrag wurde inzwischen an anderer Stelle korrigiert, zum Beispiel in
+      einem anderen Tab. Erneut speichern ersetzt die gespeicherten Angaben.
+    </p>
+  </div>
+</section>
+
+{#- Status and messages. -#}
+
+<section class="specimen" id="status-panel" aria-labelledby="status-panel-name">
+  <h2 class="specimen-name" id="status-panel-name" lang="en">Status panel</h2>
+  {% for status in statuses %}
+  {% let tone = status.tone %}
+  <section class="status-panel status-{{ tone }}" aria-labelledby="status-{{ tone }}-title">
+    <h2 id="status-{{ tone }}-title">{% include "status_icon.html" %} {{ status.heading }}</h2>
+    <p>{{ status.text }} <a href="#status-panel">Ein Link im Text</a>.</p>
+  </section>
+  {% endfor %}
+</section>
+
+<section class="specimen" id="status-tag" aria-labelledby="status-tag-name">
+  <h2 class="specimen-name" id="status-tag-name" lang="en">Status tag</h2>
+  <ol class="answer-list">
+    {% for status in statuses %}
+    {% let tone = status.tone %}
+    <li>
+      <span>Frage {{ loop.index }}</span>
+      <span class="status tone-{{ tone }}">{% include "status_icon.html" %} {{ status.tag }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section class="specimen" id="notice-card" aria-labelledby="notice-card-name">
+  <h2 class="specimen-name" id="notice-card-name" lang="en">Notice card</h2>
+  <section class="card notice" aria-labelledby="notice-card-title">
+    <h2 id="notice-card-title">Vorschau: nur der Gewinn</h2>
+    <p>
+      Der Gewinn ist weder das zu versteuernde Einkommen noch eine Steuer. Diese
+      Seite ist keine Steuererklärung und kein Steuerbescheid.
+    </p>
+  </section>
+</section>
+
+<section class="specimen" id="inline-notice" aria-labelledby="inline-notice-name">
+  <h2 class="specimen-name" id="inline-notice-name" lang="en">Inline notice</h2>
+  <p class="notice-inline">
+    Die Spalten haben sich geändert, deshalb ist die Zuordnung neu vorgeschlagen.
+  </p>
+</section>
+
+<section class="specimen" id="column-help" aria-labelledby="column-help-name">
+  <h2 class="specimen-name" id="column-help-name" lang="en">Column help</h2>
+  <p>Der Kasten „Spalten“ neben der <a href="#editable-table">bearbeitbaren Tabelle</a>.</p>
+</section>
+
+<section class="specimen" id="live-status" aria-labelledby="live-status-name">
+  <h2 class="specimen-name" id="live-status-name" lang="en">Live status</h2>
+  <p>
+    Unsichtbar: ein Bereich, den Bildschirmleser vorlesen, wenn ein Skript etwas
+    ändert, ohne den Fokus zu bewegen. Auf dieser Seite bleibt er leer.
+  </p>
+  <span id="live-status-example" class="visually-hidden" aria-live="polite" aria-atomic="true"></span>
+</section>
+
+{#- Data display. -#}
+
+<section class="specimen" id="amount" aria-labelledby="amount-name">
+  <h2 class="specimen-name" id="amount-name" lang="en">Amount</h2>
+  <p>Gewinn: <span class="amount">{{ profit }}</span></p>
+  <p>Verlust: <span class="amount">{{ loss }}</span></p>
+  <p>Unbekannt: <span class="amount">Nicht ermittelt</span></p>
+</section>
+
+<section class="specimen" id="totals" aria-labelledby="totals-name">
+  <h2 class="specimen-name" id="totals-name" lang="en">Totals</h2>
+  <dl class="totals">
+    <div>
+      <dt>Einnahmen</dt>
+      <dd><span class="amount">{{ receipts }}</span> aus 4 Einträgen</dd>
+    </div>
+    <div>
+      <dt>Ausgaben</dt>
+      <dd><span class="amount">{{ expenses }}</span> aus 1 Eintrag</dd>
+    </div>
+  </dl>
+  <p class="totals-note">Summen der erfassten Zahlungen. Stornierte Einträge zählen nicht mit.</p>
+</section>
+
+<section class="specimen" id="value-list" aria-labelledby="value-list-name">
+  <h2 class="specimen-name" id="value-list-name" lang="en">Value list</h2>
+  {% include "entry_values.html" %}
+</section>
+
+<section class="specimen" id="data-table" aria-labelledby="data-table-name">
+  <h2 class="specimen-name" id="data-table-name" lang="en">Data table and table scroll region</h2>
+  <div class="table-scroll" id="table-scroll-region" role="region" aria-labelledby="data-table-caption" tabindex="0">
+    <table class="history">
+      <caption id="data-table-caption">Verlauf eines Eintrags</caption>
+      <thead>
+        <tr>
+          <th scope="col">Fassung</th>
+          <th scope="col">Änderung</th>
+          <th scope="col">Beleg-Nr.</th>
+          <th scope="col">Zahlungsdatum</th>
+          <th scope="col" class="numeric">Betrag</th>
+          <th scope="col">Beschreibung</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td>Erfasst</td>
+          <td>RE-2026-014</td>
+          <td>15.03.2026</td>
+          <td class="numeric amount">{{ shown.amount }}</td>
+          <td>Website</td>
+        </tr>
+        <tr aria-current="true">
+          <td>2 (aktuell)</td>
+          <td>Korrigiert</td>
+          <td>RE-2026-014</td>
+          <td>{{ shown.date }}</td>
+          <td class="numeric amount">{{ shown.amount }}</td>
+          <td>Website Beispiel GmbH, Relaunch mit neuem Kontaktformular und Impressum</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="specimen" id="calculation-table" aria-labelledby="calculation-table-name">
+  <h2 class="specimen-name" id="calculation-table-name" lang="en">Calculation table</h2>
+  <div class="table-scroll" role="region" aria-labelledby="calculation-table-caption" tabindex="0">
+    <table class="calculation">
+      <caption class="visually-hidden" id="calculation-table-caption">Ergebnis</caption>
+      <thead>
+        <tr>
+          <th scope="col">Posten</th>
+          <th scope="col" class="numeric">Betrag</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">Einnahmen <span class="line-detail">(4 Zahlungen)</span></th>
+          <td class="numeric amount">{{ receipts }}</td>
+        </tr>
+        <tr>
+          <th scope="row">Ausgaben <span class="line-detail">(1 Zahlung)</span></th>
+          <td class="numeric amount">{{ expenses }}</td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Gewinn</th>
+          <td class="numeric amount">{{ profit }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+
+<section class="specimen entry-sheet" id="editable-table" aria-labelledby="editable-table-name">
+  <h2 class="specimen-name" id="editable-table-name" lang="en">Editable table</h2>
+  <p>Ohne Skript, mit einer gespeicherten, einer fehlerhaften neuen und einer stornierten Zeile.</p>
+  <div class="sheet-layout">
+    <aside class="column-help" aria-labelledby="columns-title">
+      <h3 id="columns-title">Spalten</h3>
+      <dl>
+        <dt>Beleg-Nr.</dt>
+        <dd id="guide-help-reference">Die Nummer des Belegs, zum Beispiel der Rechnung.</dd>
+        <dt>Zahlungsdatum</dt>
+        <dd id="guide-help-date">Der Tag, an dem das Geld floss.</dd>
+        <dt>Betrag in Euro</dt>
+        <dd id="guide-help-amount">Eingegangenes Geld ohne Vorzeichen, bezahltes mit Minus davor.</dd>
+        <dt>Beschreibung</dt>
+        <dd id="guide-help-description">Wofür, zum Beispiel Leistung und Kunde.</dd>
+        <dt>Storno</dt>
+        <dd id="guide-help-storno">Ankreuzen, um eine gespeicherte Zahlung zu stornieren.</dd>
+      </dl>
+    </aside>
+    <div class="sheet">
+      <div class="sheet-scroll" role="region" aria-labelledby="editable-table-name">
+        <table class="entry-table">
+          <caption class="visually-hidden">Zahlungen, eine Zeile je Zahlung (Beispiel)</caption>
+          <colgroup>
+            <col width="64">
+            <col width="128">
+            <col width="136">
+            <col width="128">
+            <col>
+            <col width="88">
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">Zeile</th>
+              <th scope="col">{% call column_head("Beleg-Nr.", "guide-help-reference") %}{% endcall %}</th>
+              <th scope="col">{% call column_head("Zahlungsdatum", "guide-help-date") %}{% endcall %}</th>
+              <th scope="col" class="numeric">{% call column_head("Betrag", "guide-help-amount") %}{% endcall %}</th>
+              <th scope="col">{% call column_head("Beschreibung", "guide-help-description") %}{% endcall %}</th>
+              <th scope="col">{% call column_head("Storno", "guide-help-storno") %}{% endcall %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">
+                <span class="row-head"><span><span class="sheet-row-prefix">Zeile </span>1</span><a class="icon-link" href="#data-table">
+                  <span class="icon icon-history" aria-hidden="true"></span>
+                  <span class="visually-hidden">Verlauf</span>
+                </a></span>
+              </th>
+              <td class="cell">
+                <span class="cell-label" aria-hidden="true">Beleg-Nr.</span>
+                <input type="text" id="guide-reference-1" size="1" aria-label="Beleg-Nr., Zeile 1" value="RE-2026-014" autocomplete="off" aria-describedby="guide-help-reference">
+              </td>
+              <td class="cell">
+                <span class="cell-label" aria-hidden="true">Zahlungsdatum</span>
+                <span class="date-field">
+                  <input type="text" id="guide-date-1" size="1" aria-label="Zahlungsdatum, Zeile 1" value="{{ shown.date }}" autocomplete="off" aria-describedby="guide-help-date">
+                  <button type="button" class="date-button" tabindex="-1" aria-label="Kalender öffnen, Zeile 1" title="Kalender öffnen (Alt+Pfeil nach unten)">
+                    <span class="icon icon-calendar" aria-hidden="true"></span>
+                  </button>
+                </span>
+              </td>
+              <td class="cell numeric">
+                <span class="cell-label" aria-hidden="true">Betrag in Euro</span>
+                <input type="text" id="guide-amount-1" size="1" aria-label="Betrag in Euro, Zeile 1" value="1.200,00" autocomplete="off" inputmode="decimal" aria-describedby="guide-help-amount">
+              </td>
+              <td class="cell">
+                <span class="cell-label" aria-hidden="true">Beschreibung</span>
+                <input type="text" id="guide-description-1" size="1" aria-label="Beschreibung, Zeile 1" value="Website Beispiel GmbH" autocomplete="off" aria-describedby="guide-help-description">
+              </td>
+              <td class="cell cell-storno">
+                <label class="storno">
+                  <input type="checkbox" id="guide-cancel-1" aria-label="Stornieren, Zeile 1" aria-describedby="guide-help-storno">
+                  <span class="storno-label" aria-hidden="true">Stornieren</span>
+                </label>
+              </td>
+            </tr>
+            <tr class="near-end">
+              <th scope="row">
+                <span class="row-head"><span><span class="sheet-row-prefix">Zeile </span>2</span></span>
+              </th>
+              <td class="cell">
+                <span class="cell-label" aria-hidden="true">Beleg-Nr.</span>
+                <input type="text" id="guide-reference-2" size="1" aria-label="Beleg-Nr., Zeile 2" value="" autocomplete="off" aria-describedby="guide-help-reference">
+              </td>
+              <td class="cell">
+                <span class="cell-label" aria-hidden="true">Zahlungsdatum</span>
+                <input type="text" id="guide-date-2" size="1" aria-label="Zahlungsdatum, Zeile 2" value="02.04.2026" autocomplete="off" aria-describedby="guide-help-date">
+              </td>
+              <td class="cell numeric cell-invalid">
+                <span class="cell-label" aria-hidden="true">Betrag in Euro</span>
+                <input type="text" id="guide-amount-2" size="1" aria-label="Betrag in Euro, Zeile 2" value="49,905" autocomplete="off" inputmode="decimal"
+                  aria-describedby="guide-help-amount guide-amount-2-error" aria-invalid="true">
+                <span class="cell-error" id="guide-amount-2-error">{{ amount_error }}</span>
+              </td>
+              <td class="cell">
+                <span class="cell-label" aria-hidden="true">Beschreibung</span>
+                <input type="text" id="guide-description-2" size="1" aria-label="Beschreibung, Zeile 2" value="Hosting April" autocomplete="off" aria-describedby="guide-help-description">
+              </td>
+              <td class="cell cell-storno"></td>
+            </tr>
+            <tr class="near-end row-cancelled">
+              <th scope="row">
+                <span class="row-head"><span><span class="sheet-row-prefix">Zeile </span>3</span><a class="icon-link" href="#data-table">
+                  <span class="icon icon-history" aria-hidden="true"></span>
+                  <span class="visually-hidden">Verlauf</span>
+                </a></span>
+              </th>
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Beleg-Nr.</span>RE-2026-009</td>
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Zahlungsdatum</span>20.02.2026</td>
+              <td class="cell cell-text numeric"><span class="cell-label" aria-hidden="true">Betrag in Euro</span>300,00</td>
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Beschreibung</span>Doppelt erfasst</td>
+              <td class="cell cell-storno">storniert</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="form-actions">
+        <button type="submit">Zahlungen speichern</button>
+        <button type="submit" class="button button-secondary">Weitere Zeilen</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="specimen" id="calculation-trace" aria-labelledby="calculation-trace-name">
+  <h2 class="specimen-name" id="calculation-trace-name" lang="en">Calculation trace</h2>
+  <details class="trace">
+    <summary>Schritte und Rechtsgrundlagen anzeigen</summary>
+    <ol>
+      <li>
+        <p><strong>Gewinn: <span class="amount">{{ profit }}</span></strong></p>
+        <p>Ein erfundener Schritt: Einnahmen minus Ausgaben.</p>
+        <p class="trace-source">
+          § 1 Beispielgesetz ·
+          Regel <code>example.profit</code>, Version 1 ·
+          <a href="#calculation-trace">Beispielgesetz</a> (Beispiel für einen externen Link), Fassung abgerufen am 03.12.2026
+        </p>
+      </li>
+    </ol>
+  </details>
+</section>
+
+<section class="specimen" id="reasons-list" aria-labelledby="reasons-list-name">
+  <h2 class="specimen-name" id="reasons-list-name" lang="en">Reasons list</h2>
+  {% let tone = "warning" %}
+  <section class="status-panel status-warning" aria-labelledby="reasons-title">
+    <h2 id="reasons-title">{% include "status_icon.html" %} Noch keine Berechnung möglich</h2>
+    <p>Bevor sich ein Gewinn berechnen lässt, ist noch etwas zu klären:</p>
+    <ul class="reasons">
+      <li>3 Fragen im Steuerinterview sind offen. <a href="#reasons-list">Zum Steuerinterview</a></li>
+      <li>Eine Zahlung liegt außerhalb des Steuerjahrs. <a href="#reasons-list">Zu den Zahlungen</a></li>
+    </ul>
+  </section>
+</section>
+
+<section class="specimen" id="status-list" aria-labelledby="status-list-name">
+  <h2 class="specimen-name" id="status-list-name" lang="en">Status list</h2>
+  <ol class="answer-list">
+    {% for status in statuses %}
+    {% let tone = status.tone %}
+    <li>
+      <a href="#status-list">Beispielfrage {{ loop.index }}</a>
+      <span class="answer-value">Antwort: {{ status.answer }}</span>
+      <span class="status tone-{{ tone }}">{% include "status_icon.html" %} {{ status.tag }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section class="specimen" id="disclosure" aria-labelledby="disclosure-name">
+  <h2 class="specimen-name" id="disclosure-name" lang="en">Disclosure</h2>
+  <p>
+    Der <a href="#calculation-trace">Rechenweg</a> und die Tastenübersicht über der
+    <a href="#icon-button">Werkzeugleiste</a> sind aufklappbar.
+  </p>
+</section>
+
+{#- Icons. -#}
+
+<section class="specimen" id="icons" aria-labelledby="icons-name">
+  <h2 class="specimen-name" id="icons-name" lang="en">Icons</h2>
+  <div class="table-scroll" role="region" aria-labelledby="icons-caption" tabindex="0">
+    <table>
+      <caption class="visually-hidden" id="icons-caption">Symbole</caption>
+      <thead>
+        <tr>
+          <th scope="col">Symbol</th>
+          <th scope="col">Klasse</th>
+          <th scope="col">Bedeutung</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for (name, meaning) in [("calendar", "Kalender öffnen"), ("help", "zur Erklärung"), ("history", "zum Verlauf"), ("keyboard", "Tastenübersicht"), ("row-insert", "Zeile einfügen"), ("row-remove", "Zeile entfernen"), ("undo", "rückgängig"), ("redo", "wiederholen"), ("status-success", "Ton success"), ("status-warning", "Ton warning"), ("status-danger", "Ton danger"), ("status-neutral", "Ton neutral"), ("theme-system", "Darstellung wie das System"), ("theme-light", "helle Darstellung"), ("theme-dark", "dunkle Darstellung")] %}
+        <tr>
+          <td><span class="icon icon-{{ name }}" aria-hidden="true"></span></td>
+          <td><code>icon-{{ name }}</code></td>
+          <td>{{ meaning }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

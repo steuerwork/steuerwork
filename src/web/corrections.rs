@@ -50,18 +50,18 @@ fn latest(versions: &[Version]) -> &Version {
 }
 
 /// An entry's values formatted for display.
-struct Shown {
-    reference: Option<String>,
-    kind: &'static str,
-    date: String,
-    amount: String,
-    description: Option<String>,
+pub(super) struct Shown {
+    pub(super) reference: Option<String>,
+    pub(super) kind: &'static str,
+    pub(super) date: String,
+    pub(super) amount: String,
+    pub(super) description: Option<String>,
     /// The description, or the document if there is none.
-    title: String,
+    pub(super) title: String,
 }
 
 impl Shown {
-    fn of(entry: &Entry) -> Self {
+    pub(super) fn of(entry: &Entry) -> Self {
         Self {
             reference: entry
                 .reference
