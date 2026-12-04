@@ -125,6 +125,10 @@ main:focus {
   vertical-align: -0.2em;
 }
 
+.icon-calendar {
+  --icon: url("/static/icons/calendar.svg");
+}
+
 .icon-help {
   --icon: url("/static/icons/help.svg");
 }
@@ -1388,6 +1392,51 @@ html:has(.entry-table) {
 
 .entry-table .cell input[type="text"]:focus-visible {
   outline-offset: calc(-1 * var(--sw-focus-ring-width));
+}
+
+/* A date cell's calendar button, added by the script, at the cell's
+   end; the date keeps room for it. The browser's own date picker opens
+   from an invisible date field, moved next to the button each time. */
+.date-field {
+  position: relative;
+  display: block;
+}
+
+.entry-table .date-field input[type="text"] {
+  padding-inline-end: 2.5rem;
+}
+
+.date-button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.5rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sw-text-muted);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .date-button:hover {
+    color: var(--sw-link);
+  }
+}
+
+.date-picker {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* The keys of the grid, folded away above the table's right end. */

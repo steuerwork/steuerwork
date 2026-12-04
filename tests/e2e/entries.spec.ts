@@ -501,6 +501,65 @@ test.describe("values on leaving a cell", () => {
   });
 });
 
+test.describe("the calendar", () => {
+  test.use({ viewport: { width: 1440, height: 1000 } });
+
+  /** Chooses a day in the browser's picker, as the picker itself would. */
+  const choose = (page: Page, day: string) =>
+    page.locator("table.entry-table .date-picker").evaluate((picker: HTMLInputElement, value) => {
+      picker.value = value;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    }, day);
+
+  test("the button opens the picker at the cell's date and writes the chosen day back", async ({ page }) => {
+    await openNewCase(page);
+    const date = cell(page, "Zahlungsdatum", 2);
+    await date.fill("15.3.");
+    await page.getByRole("button", { name: "Kalender öffnen, Zeile 2" }).click();
+    const picker = page.locator("#row-2 .date-picker");
+    await expect(picker).toHaveValue("2026-03-15");
+    await expect(picker).toHaveAttribute("min", "2026-01-01");
+    await expect(picker).toHaveAttribute("max", "2026-12-31");
+    await choose(page, "2026-04-30");
+    await expect(date).toHaveValue("30.04.2026");
+    await expect(date).toBeFocused();
+    // Selected again, not typed into, so the grid's keys apply.
+    await expect(page.locator("table.entry-table")).not.toHaveAttribute("data-editing");
+    // Typing and choosing are a step each. (The toolbar, since Chromium's
+    // picker stays open here, where no real day was clicked.)
+    const undo = page.getByRole("button", { name: "Rückgängig" });
+    await undo.click();
+    await expect(date).toHaveValue("15.03.2026");
+    await undo.click();
+    await expect(date).toHaveValue("");
+  });
+
+  test("Alt+Down opens it from the keyboard; Tab passes the button by", async ({ page }) => {
+    await openNewCase(page);
+    await cell(page, "Beleg-Nr.", 1).focus();
+    await page.keyboard.press("Tab");
+    await expect(cell(page, "Zahlungsdatum", 1)).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(cell(page, "Betrag in Euro", 1)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(page.locator("#row-1 .date-picker")).toHaveValue("");
+    await choose(page, "2026-01-02");
+    await expect(cell(page, "Zahlungsdatum", 1)).toHaveValue("02.01.2026");
+  });
+
+  test("rows added later have a calendar too, named after their row", async ({ page }) => {
+    await openNewCase(page);
+    await cell(page, "Zahlungsdatum", 1).focus();
+    await page.getByRole("button", { name: "Zeile einfügen" }).click();
+    await expect(page.getByRole("button", { name: /^Kalender öffnen, Zeile \d+$/ })).toHaveCount(6);
+    await expect(page.getByRole("button", { name: "Kalender öffnen, Zeile 6" })).toHaveAttribute("tabindex", "-1");
+    await page.getByRole("button", { name: "Kalender öffnen, Zeile 2" }).click();
+    await choose(page, "2026-07-01");
+    await expect(cell(page, "Zahlungsdatum", 2)).toHaveValue("01.07.2026");
+  });
+});
+
 test.describe("column lines without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -510,6 +569,7 @@ test.describe("column lines without JavaScript", () => {
     await expect(page.locator("summary", { hasText: "Tastatur" })).toBeHidden();
     await expect(page.locator("table.entry-table")).not.toHaveAttribute("role", "grid");
     await expect(page.locator("table.entry-table col").nth(1)).toHaveAttribute("width", "136");
+    await expect(page.locator(".date-button")).toHaveCount(0);
   });
 });
 
@@ -1204,7 +1264,7 @@ test.describe("on a 320 px wide screen", () => {
     await expect(page.locator("table.entry-table")).not.toHaveAttribute("role", "grid");
     await expect(page.locator("summary", { hasText: "Tastatur" })).toBeHidden();
     await expect(page.getByRole("toolbar", { name: "Zeilen" })).toBeHidden();
-    await expect(page.locator("table.entry-table tbody [tabindex]")).toHaveCount(0);
+    await expect(page.locator("table.entry-table tbody [tabindex]:not(.date-button)")).toHaveCount(0);
     await cell(page, "Beschreibung", 1).focus();
     await page.keyboard.press("ArrowDown");
     await expect(cell(page, "Beschreibung", 1)).toBeFocused();

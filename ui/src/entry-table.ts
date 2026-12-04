@@ -775,6 +775,7 @@ function navigate(table: HTMLTableElement): void {
   /** The value the active cell had when it was reached. */
   let before = "";
   let pointing = false;
+  const taxYear = Number(table.dataset["taxYear"]);
 
   const cellOf = (element: EventTarget | null): HTMLTableCellElement | null => {
     const cell = element instanceof Element ? element.closest("td, th") : null;
@@ -1037,6 +1038,117 @@ function navigate(table: HTMLTableElement): void {
     pointing = false;
   });
 
+  // A calendar for each date, where the browser can open its date picker
+  // from a script: the button at the end of a date cell, or Alt+Down in
+  // it, opens the browser's own picker, which writes the chosen day back
+  // as TT.MM.JJJJ, one step that can be undone. The picker is an invisible
+  // date field moved into the cell each time, so it opens there; it has no
+  // name and is never sent. The button stays out of the Tab order, which
+  // goes from field to field as without the script.
+  const picker = "showPicker" in HTMLInputElement.prototype ? document.createElement("input") : null;
+  let picking: HTMLInputElement | null = null;
+  if (picker) {
+    picker.type = "date";
+    picker.className = "date-picker";
+    picker.tabIndex = -1;
+    picker.setAttribute("aria-hidden", "true");
+    picker.setAttribute("aria-label", "Kalender");
+    if (Number.isInteger(taxYear)) {
+      picker.min = `${String(taxYear).padStart(4, "0")}-01-01`;
+      picker.max = `${String(taxYear).padStart(4, "0")}-12-31`;
+    }
+    for (const input of body.querySelectorAll<HTMLInputElement>("input[name='date'][type='text']")) {
+      const field = document.createElement("span");
+      field.className = "date-field";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "date-button";
+      button.tabIndex = -1;
+      button.setAttribute("aria-label", (input.getAttribute("aria-label") ?? "").replace(/^[^,]*/, "Kalender öffnen"));
+      button.title = "Kalender öffnen (Alt+Pfeil nach unten)";
+      const icon = document.createElement("span");
+      icon.className = "icon icon-calendar";
+      icon.setAttribute("aria-hidden", "true");
+      button.append(icon);
+      input.replaceWith(field);
+      field.append(input, button);
+    }
+  }
+
+  const openCalendar = (input: HTMLInputElement): void => {
+    if (!picker) {
+      return;
+    }
+    // What was typed so far is a step of its own.
+    commit();
+    const shown = normaliseDate(input.value, taxYear);
+    picker.value = shown ? shown.split(".").reverse().join("-") : "";
+    input.parentElement?.append(picker);
+    picking = input;
+    try {
+      picker.showPicker();
+    } catch {
+      picking = null;
+    }
+  };
+
+  picker?.addEventListener("change", () => {
+    const input = picking;
+    const [year, month, day] = picker.value.split("-");
+    if (!input?.isConnected || !year || !month || !day) {
+      return;
+    }
+    const from = input.value;
+    const value = `${day}.${month}.${year}`;
+    input.value = value;
+    if (value !== from) {
+      record("Datum gewählt", [{ kind: "value", input, from, to: value }]);
+    }
+    if (input === active) {
+      before = value;
+    }
+    // The cell is selected with its new date, as after moving to it.
+    if (document.activeElement === input) {
+      if (on) {
+        select(input);
+      }
+    } else {
+      input.focus();
+    }
+  });
+
+  table.addEventListener("keydown", (event) => {
+    const input = event.target;
+    if (
+      picker &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      event.key === "ArrowDown" &&
+      input instanceof HTMLInputElement &&
+      input.name === "date" &&
+      input.type === "text"
+    ) {
+      event.preventDefault();
+      openCalendar(input);
+    }
+  });
+
+  // The button leaves focus where it was, so the cell isn't left.
+  table.addEventListener("mousedown", (event) => {
+    if (event.target instanceof Element && event.target.closest(".date-button")) {
+      event.preventDefault();
+    }
+  });
+
+  table.addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest(".date-button") : null;
+    const input = button?.parentElement?.querySelector<HTMLInputElement>("input[name='date']");
+    if (input) {
+      openCalendar(input);
+    }
+  });
+
   table.addEventListener("focusin", (event) => {
     const cell = on ? cellOf(event.target) : null;
     const target = cell ? gridTarget(cell) : null;
@@ -1257,7 +1369,6 @@ function navigate(table: HTMLTableElement): void {
   // taken as the page came. Each gets an id of its own, made here as the
   // server makes them for "Weitere Zeilen", and element ids with a number
   // no other row had; the server checks every row it is sent anyway.
-  const taxYear = Number(table.dataset["taxYear"]);
   const maxRows = Number(table.dataset["maxRows"]) || 0;
   const blank = ((): HTMLTableRowElement | null => {
     const last = body.rows[body.rows.length - 1];
@@ -1269,7 +1380,7 @@ function navigate(table: HTMLTableElement): void {
     row.removeAttribute("id");
     row.querySelectorAll(".cell-error").forEach((message) => message.remove());
     row.querySelectorAll(".cell-invalid").forEach((cell) => cell.classList.remove("cell-invalid"));
-    row.querySelectorAll<HTMLElement>("[tabindex]").forEach((element) => element.removeAttribute("tabindex"));
+    row.querySelectorAll<HTMLElement>("[tabindex]:not(.date-button)").forEach((element) => element.removeAttribute("tabindex"));
     row.querySelectorAll<HTMLInputElement>("input[type='text']").forEach((input) => {
       // Empty as it came, too, so an added row holds nothing to lose.
       input.defaultValue = "";
@@ -1315,7 +1426,7 @@ function navigate(table: HTMLTableElement): void {
       if (shown && shown.textContent !== number) {
         shown.textContent = number;
       }
-      row.querySelectorAll<HTMLInputElement>("input[aria-label]").forEach((input) => {
+      row.querySelectorAll<HTMLElement>("input[aria-label], button[aria-label]").forEach((input) => {
         const label = input.getAttribute("aria-label") ?? "";
         const renamed = label.replace(/\d+$/, number);
         if (renamed !== label) {
