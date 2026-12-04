@@ -366,6 +366,7 @@ pub(super) async fn create(
             return bad_request();
         };
         table.columns = columns;
+        table.unsaved = sent.holds_input(&current);
         if sent.action == Action::MoreRows {
             if table.can_grow() {
                 match entries::new_ids(&state.pool, entry_table::EMPTY_ROWS).await {

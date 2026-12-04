@@ -307,6 +307,36 @@ async fn a_table_without_filled_rows_is_explained(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_table_coming_back_with_unstored_input_says_so(pool: PgPool) {
+    const UNSAVED: &str = "novalidate data-unsaved>";
+    let list = new_case(&pool, 2026).await;
+    let page = get(&pool, &list).await.body;
+    assert!(page.contains("novalidate>"));
+    assert!(!page.contains(UNSAVED));
+    let ids = row_ids(&page);
+
+    let more = |table: String| format!("{table}&action=more");
+    let typed = row(&ids[0], "", "1.2.", "-12,5", "Porto");
+    let empty = row(&ids[0], "", "", "", "");
+    assert!(
+        post(&pool, &list, &more(typed.clone()))
+            .await
+            .body
+            .contains(UNSAVED)
+    );
+    assert!(
+        !post(&pool, &list, &more(empty.clone()))
+            .await
+            .body
+            .contains(UNSAVED)
+    );
+    let wrong = row(&ids[0], "", "1.2.2025", "-12,5", "Porto");
+    assert!(post(&pool, &list, &wrong).await.body.contains(UNSAVED));
+    // Nothing to store is nothing to lose.
+    assert!(!post(&pool, &list, &empty).await.body.contains(UNSAVED));
+}
+
+#[sqlx::test]
 async fn two_entries_are_listed_with_their_totals(pool: PgPool) {
     let list = new_case(&pool, 2026).await;
     add(

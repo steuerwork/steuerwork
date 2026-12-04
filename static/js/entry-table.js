@@ -402,6 +402,8 @@ function gridTarget(cell) {
     return cell.querySelector("a[href], input:not([type='hidden'])") ?? cell;
 }
 const isText = (element) => element instanceof HTMLInputElement && element.type === "text";
+/** Sent by the grid on the table after a change it made itself, such as a paste. */
+const CHANGED = "sheet-change";
 function navigate(table) {
     const body = table.tBodies[0];
     const sheet = table.closest(".sheet");
@@ -879,6 +881,8 @@ function navigate(table) {
         row.querySelectorAll(".cell-invalid").forEach((cell) => cell.classList.remove("cell-invalid"));
         row.querySelectorAll("[tabindex]").forEach((element) => element.removeAttribute("tabindex"));
         row.querySelectorAll("input[type='text']").forEach((input) => {
+            // Empty as it came, too, so an added row holds nothing to lose.
+            input.defaultValue = "";
             input.value = "";
             input.removeAttribute("aria-invalid");
             // Only the column's explanation stays; messages belong to the row copied.
@@ -955,6 +959,7 @@ function navigate(table) {
         }
         undone.length = 0;
         showHistory();
+        table.dispatchEvent(new Event(CHANGED));
     };
     /**
      * Records what was typed into the active cell, in its usual form, if it
@@ -1338,8 +1343,55 @@ function navigate(table) {
     update();
     new ResizeObserver(update).observe(sheet);
 }
+// Leaving the page with input that isn't saved asks first, with the
+// browser's own question: when a cell or Storno tick differs from what the
+// page came with, a row with values the page came with was removed, or the
+// server sent the table back with input not stored yet (data-unsaved).
+// Undoing everything asks nothing again. The listener is added only once
+// something changed, so an untouched page can stay in the browser's
+// back/forward cache. Saving the table doesn't ask.
+function warnBeforeLeaving(table) {
+    const form = table.closest("form");
+    const body = table.tBodies[0];
+    if (!form || !body) {
+        return;
+    }
+    const filled = Array.from(body.rows).filter((row) => Array.from(row.querySelectorAll("input[type='text']")).some((input) => input.defaultValue !== ""));
+    const unsaved = () => form.hasAttribute("data-unsaved") ||
+        filled.some((row) => !row.isConnected) ||
+        Array.from(body.querySelectorAll("input")).some((input) => input.type === "checkbox" ? input.checked !== input.defaultChecked : input.type === "text" && input.value !== input.defaultValue);
+    let saving = false;
+    const ask = (event) => {
+        if (!saving && unsaved()) {
+            event.preventDefault();
+            // Older browsers ask only when this is set.
+            event.returnValue = "";
+        }
+    };
+    let armed = false;
+    const arm = () => {
+        if (!armed) {
+            armed = true;
+            addEventListener("beforeunload", ask);
+        }
+    };
+    form.addEventListener("input", arm);
+    form.addEventListener("change", arm);
+    table.addEventListener(CHANGED, arm);
+    if (form.hasAttribute("data-unsaved")) {
+        arm();
+    }
+    form.addEventListener("submit", () => {
+        saving = true;
+    });
+    // Back on this page from the next one, nothing is being saved.
+    addEventListener("pageshow", () => {
+        saving = false;
+    });
+}
 for (const table of document.querySelectorAll("table.entry-table")) {
     enhance(table);
     formatOnLeaving(table);
     navigate(table);
+    warnBeforeLeaving(table);
 }

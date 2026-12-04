@@ -145,7 +145,7 @@
         </dd>
       </dl>
     </aside>
-    <form class="sheet" id="entry-table" method="post" action="{{ list_url }}" novalidate>
+    <form class="sheet" id="entry-table" method="post" action="{{ list_url }}" novalidate{% if table.unsaved %} data-unsaved{% endif %}>
       {#- Shown by the script only while the table is a grid. #}
       <div class="sheet-tools" id="sheet-tools" role="toolbar" aria-label="Zeilen" focusgroup="toolbar wrap" hidden>
         <button type="button" data-action="insert" aria-label="Zeile einfügen" aria-keyshortcuts="Alt+Insert" title="Leere Zeile unter der aktuellen einfügen (Alt+Einfg)">

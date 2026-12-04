@@ -2,7 +2,7 @@
 //
 // Every test creates its own case, since the test database outlives a run.
 
-import type { Page } from "@playwright/test";
+import type { Dialog, Page } from "@playwright/test";
 import { expect, expectNoAxeViolations, test } from "./fixtures";
 
 /** Creates a case for 2026 and opens its receipts and expenses. */
@@ -984,6 +984,75 @@ test.describe("rows and undo", () => {
     await expect(tool(page, "Wiederholen")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.locator("summary", { hasText: "Tastatur" })).toBeFocused();
+  });
+});
+
+test.describe("leaving with unsaved input", () => {
+  /** Clicks the Berechnung link and answers the question about leaving, if one comes. */
+  async function leave(page: Page, stay: boolean) {
+    const asked: string[] = [];
+    const answer = (dialog: Dialog) => {
+      asked.push(dialog.type());
+      void (stay ? dialog.dismiss() : dialog.accept());
+    };
+    page.on("dialog", answer);
+    await page.getByRole("link", { name: "Berechnung" }).first().click();
+    await expect.poll(() => asked).toEqual(["beforeunload"]);
+    page.off("dialog", answer);
+  }
+
+  test("asks first; typing nothing, taking it back or saving doesn't", async ({ page }) => {
+    await openNewCase(page);
+    const description = cell(page, "Beschreibung", 1);
+    await description.focus();
+    await page.keyboard.type("Porto");
+    await leave(page, true);
+    await expect(page).toHaveURL(/\/entries$/);
+    await expect(description).toHaveValue("Porto");
+
+    // Deleted again: nothing to lose.
+    await description.fill("");
+    await page.getByRole("link", { name: "Berechnung" }).first().click();
+    await expect(page).toHaveURL(/\/calculation$/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/entries$/);
+    await fillEntry(page, "Ausgabe", "02.01.2026", "5", "Porto");
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: "1 neue Zahlung gespeichert" })).toBeVisible();
+  });
+
+  test("a pasted value and a ticked Storno count as unsaved too", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
+    await page.getByRole("checkbox", { name: "Stornieren, Zeile 1" }).check();
+    await leave(page, true);
+    await page.getByRole("checkbox", { name: "Stornieren, Zeile 1" }).uncheck();
+
+    await page.evaluate(() => {
+      const field = document.createElement("textarea");
+      field.id = "clip";
+      field.value = "Miete";
+      document.body.append(field);
+      field.select();
+    });
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.evaluate(() => document.getElementById("clip")?.remove());
+    await cell(page, "Beschreibung", 2).focus();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(cell(page, "Beschreibung", 2)).toHaveValue("Miete");
+    await leave(page, false);
+    await expect(page).toHaveURL(/\/calculation$/);
+  });
+
+  test("a table sent back with errors holds unsaved input", async ({ page }) => {
+    await openNewCase(page);
+    await fillEntry(page, "Einnahme", "15.03.2025", "100", "Honorar");
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.locator(".error-summary")).toBeFocused();
+    await cell(page, "Beschreibung", 2).click();
+    await leave(page, true);
+    await expect(cell(page, "Beschreibung", 1)).toHaveValue("Honorar");
   });
 });
 

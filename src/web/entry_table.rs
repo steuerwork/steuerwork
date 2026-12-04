@@ -177,6 +177,9 @@ pub(super) struct EntryTable {
     pub(super) columns: EntryColumns,
     /// What the last saving stored, as a sentence.
     pub(super) saved: Option<String>,
+    /// The table came back from the server with input that isn't stored,
+    /// so leaving the page would lose it.
+    pub(super) unsaved: bool,
 }
 
 impl EntryTable {
@@ -416,6 +419,35 @@ impl Sent {
             table.rows.push(row);
         }
         Some(table)
+    }
+}
+
+impl Sent {
+    /// Whether the table as sent holds input that isn't stored: a filled
+    /// new row, a Storno tick, or a saved row typed otherwise than it is
+    /// shown when stored. Rows stored by an earlier sending of this table
+    /// count as stored.
+    pub(super) fn holds_input(&self, current: &[Current]) -> bool {
+        let stored: HashMap<EntryId, &Current> =
+            current.iter().map(|saved| (saved.id, saved)).collect();
+        let cells = |row: &SentRow| {
+            [&row.reference, &row.date, &row.amount, &row.description]
+                .map(|cell| cell.trim().to_owned())
+        };
+        let ticked = self
+            .cancel
+            .iter()
+            .any(|id| stored.get(id).is_some_and(|saved| !saved.version.cancelled));
+        ticked
+            || self.rows.iter().any(|sent| match stored.get(&sent.id) {
+                None => cells(sent).iter().any(|cell| !cell.is_empty()),
+                Some(saved) if saved.version.cancelled => false,
+                Some(saved) => {
+                    let mut shown = TableRow::default();
+                    shown.show(&saved.version.entry);
+                    cells(sent) != [shown.reference, shown.date, shown.amount, shown.description]
+                }
+            })
     }
 }
 
@@ -697,6 +729,42 @@ mod tests {
                 cancelled,
             },
         }
+    }
+
+    #[test]
+    fn input_not_yet_stored_is_recognised() {
+        let current = [stored(ID1, 1, false)];
+        let holds = |fields: Vec<(String, String)>| read(&fields).unwrap().holds_input(&current);
+        let saved = |amount: &str| row(ID1, "1", "", "01.02.2026", amount, "Software");
+        let blank = new(ID2, "", " ", "", "");
+
+        assert!(
+            !holds([saved("-49,90"), blank.clone()].concat()),
+            "nothing typed"
+        );
+        assert!(
+            holds([saved("-49,91"), blank.clone()].concat()),
+            "a saved row changed"
+        );
+        assert!(
+            holds([saved("-49,90"), new(ID2, "", "", "", "Porto")].concat()),
+            "a new row filled"
+        );
+        assert!(
+            holds([saved("-49,90"), blank.clone(), pairs(&[("cancel", ID1)])].concat()),
+            "a Storno ticked"
+        );
+        // A new row stored by an earlier sending of the same table.
+        let again = [row(ID1, "", "", "1.2.2026", "-49,90", "Software"), blank].concat();
+        assert!(holds(again.clone()), "typed otherwise than stored");
+        let same = [row(ID1, "", "", "01.02.2026", "-49,90", "Software")].concat();
+        assert!(!holds(same), "as stored");
+        let cancelled = [stored(ID1, 2, true)];
+        let sent = read(&[saved("-1,00"), pairs(&[("cancel", ID1)])].concat()).unwrap();
+        assert!(
+            !sent.holds_input(&cancelled),
+            "a cancelled row only shows what is stored"
+        );
     }
 
     #[test]

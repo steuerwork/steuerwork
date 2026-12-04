@@ -41,6 +41,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Rückgängig and Wiederholen (Ctrl+Z, Ctrl+Y) step back and forth through typing, pasting, clearing, Storno ticks and rows until the table is saved.
 - Alt+Einfg and Alt+Entf insert and remove rows from the keyboard; Entf empties the selected cells.
 - With JavaScript, „Weitere Zeilen“ adds rows without reloading the page, and Enter in the last row adds one.
+- Leaving the Einnahmen und Ausgaben page with changes in the table that aren't saved yet asks first. Saving, or taking every change back, asks nothing.
 - Amounts in forms are shown with thousands separators, such as 1.200,00.
 - A payment may name its Belegnummer, such as an invoice number. The list, the entry page with its history and the correction form show it.
 - A payment needs a description or a Belegnummer, not both: the document says what was paid. A payment without a description is listed by its Belegnummer.
