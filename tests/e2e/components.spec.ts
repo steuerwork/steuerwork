@@ -46,4 +46,15 @@ test.describe("on a 320 px wide screen", () => {
       expect(width).toBeLessThanOrEqual(320);
     });
   }
+
+  // Stacked, each value has its label above it in the same cell. A line
+  // through the cell would run through the label as well.
+  test("a cancelled row strikes through its values, not their labels", async ({ page }) => {
+    await page.goto(GUIDE);
+    const cell = page.locator("#editable-table .row-cancelled .cell-text").first();
+    await expect(cell.locator(".cell-label")).toBeVisible();
+    const line = (element: Element) => getComputedStyle(element).textDecorationLine;
+    expect(await cell.evaluate(line)).toBe("none");
+    expect(await cell.locator(".cell-value").evaluate(line)).toBe("line-through");
+  });
 });

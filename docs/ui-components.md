@@ -609,7 +609,7 @@ A data table of result lines with a `tfoot` total row, set apart by weight and a
 
 The way to enter and change many like values. Without JavaScript it is a native table with one labelled control per cell and an all-or-nothing save; with JavaScript it becomes a spreadsheet-like grid (one tab stop, selection, copy and paste, fill, insert and remove rows, undo and redo). Below 44 rem of its container each row becomes a card with visible labels.
 
-Parts that belong to it and are not used elsewhere: column headings with [icon links](#icon-link) to the [column help](#column-help) (`.col-head`), row headers with the row number and a history link (`.row-head`), cells (`.cell`, `.cell-invalid`, `.cell-error` bubble, `.cell-label` for the stacked view, `.cell-text` for read-only cells), the Storno checkbox (`.storno`), the [toolbar](#toolbar) „Zeilen“, the keyboard help (`details.sheet-keys`), the column separators (`.col-separator`, script only) and the date button (`.date-field`, `.date-button`, script only).
+Parts that belong to it and are not used elsewhere: column headings with [icon links](#icon-link) to the [column help](#column-help) (`.col-head`), row headers with the row number and a history link (`.row-head`), cells (`.cell`, `.cell-invalid`, `.cell-error` bubble, `.cell-label` for the stacked view, `.cell-text` for read-only cells, with the value in `.cell-value`), the Storno checkbox (`.storno`), the [toolbar](#toolbar) „Zeilen“, the keyboard help (`details.sheet-keys`), the column separators (`.col-separator`, script only) and the date button (`.date-field`, `.date-button`, script only).
 
 - Use it for any list of like records the user types or pastes: payments now, later assets or trips. Don't build a second grid; generalise this one when the second list arrives.
 - Each control is named by column and row (`aria-label="Betrag in Euro, Zeile 3"`) and described by its column help.
@@ -736,8 +736,7 @@ Found while scanning on 2026-12-04. Each item is a small change of its own.
 
 1. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
 2. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-3. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-4. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+3. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

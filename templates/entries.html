@@ -232,10 +232,10 @@
                 {% if let Some(error) = row.row_error %}<span class="cell-error" id="row-{{ n }}-error">{{ error }}</span>{% endif %}
               </th>
               {% if row.is_cancelled() %}
-              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Beleg-Nr.</span>{{ row.reference }}<input type="hidden" name="reference" value="{{ row.reference }}"></td>
-              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Zahlungsdatum</span>{{ row.date }}<input type="hidden" name="date" value="{{ row.date }}"></td>
-              <td class="cell cell-text numeric"><span class="cell-label" aria-hidden="true">Betrag in Euro</span>{{ row.amount }}<input type="hidden" name="amount" value="{{ row.amount }}"></td>
-              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Beschreibung</span>{{ row.description }}<input type="hidden" name="description" value="{{ row.description }}"></td>
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Beleg-Nr.</span><span class="cell-value">{{ row.reference }}</span><input type="hidden" name="reference" value="{{ row.reference }}"></td>
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Zahlungsdatum</span><span class="cell-value">{{ row.date }}</span><input type="hidden" name="date" value="{{ row.date }}"></td>
+              <td class="cell cell-text numeric"><span class="cell-label" aria-hidden="true">Betrag in Euro</span><span class="cell-value">{{ row.amount }}</span><input type="hidden" name="amount" value="{{ row.amount }}"></td>
+              <td class="cell cell-text"><span class="cell-label" aria-hidden="true">Beschreibung</span><span class="cell-value">{{ row.description }}</span><input type="hidden" name="description" value="{{ row.description }}"></td>
               <td class="cell cell-storno">storniert</td>
               {% else %}
               <td class="cell{% if row.reference_error.is_some() %} cell-invalid{% endif %}">

@@ -1333,7 +1333,9 @@ html:has(.entry-table) {
   color: var(--sw-text-muted);
 }
 
-.entry-table .row-cancelled .cell-text {
+/* Only the value is struck through: a line on the cell would also run
+   through the label that the stacked view shows above it. */
+.entry-table .row-cancelled .cell-value {
   text-decoration: line-through;
 }
 
