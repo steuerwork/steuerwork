@@ -308,6 +308,11 @@ function formatOnLeaving(table) {
         }
     });
 }
+/** The columns with values, Beleg-Nr. to Beschreibung, which a range covers. */
+const FIRST_VALUE = 1;
+const LAST_VALUE = 4;
+/** How long a range has to stay unchanged before it is announced. */
+const ANNOUNCE_DELAY = 400;
 /** The element of a cell that takes focus: its control or link, or the cell. */
 function gridTarget(cell) {
     return cell.querySelector("a[href], input:not([type='hidden'])") ?? cell;
@@ -334,6 +339,108 @@ function navigate(table) {
     };
     const at = (row, column) => body.rows[row]?.cells[column] ?? null;
     const targets = () => Array.from(body.rows).flatMap((row) => Array.from(row.cells, gridTarget));
+    const positionOf = (element) => {
+        const cell = cellOf(element);
+        return cell ? [cell.parentElement.sectionRowIndex, cell.cellIndex] : null;
+    };
+    const isValue = (column) => column >= FIRST_VALUE && column <= LAST_VALUE;
+    const lastRow = () => body.rows.length - 1;
+    // A range of several cells: from its anchor to its corner. The active
+    // cell keeps focus and the range is announced, as in spreadsheets.
+    const status = document.getElementById("sheet-status");
+    const names = Array.from(table.querySelectorAll("thead th"), (header) => (header.querySelector(".col-name") ?? header).textContent?.trim() ?? "");
+    let anchor = null;
+    let corner = null;
+    let marked = [];
+    let announcing = 0;
+    const range = () => {
+        if (!anchor || !corner || (anchor[0] === corner[0] && anchor[1] === corner[1])) {
+            return null;
+        }
+        return {
+            top: Math.min(anchor[0], corner[0]),
+            bottom: Math.max(anchor[0], corner[0]),
+            left: Math.min(anchor[1], corner[1]),
+            right: Math.max(anchor[1], corner[1]),
+        };
+    };
+    const describe = (chosen) => {
+        const rows = chosen.top === chosen.bottom ? `Zeile ${chosen.top + 1}` : `Zeilen ${chosen.top + 1} bis ${chosen.bottom + 1}`;
+        const columns = chosen.left === chosen.right
+            ? `Spalte ${names[chosen.left]}`
+            : `Spalten ${names[chosen.left]} bis ${names[chosen.right]}`;
+        const allRows = chosen.top === 0 && chosen.bottom === lastRow();
+        const allColumns = chosen.left === FIRST_VALUE && chosen.right === LAST_VALUE;
+        if (allRows && allColumns) {
+            return "Alle Zeilen ausgewählt";
+        }
+        return allRows ? `${columns} ausgewählt` : allColumns ? `${rows} ausgewählt` : `${columns}, ${rows} ausgewählt`;
+    };
+    const announce = (text) => {
+        clearTimeout(announcing);
+        if (!status) {
+            return;
+        }
+        if (!text) {
+            status.textContent = "";
+            return;
+        }
+        // Only once the range rests, so moving it doesn't flood the speech.
+        announcing = setTimeout(() => {
+            status.textContent = text;
+        }, ANNOUNCE_DELAY);
+    };
+    /** Marks the cells of the range, and only those. */
+    const mark = () => {
+        for (const cell of marked) {
+            cell.removeAttribute("aria-selected");
+            cell.classList.remove("is-selected", "range-top", "range-bottom", "range-start", "range-end");
+        }
+        marked = [];
+        const chosen = range();
+        if (!chosen) {
+            announce("");
+            return;
+        }
+        for (let row = chosen.top; row <= chosen.bottom; row += 1) {
+            for (let column = chosen.left; column <= chosen.right; column += 1) {
+                const cell = at(row, column);
+                if (!cell) {
+                    continue;
+                }
+                cell.setAttribute("aria-selected", "true");
+                cell.classList.add("is-selected");
+                cell.classList.toggle("range-top", row === chosen.top);
+                cell.classList.toggle("range-bottom", row === chosen.bottom);
+                cell.classList.toggle("range-start", column === chosen.left);
+                cell.classList.toggle("range-end", column === chosen.right);
+                marked.push(cell);
+            }
+        }
+        announce(describe(chosen));
+    };
+    const choose = (from, to) => {
+        anchor = from;
+        corner = to;
+        mark();
+    };
+    /** Moves focus to the cell at `position`, scrolled into view. */
+    const reach = (position) => {
+        const cell = at(...position);
+        const target = cell ? gridTarget(cell) : null;
+        if (target) {
+            target.focus({ preventScroll: true });
+            target.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+    };
+    /** The range's start for extending it: its anchor, or the active cell. */
+    const start = () => {
+        if (anchor) {
+            return anchor;
+        }
+        const position = positionOf(active);
+        return position && isValue(position[1]) ? position : null;
+    };
     const setMode = (next) => {
         mode = next;
         table.toggleAttribute("data-editing", next !== "select");
@@ -365,6 +472,7 @@ function navigate(table) {
         const all = targets();
         if (on) {
             table.setAttribute("role", "grid");
+            table.setAttribute("aria-multiselectable", "true");
             if (keys) {
                 keys.hidden = false;
             }
@@ -383,7 +491,9 @@ function navigate(table) {
             }
         }
         else {
+            choose(null, null);
             table.removeAttribute("role");
+            table.removeAttribute("aria-multiselectable");
             table.removeAttribute("aria-describedby");
             table.removeAttribute("data-editing");
             if (keys) {
@@ -392,8 +502,51 @@ function navigate(table) {
             all.forEach((target) => target.removeAttribute("tabindex"));
         }
     };
+    // Shift+click extends the range to the clicked cell; focus stays.
+    table.addEventListener("mousedown", (event) => {
+        const position = on && event.shiftKey && event.button === 0 ? positionOf(event.target) : null;
+        const from = position ? start() : null;
+        if (!position || !from || (event.target instanceof Element && event.target.closest(".icon-link"))) {
+            return;
+        }
+        event.preventDefault();
+        choose(from, [position[0], Math.min(Math.max(position[1], FIRST_VALUE), LAST_VALUE)]);
+    });
+    // A click on a column heading selects the column, on a row number the
+    // row; with Shift from the range's anchor. Their links stay links.
+    table.addEventListener("click", (event) => {
+        const element = event.target instanceof Element ? event.target : null;
+        const header = element?.closest("th");
+        if (!on || !header || element?.closest(".icon-link, .col-separator") || event.button !== 0) {
+            return;
+        }
+        const from = event.shiftKey ? start() : null;
+        if (header.parentElement?.parentElement === table.tHead) {
+            const column = header.cellIndex;
+            if (!isValue(column)) {
+                return;
+            }
+            if (from) {
+                choose([0, from[1]], [lastRow(), column]);
+                return;
+            }
+            reach([0, column]);
+            choose([0, column], [lastRow(), column]);
+            return;
+        }
+        const row = positionOf(header)?.[0];
+        if (row === undefined) {
+            return;
+        }
+        if (from) {
+            choose([from[0], FIRST_VALUE], [row, LAST_VALUE]);
+            return;
+        }
+        reach([row, FIRST_VALUE]);
+        choose([row, FIRST_VALUE], [row, LAST_VALUE]);
+    });
     table.addEventListener("pointerdown", (event) => {
-        if (!on) {
+        if (!on || event.shiftKey) {
             return;
         }
         if (event.target === active && isText(active) && mode === "select") {
@@ -411,6 +564,9 @@ function navigate(table) {
         if (!target || target !== event.target) {
             return;
         }
+        // Moving to another cell ends a range; selecting rows or columns sets
+        // theirs after moving.
+        choose(null, null);
         makeActive(target);
         before = isText(target) ? target.value : "";
         if (pointing && isText(target)) {
@@ -423,6 +579,7 @@ function navigate(table) {
     table.addEventListener("input", (event) => {
         if (on && event.target === active && mode === "select") {
             setMode("type");
+            choose(null, null);
         }
     });
     table.addEventListener("keydown", (event) => {
@@ -443,10 +600,27 @@ function navigate(table) {
             case "ArrowDown":
             case "ArrowLeft":
             case "ArrowRight": {
-                if (!plain || event.shiftKey || mode === "edit") {
+                if (!plain || mode === "edit") {
                     return;
                 }
                 const sideways = event.key === "ArrowLeft" ? -forward : event.key === "ArrowRight" ? forward : 0;
+                if (event.shiftKey) {
+                    // Extends the range; the active cell stays.
+                    const from = mode === "select" ? start() : null;
+                    if (!from) {
+                        return;
+                    }
+                    event.preventDefault();
+                    const [cornerRow, cornerColumn] = corner ?? from;
+                    const down = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+                    const next = [
+                        Math.min(Math.max(cornerRow + down, 0), lastRow()),
+                        Math.min(Math.max(cornerColumn + sideways, FIRST_VALUE), LAST_VALUE),
+                    ];
+                    choose(from, next);
+                    at(...next)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+                    return;
+                }
                 to = sideways === 0 ? at(row + (event.key === "ArrowDown" ? 1 : -1), column) : at(row, column + sideways);
                 break;
             }
@@ -496,6 +670,25 @@ function navigate(table) {
                     return;
                 }
                 break;
+            }
+            case " ": {
+                // Shift+Space selects whole rows, Ctrl+Space whole columns: those
+                // of the range, or of the active cell.
+                if (mode !== "select" || event.altKey || event.metaKey || event.shiftKey === event.ctrlKey) {
+                    return;
+                }
+                if (event.shiftKey) {
+                    event.preventDefault();
+                    choose([anchor?.[0] ?? row, FIRST_VALUE], [corner?.[0] ?? row, LAST_VALUE]);
+                    return;
+                }
+                const from = start();
+                if (!from) {
+                    return;
+                }
+                event.preventDefault();
+                choose([0, from[1]], [lastRow(), corner?.[1] ?? from[1]]);
+                return;
             }
             case "F2": {
                 if (text && mode === "select") {

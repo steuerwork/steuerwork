@@ -1365,6 +1365,47 @@ html:has(.entry-table) {
   outline-offset: calc(-1 * var(--sw-focus-ring-width));
 }
 
+/* Selected cells: tinted, and the range outlined at its edges, so it
+   shows by shape as well as by colour. The active cell keeps its focus
+   ring. Headings that select a column or row show a pointer. */
+.entry-table [aria-selected="true"] {
+  background: var(--sw-primary-soft);
+}
+
+.entry-table .is-selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 0 solid var(--sw-primary);
+}
+
+.entry-table .range-top::after {
+  border-block-start-width: 2px;
+}
+
+.entry-table .range-bottom::after {
+  border-block-end-width: 2px;
+}
+
+.entry-table .range-start::after {
+  border-inline-start-width: 2px;
+}
+
+.entry-table .range-end::after {
+  border-inline-end-width: 2px;
+}
+
+.entry-table[role="grid"] :is(thead th:nth-child(n + 2):nth-child(-n + 5), tbody th) {
+  cursor: pointer;
+}
+
+@media (forced-colors: active) {
+  .entry-table .is-selected::after {
+    border-color: Highlight;
+  }
+}
+
 .entry-table .numeric input {
   text-align: end;
   font-variant-numeric: tabular-nums;

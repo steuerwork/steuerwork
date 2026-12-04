@@ -410,6 +410,11 @@ for (const scheme of ["light", "dark"] as const) {
       await page.locator("summary", { hasText: "Tastatur" }).click();
       await expect(page.getByText("ersetzt den Inhalt der Zelle")).toBeVisible();
       await expectNoAxeViolations(page);
+      await cell(page, "Zahlungsdatum", 1).focus();
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Shift+ArrowRight");
+      await expect(page.locator("table.entry-table [aria-selected='true']")).toHaveCount(4);
+      await expectNoAxeViolations(page);
 
       await cell(page, "Betrag in Euro", 2).fill("12,505");
       await page.getByRole("button", { name: "Zahlungen speichern" }).click();
@@ -571,6 +576,84 @@ test.describe("moving between cells", () => {
     await page.keyboard.press("ArrowDown");
     await expect(cell(page, "Zahlungsdatum", 2)).toBeFocused();
     await expect(date).toHaveValue("03.02.2026");
+  });
+});
+
+test.describe("selecting cells", () => {
+  const selected = (page: Page) => page.locator("table.entry-table [aria-selected='true']");
+  const status = (page: Page) => page.locator("#sheet-status");
+
+  test("Shift and the arrow keys select a range, which is announced", async ({ page }) => {
+    await openNewCase(page);
+    await expect(page.getByRole("grid")).toHaveAttribute("aria-multiselectable", "true");
+    await cell(page, "Zahlungsdatum", 2).focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(selected(page)).toHaveCount(6);
+    // The active cell keeps focus; the range is announced once it rests.
+    await expect(cell(page, "Zahlungsdatum", 2)).toBeFocused();
+    await expect(status(page)).toHaveText("Spalten Zahlungsdatum bis Betrag, Zeilen 2 bis 4 ausgewählt");
+    // Never beyond the value columns.
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(selected(page)).toHaveCount(9);
+    await expect(page.locator("#row-2 td").last()).not.toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Shift+ArrowUp");
+    await page.keyboard.press("Shift+ArrowUp");
+    await expect(status(page)).toHaveText("Spalten Zahlungsdatum bis Beschreibung, Zeile 2 ausgewählt");
+    // A plain move ends it.
+    await page.keyboard.press("ArrowDown");
+    await expect(cell(page, "Zahlungsdatum", 3)).toBeFocused();
+    await expect(selected(page)).toHaveCount(0);
+    await expect(status(page)).toHaveText("");
+  });
+
+  test("Shift+Space selects rows, Ctrl+Space columns, Shift+click extends", async ({ page }) => {
+    await openNewCase(page);
+    const rows = await page.locator("table.entry-table tbody tr").count();
+    await cell(page, "Betrag in Euro", 2).focus();
+    await page.keyboard.press("Shift+Space");
+    await expect(selected(page)).toHaveCount(4);
+    await expect(status(page)).toHaveText("Zeile 2 ausgewählt");
+    await expect(cell(page, "Betrag in Euro", 2)).toHaveValue("");
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(status(page)).toHaveText("Zeilen 2 bis 3 ausgewählt");
+    await page.keyboard.press("Control+Space");
+    await expect(selected(page)).toHaveCount(4 * rows);
+    await expect(status(page)).toHaveText("Alle Zeilen ausgewählt");
+
+    await cell(page, "Beleg-Nr.", 1).click();
+    await expect(selected(page)).toHaveCount(0);
+    await cell(page, "Zahlungsdatum", 3).click({ modifiers: ["Shift"] });
+    await expect(cell(page, "Beleg-Nr.", 1)).toBeFocused();
+    await expect(selected(page)).toHaveCount(6);
+    await expect(status(page)).toHaveText("Spalten Beleg-Nr. bis Zahlungsdatum, Zeilen 1 bis 3 ausgewählt");
+  });
+
+  test("a click on a heading or row number selects its column or row; their links still lead on", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
+    const rows = await page.locator("table.entry-table tbody tr").count();
+    const heading = page.locator("table.entry-table thead th").nth(3);
+    await heading.click({ position: { x: 8, y: 8 } });
+    await expect(selected(page)).toHaveCount(rows);
+    await expect(status(page)).toHaveText("Spalte Betrag ausgewählt");
+    await expect(cell(page, "Betrag in Euro", 1)).toBeFocused();
+    await page.locator("table.entry-table thead th").nth(4).click({ position: { x: 8, y: 8 }, modifiers: ["Shift"] });
+    await expect(status(page)).toHaveText("Spalten Betrag bis Beschreibung ausgewählt");
+
+    await page.locator("#row-3 th").click();
+    await expect(cell(page, "Beleg-Nr.", 3)).toBeFocused();
+    await expect(status(page)).toHaveText("Zeile 3 ausgewählt");
+    await page.locator("#row-1 th").click({ position: { x: 4, y: 4 }, modifiers: ["Shift"] });
+    await expect(status(page)).toHaveText("Zeilen 1 bis 3 ausgewählt");
+
+    await heading.getByRole("link", { name: "Erklärung" }).click();
+    await expect(page).toHaveURL(/#help-amount$/);
+    await page.locator("#row-1 th").getByRole("link", { name: "Verlauf" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Einnahmen und Ausgaben");
   });
 });
 

@@ -32,6 +32,8 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - With JavaScript, the table is used like a spreadsheet: arrow keys, Tab, Enter, Home and End move between cells, and Tab reaches the table at the cell last used.
 - Typing into a selected cell replaces its value, F2 or Enter edits it in place, and Escape puts back what the cell held before. Enter in the table no longer saves; the button does.
 - All keys of the table are listed under „Tastatur“ above it, folded away until opened.
+- With JavaScript, several cells of the table can be selected: Shift with the arrow keys or a click, whole rows with Shift+Space or a click on the row number.
+- Whole columns are selected with Ctrl+Space or a click on the column heading. Screen readers hear what is selected.
 - Amounts in forms are shown with thousands separators, such as 1.200,00.
 - A payment may name its Belegnummer, such as an invoice number. The list, the entry page with its history and the correction form show it.
 - A payment needs a description or a Belegnummer, not both: the document says what was paid. A payment without a description is listed by its Belegnummer.

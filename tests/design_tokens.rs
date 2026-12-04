@@ -33,6 +33,13 @@ const PAIRS: &[(&str, &str, f64)] = &[
     ("on-primary", "primary", TEXT),
     ("on-primary", "primary-hover", TEXT),
     ("on-primary-soft", "primary-soft", TEXT),
+    // Selected cells of the entry table are tinted primary-soft, outlined
+    // in primary; their values, links and marks must stay readable.
+    ("text", "primary-soft", TEXT),
+    ("text-muted", "primary-soft", TEXT),
+    ("link", "primary-soft", TEXT),
+    ("danger", "primary-soft", NON_TEXT),
+    ("primary", "primary-soft", NON_TEXT),
     ("on-danger-action", "danger-action", TEXT),
     ("on-danger-action", "danger-action-hover", TEXT),
     ("success", "success-bg", TEXT),

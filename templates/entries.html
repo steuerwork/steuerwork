@@ -172,8 +172,15 @@
           <dd>übernehmen und eine Zeile tiefer, mit <kbd>Umschalt</kbd> höher; gespeichert wird erst mit „Zahlungen speichern“</dd>
           <dt><kbd>Escape</kbd></dt>
           <dd>vorigen Inhalt der Zelle wiederherstellen</dd>
+          <dt><kbd>Umschalt</kbd>+<kbd>Pfeiltasten</kbd>, <kbd>Umschalt</kbd>+Klick</dt>
+          <dd>mehrere Zellen auswählen</dd>
+          <dt><kbd>Umschalt</kbd>+<kbd>Leertaste</kbd>, Klick auf die Zeilennummer</dt>
+          <dd>ganze Zeilen auswählen</dd>
+          <dt><kbd>Strg</kbd>+<kbd>Leertaste</kbd>, Klick auf die Spaltenüberschrift</dt>
+          <dd>ganze Spalten auswählen</dd>
         </dl>
       </details>
+      <span id="sheet-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></span>
       <span id="sheet-keys-short" hidden>Pfeiltasten wechseln die Zelle, die Eingabetaste ändert sie. Alle Tasten unter „Tastatur“ über der Tabelle.</span>
       <div class="sheet-scroll{% if table.columns.widened() %} is-wide{% endif %}" role="region" aria-labelledby="payments-title">
         <table class="entry-table" data-column-min="{{ table.column_min() }}" data-tax-year="{{ year }}">
