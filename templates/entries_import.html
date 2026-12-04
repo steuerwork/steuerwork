@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "figures.html" as figures %}
 {% import "messages.html" as messages %}
 {% import "fields.html" as fields %}
 
@@ -193,16 +194,7 @@
   {% if let Some(line) = preview.skipped_until %}
   <p>Gelesen ab Zeile {{ line }}; die Überschrift und alles darüber nicht.</p>
   {% endif %}
-  <dl class="totals">
-    <div>
-      <dt>Einnahmen</dt>
-      <dd><span class="amount">{{ preview.receipts }}</span> aus {{ preview.receipt_count }} {% if preview.receipt_count == 1 %}Zeile{% else %}Zeilen{% endif %}</dd>
-    </div>
-    <div>
-      <dt>Ausgaben</dt>
-      <dd><span class="amount">{{ preview.expenses }}</span> aus {{ preview.expense_count }} {% if preview.expense_count == 1 %}Zeile{% else %}Zeilen{% endif %}</dd>
-    </div>
-  </dl>
+  {% call figures::receipts_and_expenses(preview.receipts, preview.receipt_count, preview.expenses, preview.expense_count, "Zeile", "Zeilen") %}{% endcall %}
   <p class="totals-note">Summen der Zahlungen, die übernommen werden.</p>
   {% if preview.duplicates > 0 %}
   <p>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "figures.html" as figures %}
 {% import "messages.html" as messages %}
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}Einnahmen und Ausgaben{% endblock %}
@@ -77,16 +78,7 @@
 
 <section class="card" aria-labelledby="totals-title">
   <h2 id="totals-title">Summen</h2>
-  <dl class="totals">
-    <div>
-      <dt>Einnahmen</dt>
-      <dd><span class="amount">{{ receipts }}</span> aus {{ receipt_count }} {% if receipt_count == 1 %}Eintrag{% else %}Einträgen{% endif %}</dd>
-    </div>
-    <div>
-      <dt>Ausgaben</dt>
-      <dd><span class="amount">{{ expenses }}</span> aus {{ expense_count }} {% if expense_count == 1 %}Eintrag{% else %}Einträgen{% endif %}</dd>
-    </div>
-  </dl>
+  {% call figures::receipts_and_expenses(receipts, receipt_count, expenses, expense_count, "Eintrag", "Einträgen") %}{% endcall %}
   <p class="totals-note">
     Summen der erfassten Zahlungen. Stornierte Einträge zählen nicht mit; von
     korrigierten zählt nur die letzte Fassung. Den Gewinn zeigt die

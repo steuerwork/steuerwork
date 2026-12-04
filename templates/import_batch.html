@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "figures.html" as figures %}
 {% import "messages.html" as messages %}
 
 {% block title %}{{ count }} {% if count == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernommen – Einnahmen und Ausgaben{% endblock %}
@@ -23,16 +24,7 @@
 
 <section class="card" aria-labelledby="totals-title">
   <h2 id="totals-title">Übernommene Summen</h2>
-  <dl class="totals">
-    <div>
-      <dt>Einnahmen</dt>
-      <dd><span class="amount">{{ receipts }}</span> aus {{ receipt_count }} {% if receipt_count == 1 %}Zahlung{% else %}Zahlungen{% endif %}</dd>
-    </div>
-    <div>
-      <dt>Ausgaben</dt>
-      <dd><span class="amount">{{ expenses }}</span> aus {{ expense_count }} {% if expense_count == 1 %}Zahlung{% else %}Zahlungen{% endif %}</dd>
-    </div>
-  </dl>
+  {% call figures::receipts_and_expenses(receipts, receipt_count, expenses, expense_count, "Zahlung", "Zahlungen") %}{% endcall %}
   <p class="totals-note">So wie übernommen; spätere Korrekturen zeigt die Liste.</p>
 </section>
 

@@ -544,9 +544,17 @@ Every euro amount is wrapped in `.amount`: tabular figures, no line break. It is
 
 ### Totals
 
-**Pattern** · `dl.totals`, `p.totals-note` · `entries.html`, `import_batch.html`, `entries_import.html`, `calculation.html`
+**Partial** · `figures::receipts_and_expenses` in `templates/figures.html`, `dl.totals`, `p.totals-note` · `entries.html`, `import_batch.html`, `entries_import.html`; written out once in `calculation.html`
 
-Headline sums as a description list: the label above, the amount large, the count after it. A `.totals-note` below says what is included.
+Headline sums as a description list: the label above, the amount large, the count after it. A `.totals-note` below says what is included. Receipts and expenses with their counts come from the macro, which also chooses singular or plural of what is counted:
+
+```askama
+{% import "figures.html" as figures %}
+{% call figures::receipts_and_expenses(receipts, receipt_count, expenses, expense_count, "Eintrag", "Einträgen") %}{% endcall %}
+<p class="totals-note">Stornierte Einträge zählen nicht mit.</p>
+```
+
+renders, for the receipts:
 
 ```html
 <dl class="totals">
@@ -560,6 +568,7 @@ Headline sums as a description list: the label above, the amount large, the coun
 
 - Use it for two to four headline figures. More belong in a table.
 - Always say what the figure counts (`totals-note`); never colour a sum as good or bad.
+- A single figure without a count, such as the calculation's „Nicht ermittelt“, is written out as one `div` with `dt` and `dd` in the same `dl.totals`. Give it a macro in `figures.html` once a second page needs it.
 - This is the current form of the planned metric card.
 
 ### Value list
@@ -723,15 +732,14 @@ These are part of the design system but have no page yet. Build one only when a 
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **The totals list is repeated four times**, three of them with the same plural logic. One partial.
-2. **`.actions` and `.form-actions` do the same job** with different gaps (12/16 px and 16/24 px). Merge them into one action row.
-3. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
-4. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
-5. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
-6. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
-7. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-8. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-9. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **`.actions` and `.form-actions` do the same job** with different gaps (12/16 px and 16/24 px). Merge them into one action row.
+2. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
+3. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
+4. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
+5. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
+6. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
+7. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+8. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 
