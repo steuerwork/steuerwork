@@ -28,6 +28,11 @@ These rules apply to every contributor, human or AI. They are here because tax s
 - Use one canonical, typed fact model, independent of forms and language. Locale must never change facts or results.
 - Corrections create new revisions. Frozen revisions are immutable, and editing invalidates any earlier validation or authorization.
 
+## User interface
+
+- Build pages from the components and icons in [`docs/ui-components.md`](docs/ui-components.md), following its rules on when to use each. Don't give a page its own look for something the catalogue covers.
+- A new component or icon gets its catalogue entry in the same change. A component used a second time becomes a shared template.
+
 ## Every tax rule needs
 
 1. a stable rule ID, the applicable period and the jurisdiction
