@@ -998,14 +998,8 @@ button.button-danger:hover {
 /* Descriptions run up to 300 characters, imported ones often with long
    references without spaces. They wrap anywhere rather than widen the
    table, but keep enough width to stay readable. */
-table.entries .description {
+.import-preview .description {
   min-inline-size: 12rem;
-  overflow-wrap: anywhere;
-}
-
-/* Document numbers have no spaces to break at. */
-table.entries .reference {
-  max-inline-size: 10rem;
   overflow-wrap: anywhere;
 }
 
@@ -1068,12 +1062,6 @@ tr.rejected strong {
   max-inline-size: 100%;
 }
 
- no longer counts. The "Storniert" text says
-   so; the line through it only repeats that. */
-tr.cancelled .amount {
-  text-decoration: line-through;
-}
-
 .status-neutral {
   background: var(--sw-surface-muted);
 }
@@ -1120,7 +1108,7 @@ table.calculation tfoot td {
   overflow-wrap: anywhere;
 }
 
-/* The table for new payments (PLAN §6.4): one native control per cell.
+/* The table for payments: one native control per cell.
    The column help stands beside the table when both fit, otherwise
    before it; below the width where its columns fit, every row becomes a
    card with visible labels. */
@@ -1534,10 +1522,10 @@ html:has(.entry-table) {
   }
 }
 
-/* With the script the table is a grid (PLAN §6.4). A selected cell shows
-   its value marked and no caret; the caret appears while it is edited.
-   Cells without a control take focus themselves and show the ring
-   inside, like the controls. */
+/* With the script the table is a grid, used like a spreadsheet. A
+   selected cell shows its value marked and no caret; the caret appears
+   while it is edited. Cells without a control take focus themselves and
+   show the ring inside, like the controls. */
 .entry-table[role="grid"]:not([data-editing]) .cell input[type="text"]:focus {
   caret-color: transparent;
 }

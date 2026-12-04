@@ -710,10 +710,8 @@ Found while scanning on 2026-12-04. Each item is a small change of its own.
 8. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
 9. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
 10. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-11. **Dead and broken CSS:** in `base.css`, the rule `tr.cancelled .amount` lost the start of its comment, so browsers discard it; nothing uses the class `cancelled` anyway (the editable table uses `row-cancelled`). `table.entries .reference` matches nothing either. Remove both. The class `entries` on the import preview table is a misleading name for it.
-12. **Two comments in `base.css` cite a section of a local planning document** that contributors can't see. Describe the behaviour instead.
-13. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-14. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+11. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+12. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 
