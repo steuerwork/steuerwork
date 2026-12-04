@@ -61,7 +61,7 @@ These apply to every component and are not repeated in each entry.
 |---|---|---|
 | A submit failed: invalid fields, a conflict, nothing to save | [Error summary](#error-summary) at the top, focused, plus a [field error](#field-error) at each field | a status panel, a toast |
 | The action just done succeeded, on a page whose purpose is something else (the table after saving) | [Status panel](#status-panel), `success`, before the `h1`, with `role="status"` | an error summary, a notice |
-| A page whose only purpose is to report an outcome (payments imported) | `h1` names the outcome, then a [status panel](#status-panel) with the details | a status panel without heading context |
+| A page whose only purpose is to report an outcome (payments imported) | `h1` names the outcome, then a [status panel](#status-panel) with the details, with `role="status"` | a status panel without heading context |
 | The state of the case or item limits what is possible (interview open, not supported, cancelled) | [Status panel](#status-panel), `warning`, `danger` or `neutral`, after the lead | a notice card |
 | A standing limitation of the whole page the user must know before acting („Vorschau“, „Noch nichts gespeichert“) | [Notice card](#notice-card), at most one per page | a status panel (it isn't a state of the data) |
 | A short remark on one form section or a suggestion that needs checking | [Inline notice](#inline-notice) | a notice card |
@@ -490,7 +490,8 @@ A heading with a count or a choice in it is built first with `{% let title %}…
 
 - The heading is the status in words; it must make sense without colour or icon. The body says why and what to do, with a link to where it can be done.
 - `success` only for what the server confirmed, never for „probably fine“.
-- Placement: an outcome of the last action goes before the `h1` with `role="status"`; a state of the case or item goes after the lead.
+- Placement: an outcome of the last action goes before the `h1`; a state of the case or item goes after the lead.
+- Focus and announcement follow the outcome of the submit that led to the page. If it stored nothing (a stale preview), the panel takes focus (`focus = true`), as an [error summary](#error-summary) does. If it succeeded, even when a resent form stored nothing twice, the panel is announced (`role = "status"`) and focus stays where the page puts it. A panel that reports a state rather than an outcome gets neither.
 - One state panel per topic. Several problems go into one panel as a [reasons list](#reasons-list).
 - `info` has tokens but no panel tone; neutral information is a [notice card](#notice-card).
 
@@ -732,13 +733,12 @@ These are part of the design system but have no page yet. Build one only when a 
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **Outcome panels behave differently:** „Gespeichert“ has `role="status"`; the import result is focused only when repeated; the stale-preview warning is focused. Settle one rule (outcome of a failed submit: focused; of a successful one: `role="status"`) and apply it everywhere.
-2. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
-3. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
-4. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
-5. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-6. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-7. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **Data tables are named inconsistently:** the import preview has a visible `caption`; the calculation and history tables have none and rely on the region's label. Give every table a caption. Only the import preview styles its caption; any other visible caption is centred over the table and, in a table wider than the screen, cut off at the edge of the scroll region. Style `caption` once for all tables.
+2. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
+3. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
+4. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
+5. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+6. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

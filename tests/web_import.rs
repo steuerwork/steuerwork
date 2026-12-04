@@ -633,6 +633,12 @@ async fn previewed_payments_are_taken_over_as_one_batch(pool: PgPool) {
     assert!(page.body.contains("2.000,00\u{a0}€</span> aus 2 Zahlungen"));
     assert!(page.body.contains("49,90\u{a0}€</span> aus 1 Zahlung<"));
     assert!(!page.body.contains("schon gespeichert"));
+    // A successful submit is announced, and focus stays where it lands.
+    assert!(
+        page.body
+            .contains(r#"<section class="status-panel status-success" role="status""#)
+    );
+    assert!(!page.body.contains("autofocus"));
 
     let list = get(&pool, import.trim_end_matches("/import")).await;
     assert!(list.body.contains("Honorar Projekt B"));
@@ -649,6 +655,13 @@ async fn the_same_form_sent_twice_stores_once(pool: PgPool) {
     assert_eq!(again.status, StatusCode::OK, "{}", again.body);
     assert!(again.body.contains("3 Zahlungen übernommen"));
     assert!(again.body.contains("Diese Übernahme war schon gespeichert"));
+    // Sent twice is still a success: announced, not focused.
+    assert!(
+        again
+            .body
+            .contains(r#"<section class="status-panel status-success" role="status""#)
+    );
+    assert!(!again.body.contains("autofocus"));
     assert_eq!(stored_entries(&pool).await, 3);
 }
 
@@ -753,6 +766,10 @@ async fn a_changed_preview_is_shown_again_instead_of_stored(pool: PgPool) {
             .body
             .contains("Nichts übernommen: die Vorschau hat sich geändert")
     );
+    // Nothing was stored, so the warning takes focus, as an error summary does.
+    assert!(reply.body.contains(
+        r#"<section class="status-panel status-warning" aria-labelledby="stale-title" tabindex="-1" autofocus>"#
+    ));
     // Every row as an expense: the positive ones contradict their sign.
     assert!(reply.body.contains("1 Zahlung übernehmen"));
     assert_eq!(stored_entries(&pool).await, 0);

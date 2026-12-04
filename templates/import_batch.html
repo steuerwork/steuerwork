@@ -8,7 +8,7 @@
 <h1>Aus Tabelle übernommen</h1>
 
 {% let title %}{{ count }} {% if count == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernommen{% endlet %}
-{% call messages::status_panel("success", title, focus = repeated) %}
+{% call messages::status_panel("success", title, role = "status") %}
   {% if repeated %}
   <p>
     Diese Übernahme war schon gespeichert, zum Beispiel weil das Formular zweimal

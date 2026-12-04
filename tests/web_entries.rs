@@ -213,6 +213,9 @@ async fn filled_rows_are_stored_together_and_empty_ones_left_out(pool: PgPool) {
     assert_eq!(reply.location, stored(&list, 2, 0, 0));
     let page = get(&pool, reply.location.as_deref().unwrap()).await.body;
     assert!(page.contains("2 neue Zahlungen gespeichert"));
+    // A successful save is announced, and focus stays where it lands.
+    assert!(page.contains(r#"<section class="status-panel status-success" role="status""#));
+    assert!(!page.contains("autofocus"));
     assert!(page.contains("1.200,00\u{a0}€</span> aus 1 Eintrag"));
     assert!(page.contains("49,90\u{a0}€</span> aus 1 Eintrag"));
     assert!(
