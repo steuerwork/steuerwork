@@ -33,11 +33,14 @@ export const test = base.extend<{ foreignRequests: string[] }>({
  * pointer still rests on the clicked control, so a hover transition may be
  * half-way; WebKit once reported a submit button in such an in-between
  * colour. With reduced motion the tokens make transitions instant, so
- * moving the pointer away settles every colour at once.
+ * moving the pointer away settles every colour at once. A transition that
+ * started before, such as a hover on a page that loaded under the resting
+ * pointer, keeps its duration, so the check also waits for those to end.
  */
 export async function expectNoAxeViolations(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.mouse.move(0, 0);
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
