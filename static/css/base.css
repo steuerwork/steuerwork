@@ -165,6 +165,22 @@ main:focus {
   --icon: url("/static/icons/theme-dark.svg");
 }
 
+.icon-row-insert {
+  --icon: url("/static/icons/row-insert.svg");
+}
+
+.icon-row-remove {
+  --icon: url("/static/icons/row-remove.svg");
+}
+
+.icon-undo {
+  --icon: url("/static/icons/undo.svg");
+}
+
+.icon-redo {
+  --icon: url("/static/icons/redo.svg");
+}
+
 /* Forced colours would replace the mask's background with the page's;
    the icons take the system colour of what they stand in instead. */
 @media (forced-colors: active) {
@@ -1165,6 +1181,7 @@ table.calculation tfoot td {
 
 .sheet {
   container: entry-table / inline-size;
+  position: relative;
   display: grid;
   gap: var(--sw-space-16);
 }
@@ -1404,6 +1421,67 @@ html:has(.entry-table) {
 .sheet-keys kbd {
   font-family: inherit;
   font-weight: var(--sw-font-weight-semibold);
+}
+
+/* Row actions, added with the grid: a toolbar on the line of „Tastatur“,
+   at its start, so opening the keys pushes the table but not the
+   buttons. Its buttons are icons with a name and a tooltip. */
+.sheet-tools {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--sw-space-8);
+}
+
+.sheet-tools[hidden] {
+  display: none;
+}
+
+.sheet-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--sw-target-min);
+  min-inline-size: var(--sw-target-min);
+  padding: 0;
+  border: 1px solid var(--sw-control-border);
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-surface);
+  color: var(--sw-link);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .sheet-tools button:not([aria-disabled="true"]):hover {
+    box-shadow: inset 0 0 0 1px var(--sw-control-border);
+  }
+}
+
+/* Nothing to undo or redo: still focusable, but muted. */
+.sheet-tools button[aria-disabled="true"] {
+  border-style: dashed;
+  color: var(--sw-text-muted);
+  cursor: default;
+}
+
+.sheet-tools-separator {
+  align-self: stretch;
+  margin-block: var(--sw-space-8);
+  border-inline-start: 1px solid var(--sw-border);
+}
+
+@media (forced-colors: active) {
+  .sheet-tools button[aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  .sheet-tools button[aria-disabled="true"] .icon {
+    background-color: GrayText;
+  }
 }
 
 /* With the script the table is a grid (PLAN §6.4). A selected cell shows

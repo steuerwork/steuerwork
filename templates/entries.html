@@ -147,6 +147,21 @@
     </aside>
     <form class="sheet" id="entry-table" method="post" action="{{ list_url }}" novalidate>
       {#- Shown by the script only while the table is a grid. #}
+      <div class="sheet-tools" id="sheet-tools" role="toolbar" aria-label="Zeilen" focusgroup="toolbar wrap" hidden>
+        <button type="button" data-action="insert" aria-label="Zeile einfügen" aria-keyshortcuts="Alt+Insert" title="Leere Zeile unter der aktuellen einfügen (Alt+Einfg)">
+          <span class="icon icon-row-insert" aria-hidden="true"></span>
+        </button>
+        <button type="button" data-action="remove" aria-label="Zeile entfernen" aria-keyshortcuts="Alt+Delete" title="Neue, noch nicht gespeicherte Zeile entfernen (Alt+Entf)">
+          <span class="icon icon-row-remove" aria-hidden="true"></span>
+        </button>
+        <span class="sheet-tools-separator" role="separator" aria-orientation="vertical"></span>
+        <button type="button" data-action="undo" aria-label="Rückgängig" aria-keyshortcuts="Control+Z" aria-disabled="true" title="Rückgängig (Strg+Z)">
+          <span class="icon icon-undo" aria-hidden="true"></span>
+        </button>
+        <button type="button" data-action="redo" aria-label="Wiederholen" aria-keyshortcuts="Control+Y Control+Shift+Z" aria-disabled="true" title="Wiederholen (Strg+Y)">
+          <span class="icon icon-redo" aria-hidden="true"></span>
+        </button>
+      </div>
       <details class="sheet-keys" id="sheet-keys" hidden>
         <summary>
           <span class="icon icon-keyboard sheet-keys-icon" aria-hidden="true"></span>
@@ -177,6 +192,14 @@
           <dd>Auswahl kopieren, auch in andere Programme</dd>
           <dt><kbd>Strg</kbd>+<kbd>V</kbd></dt>
           <dd>einfügen, etwa aus einer Tabellenkalkulation: ab der Zelle oder in die Auswahl; fehlende Zeilen kommen dazu</dd>
+          <dt><kbd>Entf</kbd></dt>
+          <dd>ausgewählte Zellen leeren</dd>
+          <dt><kbd>Alt</kbd>+<kbd>Einfg</kbd></dt>
+          <dd>leere Zeile darunter einfügen, mit <kbd>Umschalt</kbd> darüber; <kbd>Eingabe</kbd> in der letzten Zeile fügt auch eine an</dd>
+          <dt><kbd>Alt</kbd>+<kbd>Entf</kbd></dt>
+          <dd>neue Zeile entfernen; gespeicherte Zahlungen werden storniert, nicht entfernt</dd>
+          <dt><kbd>Strg</kbd>+<kbd>Z</kbd>, <kbd>Strg</kbd>+<kbd>Y</kbd></dt>
+          <dd>rückgängig machen und wiederholen, bis gespeichert wird</dd>
         </dl>
       </details>
       <span id="sheet-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></span>

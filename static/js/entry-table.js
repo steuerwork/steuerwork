@@ -406,6 +406,7 @@ function navigate(table) {
     const body = table.tBodies[0];
     const sheet = table.closest(".sheet");
     const keys = document.getElementById("sheet-keys");
+    const tools = document.getElementById("sheet-tools");
     const short = document.getElementById("sheet-keys-short");
     if (!body || !sheet) {
         return;
@@ -540,12 +541,15 @@ function navigate(table) {
         const end = input.value.length;
         input.setSelectionRange(end, end);
     };
+    /** The active cell's column, kept when its row is removed. */
+    let activeColumn = FIRST_VALUE;
     const makeActive = (target) => {
         if (active && active !== target) {
             active.tabIndex = -1;
         }
         active = target;
         target.tabIndex = 0;
+        activeColumn = positionOf(target)?.[1] ?? activeColumn;
     };
     const update = () => {
         const wanted = getComputedStyle(table).display === "table";
@@ -559,6 +563,9 @@ function navigate(table) {
             table.setAttribute("aria-multiselectable", "true");
             if (keys) {
                 keys.hidden = false;
+            }
+            if (tools) {
+                tools.hidden = false;
             }
             if (short) {
                 table.setAttribute("aria-describedby", short.id);
@@ -582,6 +589,9 @@ function navigate(table) {
             table.removeAttribute("data-editing");
             if (keys) {
                 keys.hidden = true;
+            }
+            if (tools) {
+                tools.hidden = true;
             }
             all.forEach((target) => target.removeAttribute("tabindex"));
         }
@@ -661,7 +671,8 @@ function navigate(table) {
         }
     });
     table.addEventListener("input", (event) => {
-        if (on && event.target === active && mode === "select") {
+        // Ticking Storno is no typing.
+        if (on && event.target === active && isText(active) && mode === "select") {
             setMode("type");
             choose(null, null);
         }
@@ -748,7 +759,8 @@ function navigate(table) {
                     edit(text);
                     return;
                 }
-                to = at(row + (event.shiftKey ? -1 : 1), column);
+                // Enter in the last row adds a row below it, as in a spreadsheet.
+                to = at(row + (event.shiftKey ? -1 : 1), column) ?? (event.shiftKey ? null : extend(column));
                 if (!to) {
                     select(target);
                     return;
@@ -849,10 +861,10 @@ function navigate(table) {
             announce("Mehrere Zellen lassen sich kopieren, nicht ausschneiden.");
         }
     });
-    // Rows added by pasting are copies of an empty new row: the last row if
-    // it is one, taken as the page came. Each gets an id of its own, made
-    // here as the server makes them for "Weitere Zeilen"; the server checks
-    // every row it is sent anyway.
+    // New rows are copies of an empty new row: the last row if it is one,
+    // taken as the page came. Each gets an id of its own, made here as the
+    // server makes them for "Weitere Zeilen", and element ids with a number
+    // no other row had; the server checks every row it is sent anyway.
     const taxYear = Number(table.dataset["taxYear"]);
     const maxRows = Number(table.dataset["maxRows"]) || 0;
     const blank = (() => {
@@ -874,41 +886,378 @@ function navigate(table) {
         });
         return row;
     })();
-    /** Appends an empty row, or returns null if none may be added. */
-    const addRow = () => {
+    let serial = body.rows.length;
+    /** A new empty row, not yet in the table, or null if none may be added. */
+    const newRow = () => {
         if (!blank || body.rows.length >= maxRows) {
             return null;
         }
         const row = blank.cloneNode(true);
-        const number = body.rows.length + 1;
-        row.id = `row-${number}`;
-        const shown = row.querySelector(".row-head > span")?.lastChild;
-        if (shown) {
-            shown.textContent = String(number);
-        }
+        serial += 1;
+        row.id = `row-${serial}`;
         row.querySelectorAll("input[type='text']").forEach((input) => {
-            input.id = input.id.replace(/-\d+$/, `-${number}`);
-            input.setAttribute("aria-label", input.getAttribute("aria-label")?.replace(/\d+$/, String(number)) ?? "");
+            input.id = input.id.replace(/-\d+$/, `-${serial}`);
         });
         const entry = row.querySelector("input[name='entry']");
         if (entry) {
             entry.value = uuid();
         }
-        body.append(row);
         if (on) {
             Array.from(row.cells, gridTarget).forEach((target) => (target.tabIndex = -1));
         }
-        // The last two rows open their messages upwards.
-        Array.from(body.rows).forEach((each, index) => each.classList.toggle("near-end", index >= body.rows.length - 2));
         return row;
     };
+    /**
+     * Numbers the rows in their order, in the row headers and the controls'
+     * names, after rows were added, inserted or removed; the last two rows
+     * open their messages upwards.
+     */
+    const renumber = () => {
+        Array.from(body.rows).forEach((row, index) => {
+            const number = String(index + 1);
+            const shown = row.querySelector(".row-head > span")?.lastChild;
+            if (shown && shown.textContent !== number) {
+                shown.textContent = number;
+            }
+            row.querySelectorAll("input[aria-label]").forEach((input) => {
+                const label = input.getAttribute("aria-label") ?? "";
+                const renamed = label.replace(/\d+$/, number);
+                if (renamed !== label) {
+                    input.setAttribute("aria-label", renamed);
+                }
+            });
+            row.classList.toggle("near-end", index >= body.rows.length - 2);
+        });
+    };
+    const done = [];
+    const undone = [];
+    const HISTORY = 200;
+    const button = (action) => tools?.querySelector(`button[data-action='${action}']`) ?? null;
+    const undoButton = button("undo");
+    const redoButton = button("redo");
+    const showHistory = () => {
+        const show = (control, steps, name, keys) => {
+            const step = steps[steps.length - 1];
+            control?.setAttribute("aria-disabled", String(!step));
+            control?.setAttribute("title", step ? `${name}: ${step.label} (${keys})` : `${name} (${keys})`);
+        };
+        show(undoButton, done, "Rückgängig", "Strg+Z");
+        show(redoButton, undone, "Wiederholen", "Strg+Y");
+        button("insert")?.setAttribute("aria-disabled", String(!blank || body.rows.length >= maxRows));
+    };
+    const record = (label, changes) => {
+        if (changes.length === 0) {
+            return;
+        }
+        done.push({ label, changes });
+        if (done.length > HISTORY) {
+            done.shift();
+        }
+        undone.length = 0;
+        showHistory();
+    };
+    /**
+     * Records what was typed into the active cell, in its usual form, if it
+     * changed since the cell was reached.
+     */
+    const commit = () => {
+        if (!on || !isText(active) || !active.isConnected) {
+            return;
+        }
+        tidy(active, taxYear);
+        if (active.value !== before) {
+            record("Zelle geändert", [{ kind: "value", input: active, from: before, to: active.value }]);
+            before = active.value;
+        }
+    };
+    // Leaving a cell takes what was typed there as one step; the value is
+    // already in its usual form, since that happens first.
+    table.addEventListener("focusout", (event) => {
+        if (event.target === active) {
+            commit();
+        }
+    });
+    table.addEventListener("change", (event) => {
+        const input = event.target;
+        if (input instanceof HTMLInputElement && input.type === "checkbox" && input.name === "cancel") {
+            record(input.checked ? "Storno angekreuzt" : "Storno-Haken entfernt", [
+                { kind: "check", input, from: !input.checked, to: input.checked },
+            ]);
+        }
+    });
+    /**
+     * Shows `target`: with `focus` it gets focus, otherwise it only becomes
+     * the grid's tab stop, so a toolbar button keeps focus.
+     */
+    const land = (target, focus) => {
+        if (!target || !on) {
+            return;
+        }
+        if (focus) {
+            target.focus({ preventScroll: true });
+        }
+        else {
+            makeActive(target);
+        }
+        target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    /** The control in `row` at the active cell's column, or its first value. */
+    const sameColumn = (row) => {
+        const cell = row?.cells[activeColumn] ?? row?.cells[FIRST_VALUE];
+        return cell ? gridTarget(cell) : null;
+    };
+    /** Undoes the last step, or redoes the last undone one. */
+    const replay = (back, focus) => {
+        const step = (back ? done : undone).pop();
+        if (!step) {
+            announce(back ? "Nichts rückgängig zu machen" : "Nichts zu wiederholen");
+            return;
+        }
+        choose(null, null);
+        const changes = back ? [...step.changes].reverse() : step.changes;
+        let shown = null;
+        for (const change of changes) {
+            if (change.kind === "value") {
+                change.input.value = back ? change.from : change.to;
+                shown = change.input;
+            }
+            else if (change.kind === "check") {
+                change.input.checked = back ? change.from : change.to;
+                shown = change.input;
+            }
+            else if (change.added !== back) {
+                body.insertBefore(change.row, change.next);
+                shown = sameColumn(change.row);
+            }
+            else {
+                const next = change.row.nextElementSibling ?? change.row.previousElementSibling;
+                change.row.remove();
+                shown = sameColumn(next instanceof HTMLTableRowElement ? next : null);
+            }
+        }
+        (back ? undone : done).push(step);
+        renumber();
+        showHistory();
+        if (!active?.isConnected) {
+            active = null;
+        }
+        land(shown, focus);
+        if (isText(active)) {
+            before = active.value;
+            if (document.activeElement === active) {
+                select(active);
+            }
+        }
+        announce(`${back ? "Rückgängig" : "Wiederholt"}: ${step.label}`);
+    };
     const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+    /** Adds up to `count` empty rows at the end; returns those added. */
+    const append = (count) => {
+        const added = [];
+        for (let index = 0; index < count; index += 1) {
+            const row = newRow();
+            if (!row) {
+                break;
+            }
+            body.append(row);
+            added.push(row);
+        }
+        return added;
+    };
+    /**
+     * Rows appended at the end. Replayed in order, each goes to the end
+     * again, so none needs a neighbour that isn't back yet.
+     */
+    const appended = (rows) => rows.map((row) => ({ kind: "row", row, added: true, next: null }));
+    /** Inserts an empty row below the active one, or above it. */
+    const insert = (above, focus) => {
+        commit();
+        const current = active ? cellOf(active)?.parentElement : undefined;
+        const row = newRow();
+        if (!row) {
+            announce(`Mehr als ${maxRows} Zeilen gehen nicht auf einmal.`);
+            return;
+        }
+        choose(null, null);
+        body.insertBefore(row, current ? (above ? current : current.nextElementSibling) : null);
+        record("Zeile eingefügt", [{ kind: "row", row, added: true, next: row.nextElementSibling }]);
+        renumber();
+        land(sameColumn(row), focus);
+        announce(`Zeile ${row.sectionRowIndex + 1} eingefügt`);
+    };
+    /** Removes the new rows of the range, or the active row if it is new. */
+    const remove = (focus) => {
+        commit();
+        const position = positionOf(active);
+        const chosen = range();
+        const top = chosen?.top ?? position?.[0];
+        const bottom = chosen?.bottom ?? position?.[0];
+        if (top === undefined || bottom === undefined) {
+            return;
+        }
+        const rows = Array.from(body.rows).slice(top, bottom + 1);
+        const removable = rows.filter((row) => row.querySelector("input[name='version']")?.value === "");
+        if (removable.length === 0) {
+            announce("Gespeicherte Zahlungen lassen sich nicht entfernen, nur stornieren.");
+            return;
+        }
+        choose(null, null);
+        const changes = removable.map((row) => {
+            const next = row.nextElementSibling;
+            row.remove();
+            return { kind: "row", row, added: false, next };
+        });
+        // The table keeps at least one row to type into.
+        if (body.rows.length === 0) {
+            changes.push(...appended(append(1)));
+        }
+        record(removable.length === 1 ? "Zeile entfernt" : `${removable.length} Zeilen entfernt`, changes);
+        renumber();
+        land(sameColumn(body.rows[Math.min(top, body.rows.length - 1)]), focus);
+        const kept = rows.length - removable.length;
+        announce(`${plural(removable.length, "Zeile", "Zeilen")} entfernt` +
+            (kept > 0 ? `, ${plural(kept, "gespeicherte Zahlung", "gespeicherte Zahlungen")} bleibt: stornieren statt entfernen` : ""));
+    };
+    /** Empties the cells of the range; cancelled rows keep their values. */
+    const clear = () => {
+        const chosen = range();
+        if (!chosen) {
+            return;
+        }
+        const changes = [];
+        for (let row = chosen.top; row <= chosen.bottom; row += 1) {
+            for (let column = chosen.left; column <= chosen.right; column += 1) {
+                const input = at(row, column)?.querySelector("input[type='text']");
+                if (input && input.value !== "") {
+                    changes.push({ kind: "value", input, from: input.value, to: "" });
+                    input.value = "";
+                }
+            }
+        }
+        record(changes.length === 1 ? "Zelle geleert" : `${changes.length} Zellen geleert`, changes);
+        if (isText(active)) {
+            before = active.value;
+        }
+        announce(`${plural(changes.length, "Zelle", "Zellen")} geleert`);
+    };
+    // The grid's own keys for rows and undo; see "Tastatur".
+    table.addEventListener("keydown", (event) => {
+        const target = event.target;
+        if (!on || target !== active || event.isComposing || event.defaultPrevented || event.metaKey) {
+            return;
+        }
+        const key = event.key.toLowerCase();
+        if (event.altKey && !event.ctrlKey && (key === "insert" || key === "delete")) {
+            event.preventDefault();
+            if (key === "insert") {
+                insert(event.shiftKey, true);
+            }
+            else if (!event.shiftKey) {
+                remove(true);
+            }
+            return;
+        }
+        if (mode !== "select" || event.altKey) {
+            return;
+        }
+        if (event.ctrlKey && (key === "z" || key === "y")) {
+            event.preventDefault();
+            replay(key === "z" && !event.shiftKey, true);
+            return;
+        }
+        if (!event.ctrlKey && !event.shiftKey && (key === "delete" || key === "backspace") && range()) {
+            event.preventDefault();
+            clear();
+        }
+    });
+    // The toolbar acts on the active cell's row, or on the range. Inserting
+    // moves into the new row; the other buttons keep focus, so they can be
+    // pressed again.
+    tools?.addEventListener("click", (event) => {
+        const control = event.target instanceof Element ? event.target.closest("button") : null;
+        if (!control || control.getAttribute("aria-disabled") === "true") {
+            return;
+        }
+        switch (control.dataset["action"]) {
+            case "insert":
+                insert(false, true);
+                break;
+            case "remove":
+                remove(false);
+                break;
+            case "undo":
+                replay(true, false);
+                break;
+            case "redo":
+                replay(false, false);
+                break;
+        }
+    });
+    // The toolbar is one tab stop; the arrow keys move between its buttons.
+    // Browsers with focusgroup do this themselves.
+    if (tools && !("focusGroup" in HTMLElement.prototype)) {
+        const items = Array.from(tools.querySelectorAll("button"));
+        items.forEach((item, index) => (item.tabIndex = index === 0 ? 0 : -1));
+        tools.addEventListener("focusin", (event) => {
+            if (event.target instanceof HTMLButtonElement && items.includes(event.target)) {
+                items.forEach((item) => (item.tabIndex = item === event.target ? 0 : -1));
+            }
+        });
+        tools.addEventListener("keydown", (event) => {
+            const index = event.target instanceof HTMLButtonElement ? items.indexOf(event.target) : -1;
+            const forward = getComputedStyle(tools).direction === "rtl" ? -1 : 1;
+            const step = event.key === "ArrowRight" ? forward : event.key === "ArrowLeft" ? -forward : 0;
+            const next = event.key === "Home"
+                ? 0
+                : event.key === "End"
+                    ? items.length - 1
+                    : step !== 0 && index >= 0
+                        ? (index + step + items.length) % items.length
+                        : null;
+            if (next === null || event.altKey || event.ctrlKey || event.metaKey) {
+                return;
+            }
+            event.preventDefault();
+            items[next]?.focus();
+        });
+    }
+    // "Weitere Zeilen" adds the rows here, without reloading the page; in
+    // the card layout too. Without the script the server adds them.
+    const MORE_ROWS = 5;
+    sheet.querySelector("button[name='action'][value='more']")?.addEventListener("click", (event) => {
+        if (!blank) {
+            return;
+        }
+        event.preventDefault();
+        commit();
+        const added = append(MORE_ROWS);
+        if (added.length === 0) {
+            announce(`Mehr als ${maxRows} Zeilen gehen nicht auf einmal.`);
+            return;
+        }
+        record(added.length === 1 ? "Zeile angefügt" : `${added.length} Zeilen angefügt`, appended(added));
+        renumber();
+        land(sameColumn(added[0]), false);
+        announce(`${plural(added.length, "Zeile", "Zeilen")} angefügt`);
+    });
+    /** For Enter in the last row: adds a row below it and returns its cell in `column`. */
+    const extend = (column) => {
+        commit();
+        const added = append(1);
+        if (added.length === 0) {
+            return null;
+        }
+        record("Zeile angefügt", appended(added));
+        renumber();
+        return added[0]?.cells[column] ?? null;
+    };
     // Pasting puts the values into the cells, from the active cell on, or
     // into the range from its first cell; a single value fills all of a
     // range. Cancelled rows are passed over, values beyond Beschreibung left
     // out, and rows added when the values run past the last row. Dates and
-    // amounts take their usual form, as when a cell is left. While a cell
-    // is being edited the browser pastes into it as usual.
+    // amounts take their usual form, as when a cell is left. One paste is
+    // one step to undo. While a cell is being edited the browser pastes
+    // into it as usual.
     document.addEventListener("paste", (event) => {
         const position = ours() ? positionOf(active) : null;
         const text = event.clipboardData?.getData("text/plain") ?? "";
@@ -926,6 +1275,7 @@ function navigate(table) {
         const left = chosen?.left ?? Math.max(position[1], FIRST_VALUE);
         const rows = single && chosen ? Array(chosen.bottom - chosen.top + 1).fill(values[0] ?? []) : values;
         const width = single && chosen ? chosen.right - chosen.left + 1 : 0;
+        const changes = [];
         let row = top;
         let filled = 0;
         let added = 0;
@@ -936,10 +1286,12 @@ function navigate(table) {
                 row += 1;
             }
             if (row >= body.rows.length) {
-                if (!addRow()) {
+                const more = append(1);
+                if (more.length === 0) {
                     leftOut += rows.slice(index).reduce((sum, each) => sum + (width || each.length), 0);
                     break;
                 }
+                changes.push(...appended(more));
                 added += 1;
             }
             const cells = width > 0 ? Array(width).fill(line[0] ?? "") : line;
@@ -951,14 +1303,22 @@ function navigate(table) {
                     leftOut += 1;
                     return;
                 }
+                const from = input.value;
                 input.value = value.trim();
                 tidy(input, taxYear);
+                if (input.value !== from) {
+                    changes.push({ kind: "value", input, from, to: input.value });
+                }
                 filled += 1;
                 last = [row, Math.max(last[1], column)];
             });
             last = [row, last[1]];
             row += 1;
         }
+        if (added > 0) {
+            renumber();
+        }
+        record(filled === 1 ? "Zelle eingefügt" : `${filled} Zellen eingefügt`, changes);
         // What was pasted stays selected, as in spreadsheets.
         choose(filled > 1 ? [top, left] : null, filled > 1 ? last : null);
         if (isText(active)) {
@@ -974,6 +1334,7 @@ function navigate(table) {
         }
         announce(parts.join(", "));
     });
+    showHistory();
     update();
     new ResizeObserver(update).observe(sheet);
 }

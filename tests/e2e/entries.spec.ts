@@ -415,6 +415,9 @@ for (const scheme of ["light", "dark"] as const) {
       await page.keyboard.press("Shift+ArrowRight");
       await expect(page.locator("table.entry-table [aria-selected='true']")).toHaveCount(4);
       await expectNoAxeViolations(page);
+      await page.getByRole("button", { name: "Zeile einfügen" }).click();
+      await expect(page.getByRole("button", { name: "Rückgängig" })).toHaveAttribute("aria-disabled", "false");
+      await expectNoAxeViolations(page);
 
       await cell(page, "Betrag in Euro", 2).fill("12,505");
       await page.getByRole("button", { name: "Zahlungen speichern" }).click();
@@ -823,6 +826,167 @@ test.describe("pasting cells", () => {
   });
 });
 
+test.describe("rows and undo", () => {
+  const rows = (page: Page) => page.locator("table.entry-table tbody tr");
+  const status = (page: Page) => page.locator("#sheet-status");
+  const toolbar = (page: Page) => page.getByRole("toolbar", { name: "Zeilen" });
+  const tool = (page: Page, name: string) => toolbar(page).getByRole("button", { name, exact: true });
+
+  /** Types into a cell by keyboard and leaves it with Enter, as a user would. */
+  async function type(page: Page, column: string, row: number, text: string) {
+    await cell(page, column, row).focus();
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+  }
+
+  test("the toolbar inserts and removes rows, which keep their numbers and names in order", async ({ page }) => {
+    await openNewCase(page);
+    await expect(toolbar(page)).toBeVisible();
+    await type(page, "Beschreibung", 2, "Zwei");
+    await type(page, "Beschreibung", 3, "Drei");
+    await cell(page, "Beschreibung", 2).focus();
+
+    await tool(page, "Zeile einfügen").click();
+    await expect(rows(page)).toHaveCount(6);
+    await expect(cell(page, "Beschreibung", 3)).toBeFocused();
+    await expect(cell(page, "Beschreibung", 3)).toHaveValue("");
+    await expect(cell(page, "Beschreibung", 4)).toHaveValue("Drei");
+    await expect(rows(page).nth(3).locator("th")).toContainText("4");
+    await expect(status(page)).toHaveText("Zeile 3 eingefügt");
+
+    // Above the current row with the keyboard.
+    await page.keyboard.press("Alt+Shift+Insert");
+    await expect(rows(page)).toHaveCount(7);
+    await expect(cell(page, "Beschreibung", 3)).toBeFocused();
+    await expect(cell(page, "Beschreibung", 5)).toHaveValue("Drei");
+
+    // Removes the new rows of a range.
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Alt+Delete");
+    await expect(rows(page)).toHaveCount(5);
+    await expect(cell(page, "Beschreibung", 2)).toHaveValue("Zwei");
+    await expect(cell(page, "Beschreibung", 3)).toHaveValue("Drei");
+    await expect(cell(page, "Beschreibung", 3)).toBeFocused();
+    await expect(status(page)).toHaveText("2 Zeilen entfernt");
+
+    await tool(page, "Zeile entfernen").click();
+    await expect(rows(page)).toHaveCount(4);
+    await expect(cell(page, "Beschreibung", 3)).toHaveValue("");
+    await expect(tool(page, "Zeile entfernen")).toBeFocused();
+
+    const ids = await page.locator("table.entry-table [id]").evaluateAll((elements) => elements.map((element) => element.id));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("saved payments stay; they are cancelled instead", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
+    const count = await rows(page).count();
+    await cell(page, "Beschreibung", 1).focus();
+    await tool(page, "Zeile entfernen").click();
+    await expect(status(page)).toHaveText("Gespeicherte Zahlungen lassen sich nicht entfernen, nur stornieren.");
+    await expect(rows(page)).toHaveCount(count);
+  });
+
+  test("undo and redo step back and forth through typing, Storno, pasting and clearing", async ({ page }) => {
+    await openNewCase(page);
+    await addEntry(page, "Einnahme", "15.03.2026", "1.000", "Honorar");
+    await expect(tool(page, "Rückgängig")).toHaveAttribute("aria-disabled", "true");
+    await expect(tool(page, "Wiederholen")).toHaveAttribute("aria-disabled", "true");
+
+    await type(page, "Beschreibung", 2, "Miete");
+    await page.getByRole("checkbox", { name: "Stornieren, Zeile 1" }).check();
+    await expect(tool(page, "Rückgängig")).toHaveAttribute("aria-disabled", "false");
+    await expect(tool(page, "Rückgängig")).toHaveAttribute("title", "Rückgängig: Storno angekreuzt (Strg+Z)");
+
+    await page.keyboard.press("Control+z");
+    await expect(page.getByRole("checkbox", { name: "Stornieren, Zeile 1" })).not.toBeChecked();
+    await page.keyboard.press("Control+z");
+    await expect(cell(page, "Beschreibung", 2)).toHaveValue("");
+    await expect(cell(page, "Beschreibung", 2)).toBeFocused();
+    await expect(status(page)).toHaveText("Rückgängig: Zelle geändert");
+    await page.keyboard.press("Control+y");
+    await expect(cell(page, "Beschreibung", 2)).toHaveValue("Miete");
+    await page.keyboard.press("Control+Shift+z");
+    await expect(page.getByRole("checkbox", { name: "Stornieren, Zeile 1" })).toBeChecked();
+    await expect(tool(page, "Wiederholen")).toHaveAttribute("aria-disabled", "true");
+
+    // A paste is one step.
+    await page.evaluate(() => {
+      const field = document.createElement("textarea");
+      field.id = "clip";
+      field.value = "Strom\nWasser";
+      document.body.append(field);
+      field.select();
+    });
+    await page.keyboard.press("Control+c");
+    await page.evaluate(() => document.getElementById("clip")?.remove());
+    await cell(page, "Beschreibung", 3).focus();
+    await page.keyboard.press("Control+v");
+    await expect(cell(page, "Beschreibung", 4)).toHaveValue("Wasser");
+    await tool(page, "Rückgängig").click();
+    await expect(cell(page, "Beschreibung", 3)).toHaveValue("");
+    await expect(cell(page, "Beschreibung", 4)).toHaveValue("");
+    await expect(tool(page, "Rückgängig")).toBeFocused();
+    await tool(page, "Wiederholen").click();
+    await expect(cell(page, "Beschreibung", 4)).toHaveValue("Wasser");
+
+    // Delete empties a range, as one step.
+    await cell(page, "Beschreibung", 2).focus();
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Delete");
+    for (const row of [2, 3, 4]) {
+      await expect(cell(page, "Beschreibung", row)).toHaveValue("");
+    }
+    await expect(status(page)).toHaveText("3 Zellen geleert");
+    await page.keyboard.press("Control+z");
+    await expect(cell(page, "Beschreibung", 2)).toHaveValue("Miete");
+    await expect(cell(page, "Beschreibung", 4)).toHaveValue("Wasser");
+
+    // A new change after undoing leaves nothing to redo.
+    await type(page, "Beleg-Nr.", 5, "RE-1");
+    await expect(tool(page, "Wiederholen")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("Enter in the last row and „Weitere Zeilen“ add rows without reloading", async ({ page }) => {
+    await openNewCase(page);
+    const count = await rows(page).count();
+    await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+
+    await type(page, "Beschreibung", count, "Porto");
+    await expect(rows(page)).toHaveCount(count + 1);
+    await expect(cell(page, "Beschreibung", count + 1)).toBeFocused();
+
+    await page.getByRole("button", { name: "Weitere Zeilen" }).click();
+    await expect(rows(page)).toHaveCount(count + 6);
+    await expect(status(page)).toHaveText("5 Zeilen angefügt");
+    await tool(page, "Rückgängig").click();
+    await expect(rows(page)).toHaveCount(count + 1);
+    await tool(page, "Wiederholen").click();
+    await expect(rows(page)).toHaveCount(count + 6);
+    expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
+
+    await fillEntry(page, "Ausgabe", "02.01.2026", "5", "Porto", count);
+    await fillEntry(page, "Einnahme", "03.01.2026", "10", "Erstattung", count + 4);
+    await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+    await expect(page.getByRole("heading", { name: "2 neue Zahlungen gespeichert" })).toBeVisible();
+  });
+
+  test("the toolbar is one tab stop with arrow keys between its buttons", async ({ page }) => {
+    await openNewCase(page);
+    await page.locator(".totals-note").getByRole("link", { name: "Berechnung" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(tool(page, "Zeile einfügen")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(tool(page, "Zeile entfernen")).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(tool(page, "Wiederholen")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("summary", { hasText: "Tastatur" })).toBeFocused();
+  });
+});
+
 test.describe("on a 320 px wide screen", () => {
   test.use({ viewport: { width: 320, height: 640 } });
 
@@ -830,6 +994,7 @@ test.describe("on a 320 px wide screen", () => {
     await openNewCase(page);
     await expect(page.locator("table.entry-table")).not.toHaveAttribute("role", "grid");
     await expect(page.locator("summary", { hasText: "Tastatur" })).toBeHidden();
+    await expect(page.getByRole("toolbar", { name: "Zeilen" })).toBeHidden();
     await expect(page.locator("table.entry-table tbody [tabindex]")).toHaveCount(0);
     await cell(page, "Beschreibung", 1).focus();
     await page.keyboard.press("ArrowDown");

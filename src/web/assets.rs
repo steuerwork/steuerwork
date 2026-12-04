@@ -34,6 +34,9 @@ const ICONS: &[Asset] = icons![
     "help",
     "history",
     "keyboard",
+    "redo",
+    "row-insert",
+    "row-remove",
     "status-danger",
     "status-neutral",
     "status-success",
@@ -44,6 +47,7 @@ const ICONS: &[Asset] = icons![
     "theme-light-chosen",
     "theme-system",
     "theme-system-chosen",
+    "undo",
 ];
 
 const ASSETS: &[Asset] = &[

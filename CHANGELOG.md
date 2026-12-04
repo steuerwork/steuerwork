@@ -37,6 +37,10 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Ctrl+C copies the selected cells, as tab-separated text and as a table, so they can be pasted into a spreadsheet or a text.
 - Ctrl+V pastes cells copied from a spreadsheet or the table itself, from the active cell on or into the selection; rows are added as needed.
 - Pasted dates and amounts take their usual form at once. One copied value pasted into a selection fills all of it; cancelled payments are passed over.
+- With JavaScript, buttons above the table insert an empty row below the current one and remove new rows; saved payments are cancelled with Storno instead.
+- Rückgängig and Wiederholen (Ctrl+Z, Ctrl+Y) step back and forth through typing, pasting, clearing, Storno ticks and rows until the table is saved.
+- Alt+Einfg and Alt+Entf insert and remove rows from the keyboard; Entf empties the selected cells.
+- With JavaScript, „Weitere Zeilen“ adds rows without reloading the page, and Enter in the last row adds one.
 - Amounts in forms are shown with thousands separators, such as 1.200,00.
 - A payment may name its Belegnummer, such as an invoice number. The list, the entry page with its history and the correction form show it.
 - A payment needs a description or a Belegnummer, not both: the document says what was paid. A payment without a description is listed by its Belegnummer.
