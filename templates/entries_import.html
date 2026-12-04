@@ -17,15 +17,13 @@
   </ul>
 {% endcall %}
 {% else if stale %}
-{% let tone = "warning" %}
-<section class="status-panel status-warning" aria-labelledby="stale-title" tabindex="-1" autofocus>
-  <h2 id="stale-title">{% include "status_icon.html" %} Nichts übernommen: die Vorschau hat sich geändert</h2>
+{% call messages::status_panel("warning", "Nichts übernommen: die Vorschau hat sich geändert", id = "stale", focus = true) %}
   <p>
     Seit der letzten Vorschau haben sich der Text, die Einstellungen, die
     angekreuzten Zeilen oder die gespeicherten Einträge geändert. Unten steht die
     neue Vorschau; nach dem Prüfen erneut übernehmen.
   </p>
-</section>
+{% endcall %}
 {% endif %}
 
 <h1>Aus Tabelle einfügen</h1>
@@ -55,15 +53,13 @@
 
 {% if let Some(preview) = preview %}
 {% if preview.problems.is_empty() %}
-{% let tone = "success" %}
-<section class="status-panel status-success" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} {% if preview.readable == 1 %}Die Zeile ist lesbar{% else %}Alle {{ preview.readable }} Zeilen lesbar{% endif %}</h2>
+{% let title %}{% if preview.readable == 1 %}Die Zeile ist lesbar{% else %}Alle {{ preview.readable }} Zeilen lesbar{% endif %}{% endlet %}
+{% call messages::status_panel("success", title) %}
   <p><a href="#preview-title">Zur Vorschau</a></p>
-</section>
+{% endcall %}
 {% else %}
-{% let tone = "warning" %}
-<section class="status-panel status-warning" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} {{ preview.readable }} von {{ preview.rows.len() }} Zeilen lesbar</h2>
+{% let title %}{{ preview.readable }} von {{ preview.rows.len() }} Zeilen lesbar{% endlet %}
+{% call messages::status_panel("warning", title) %}
   <p>Diese Zeilen ergeben keine Zahlung im Steuerjahr {{ year }}:</p>
   <ul class="reasons">
     {% for listed in preview.problems %}
@@ -73,7 +69,7 @@
     <li>und {{ preview.more_problems }} weitere, siehe <a href="#preview-title">Vorschau</a>.</li>
     {% endif %}
   </ul>
-</section>
+{% endcall %}
 {% endif %}
 {% endif %}
 

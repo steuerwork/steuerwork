@@ -1,13 +1,13 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 
 {% block title %}{{ count }} {% if count == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernommen – Einnahmen und Ausgaben{% endblock %}
 
 {% block content %}
 <h1>Aus Tabelle übernommen</h1>
 
-{% let tone = "success" %}
-<section class="status-panel status-success" aria-labelledby="state-title"{% if repeated %} tabindex="-1" autofocus{% endif %}>
-  <h2 id="state-title">{% include "status_icon.html" %} {{ count }} {% if count == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernommen</h2>
+{% let title %}{{ count }} {% if count == 1 %}Zahlung{% else %}Zahlungen{% endif %} übernommen{% endlet %}
+{% call messages::status_panel("success", title, focus = repeated) %}
   {% if repeated %}
   <p>
     Diese Übernahme war schon gespeichert, zum Beispiel weil das Formular zweimal
@@ -19,7 +19,7 @@
   {% if let Some(name) = file_name %}
   <p>Aus der Datei „{{ name }}“.</p>
   {% endif %}
-</section>
+{% endcall %}
 
 <section class="card" aria-labelledby="totals-title">
   <h2 id="totals-title">Übernommene Summen</h2>

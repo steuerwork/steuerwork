@@ -31,10 +31,8 @@
 {% endcall %}
 {% endif %}
 {% if let Some(saved) = table.saved %}
-{% let tone = "success" %}
-<section class="status-panel status-success" role="status" aria-labelledby="saved-title">
-  <h2 id="saved-title">{% include "status_icon.html" %} {{ saved }}</h2>
-</section>
+{% call messages::status_panel("success", saved, id = "saved", role = "status") %}
+{% endcall %}
 {% endif %}
 {% endif %}
 
@@ -47,25 +45,21 @@
 {% match status %}
 {% when Status::Supported %}
 {% when Status::Open %}
-{% let tone = "warning" %}
-<section class="status-panel status-warning" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Steuerinterview noch offen</h2>
+{% call messages::status_panel("warning", "Steuerinterview noch offen") %}
   <p>
     Erfassen geht schon jetzt. Ob sich daraus eine
     <abbr title="Einnahmenüberschussrechnung">EÜR</abbr> ergibt, klärt das
     <a href="{{ interview_url }}">Steuerinterview</a>.
   </p>
-</section>
+{% endcall %}
 {% when Status::Unsupported %}
-{% let tone = "danger" %}
-<section class="status-panel status-danger" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Nicht unterstützt</h2>
+{% call messages::status_panel("danger", "Nicht unterstützt") %}
   <p>
     Laut <a href="{{ interview_url }}">Steuerinterview</a> liegt dieser Steuerfall
     außerhalb dessen, was diese Version unterstützt. Die Einträge bleiben
     gespeichert, eine Berechnung ist aber nicht möglich.
   </p>
-</section>
+{% endcall %}
 {% endmatch %}
 
 {% if year.is_some() %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 
 {% block title %}{{ current.kind }}: {{ current.title }} – Einnahmen und Ausgaben{% endblock %}
 
@@ -6,13 +7,11 @@
 <h1>{{ current.kind }}: {{ current.title }}</h1>
 
 {% if cancelled %}
-{% let tone = "neutral" %}
-<section class="status-panel status-neutral" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Storniert</h2>
+{% call messages::status_panel("neutral", "Storniert") %}
   <p>
     Dieser Eintrag zählt nicht mehr mit. Er bleibt mit allen Fassungen sichtbar.
   </p>
-</section>
+{% endcall %}
 {% endif %}
 
 <section class="card" aria-labelledby="details-title">

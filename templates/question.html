@@ -25,26 +25,22 @@
 
 {% match state %}
 {% when AnswerState::OutOfScope %}
-{% let tone = "danger" %}
-<section class="status-panel status-danger" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Nicht unterstützt</h2>
+{% call messages::status_panel("danger", "Nicht unterstützt") %}
   <p>
     Gespeicherte Antwort: {{ stored_label }}. Dieser Sachverhalt wird in dieser
     Version noch nicht unterstützt, deshalb ist für diesen Steuerfall keine
     Berechnung möglich. Den Grund nennt „Warum diese Frage?“.
   </p>
   <p>Trifft die Antwort nicht zu, lässt sie sich unten ändern.</p>
-</section>
+{% endcall %}
 {% when AnswerState::Unresolved %}
-{% let tone = "warning" %}
-<section class="status-panel status-warning" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Noch ungeklärt</h2>
+{% call messages::status_panel("warning", "Noch ungeklärt") %}
   <p>
     Gespeicherte Antwort: Weiß nicht. Bis die Frage geklärt ist, bleibt der
     Steuerfall blockiert. Die übrigen Fragen lassen sich schon vorher beantworten,
     und diese Antwort lässt sich jederzeit ändern.
   </p>
-</section>
+{% endcall %}
 {% when AnswerState::Fits %}
 <p class="saved-answer">Gespeicherte Antwort: {{ stored_label }}</p>
 {% when AnswerState::Unanswered %}

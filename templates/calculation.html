@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 
 {% block title %}Berechnung{% endblock %}
 
@@ -21,17 +22,14 @@
 
 {% match result %}
 {% when None %}
-{% if unsupported %}
-{% let tone = "danger" %}
-<section class="status-panel status-danger" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Keine Berechnung möglich</h2>
+{% let tone %}{% if unsupported %}danger{% else %}warning{% endif %}{% endlet %}
+{% let title %}{% if unsupported %}Keine Berechnung möglich{% else %}Noch keine Berechnung möglich{% endif %}{% endlet %}
+{% call messages::status_panel(tone, title) %}
+  {% if unsupported %}
   <p>Dieser Steuerfall liegt außerhalb dessen, was diese Version unterstützt:</p>
-{% else %}
-{% let tone = "warning" %}
-<section class="status-panel status-warning" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Noch keine Berechnung möglich</h2>
+  {% else %}
   <p>Bevor sich ein Gewinn berechnen lässt, ist noch etwas zu klären:</p>
-{% endif %}
+  {% endif %}
   <ul class="reasons">
     {% for reason in reasons %}
     <li>
@@ -40,7 +38,7 @@
     </li>
     {% endfor %}
   </ul>
-</section>
+{% endcall %}
 
 <section class="card" aria-labelledby="result-title">
   <h2 id="result-title">Ergebnis</h2>

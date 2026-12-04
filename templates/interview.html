@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "messages.html" as messages %}
 
 {% block title %}Steuerinterview{% endblock %}
 
@@ -12,27 +13,21 @@
 
 {% match status %}
 {% when Status::Supported %}
-{% let tone = "success" %}
-<section class="status-panel status-success" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Im unterstützten Umfang</h2>
+{% call messages::status_panel("success", "Im unterstützten Umfang") %}
   <p>
     Alle Angaben passen zum Umfang dieser Vorschau. Als Nächstes die
     <a href="{{ entries_url }}">Einnahmen und Ausgaben</a> erfassen.
   </p>
-</section>
+{% endcall %}
 {% when Status::Open %}
-{% let tone = "warning" %}
-<section class="status-panel status-warning" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Noch offen</h2>
+{% call messages::status_panel("warning", "Noch offen") %}
   <p>
     {{ answered }} von {{ total }} Fragen beantwortet. Offene und ungeklärte Fragen
     blockieren den Steuerfall, bis sie beantwortet sind.
   </p>
-</section>
+{% endcall %}
 {% when Status::Unsupported %}
-{% let tone = "danger" %}
-<section class="status-panel status-danger" aria-labelledby="state-title">
-  <h2 id="state-title">{% include "status_icon.html" %} Nicht unterstützt</h2>
+{% call messages::status_panel("danger", "Nicht unterstützt") %}
   {% match year_issue %}
   {% when Some(Issue::YearMissing) %}
   <p>
@@ -56,7 +51,7 @@
     Die Erklärung lässt sich zum Beispiel direkt in Mein ELSTER oder mit
     steuerlicher Beratung erstellen.
   </p>
-</section>
+{% endcall %}
 {% endmatch %}
 
 {% if let Some(url) = continue_url %}

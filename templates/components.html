@@ -374,11 +374,9 @@
 <section class="specimen" id="status-panel" aria-labelledby="status-panel-name">
   <h2 class="specimen-name" id="status-panel-name" lang="en">Status panel</h2>
   {% for status in statuses %}
-  {% let tone = status.tone %}
-  <section class="status-panel status-{{ tone }}" aria-labelledby="status-{{ tone }}-title">
-    <h2 id="status-{{ tone }}-title">{% include "status_icon.html" %} {{ status.heading }}</h2>
+  {% call messages::status_panel(status.tone, status.heading, id = "status-" ~ status.tone) %}
     <p>{{ status.text }} <a href="#status-panel">Ein Link im Text</a>.</p>
-  </section>
+    {% endcall %}
   {% endfor %}
 </section>
 
@@ -669,15 +667,13 @@
 
 <section class="specimen" id="reasons-list" aria-labelledby="reasons-list-name">
   <h2 class="specimen-name" id="reasons-list-name" lang="en">Reasons list</h2>
-  {% let tone = "warning" %}
-  <section class="status-panel status-warning" aria-labelledby="reasons-title">
-    <h2 id="reasons-title">{% include "status_icon.html" %} Noch keine Berechnung möglich</h2>
+  {% call messages::status_panel("warning", "Noch keine Berechnung möglich", id = "reasons") %}
     <p>Bevor sich ein Gewinn berechnen lässt, ist noch etwas zu klären:</p>
     <ul class="reasons">
       <li>3 Fragen im Steuerinterview sind offen. <a href="#reasons-list">Zum Steuerinterview</a></li>
       <li>Eine Zahlung liegt außerhalb des Steuerjahrs. <a href="#reasons-list">Zu den Zahlungen</a></li>
     </ul>
-  </section>
+    {% endcall %}
 </section>
 
 <section class="specimen" id="status-list" aria-labelledby="status-list-name">
