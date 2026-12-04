@@ -64,7 +64,7 @@
       <tbody>
         {% for line in result.lines %}
         <tr>
-          <th scope="row">{{ line.label }} <span class="line-detail">({{ line.detail }})</span></th>
+          <th scope="row">{{ line.label }} <span class="muted">({{ line.detail }})</span></th>
           <td class="numeric amount">{{ line.amount }}</td>
         </tr>
         {% endfor %}

@@ -5,7 +5,7 @@
 {#- The sums of receipts and of expenses, each with how many it counts:
     „30.000,00 € aus 4 Einträgen“. `one` and `many` name what is counted,
     such as "Eintrag" and "Einträgen". The amounts come formatted from the
-    server. A note on what the sums include follows as `p.totals-note`. -#}
+    server. A note on what the sums include follows as `p.muted`. -#}
 {% macro receipts_and_expenses(receipts, receipt_count, expenses, expense_count, one, many) %}
 <dl class="totals">
   {% call counted("Einnahmen", receipts, receipt_count, one, many) %}{% endcall %}

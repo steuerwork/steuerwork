@@ -71,7 +71,7 @@
       {% else %}
       <span>{{ row.title }}</span>
       {% endif %}
-      <span class="answer-value">Antwort: {{ row.answer }}</span>
+      <span class="muted">Antwort: {{ row.answer }}</span>
       <span class="status tone-{{ tone }}">{% include "status_icon.html" %} {{ row.state.label() }}</span>
     </li>
     {% endfor %}

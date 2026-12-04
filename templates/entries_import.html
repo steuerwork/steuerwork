@@ -195,7 +195,7 @@
   <p>Gelesen ab Zeile {{ line }}; die Überschrift und alles darüber nicht.</p>
   {% endif %}
   {% call figures::receipts_and_expenses(preview.receipts, preview.receipt_count, preview.expenses, preview.expense_count, "Zeile", "Zeilen") %}{% endcall %}
-  <p class="totals-note">Summen der Zahlungen, die übernommen werden.</p>
+  <p class="muted">Summen der Zahlungen, die übernommen werden.</p>
   {% if preview.duplicates > 0 %}
   <p>
     {% if preview.duplicates == 1 %}Eine Zeile ist{% else %}{{ preview.duplicates }} Zeilen sind{% endif %}

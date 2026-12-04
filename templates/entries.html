@@ -79,7 +79,7 @@
 <section class="card" aria-labelledby="totals-title">
   <h2 id="totals-title">Summen</h2>
   {% call figures::receipts_and_expenses(receipts, receipt_count, expenses, expense_count, "Eintrag", "Einträgen") %}{% endcall %}
-  <p class="totals-note">
+  <p class="muted">
     Summen der erfassten Zahlungen. Stornierte Einträge zählen nicht mit; von
     korrigierten zählt nur die letzte Fassung. Den Gewinn zeigt die
     <a href="{{ calculation_url }}">Berechnung</a>.

@@ -1175,7 +1175,7 @@ test.describe("rows and undo", () => {
 
   test("the toolbar is one tab stop with arrow keys between its buttons", async ({ page }) => {
     await openNewCase(page);
-    await page.locator(".totals-note").getByRole("link", { name: "Berechnung" }).focus();
+    await page.getByRole("region", { name: "Summen" }).getByRole("link", { name: "Berechnung" }).focus();
     await page.keyboard.press("Tab");
     await expect(tool(page, "Zeile einfügen")).toBeFocused();
     await page.keyboard.press("ArrowRight");

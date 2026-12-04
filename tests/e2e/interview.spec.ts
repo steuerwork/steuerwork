@@ -34,7 +34,7 @@ test.describe("without JavaScript", () => {
     await page.getByRole("link", { name: "Steuerinterview beginnen" }).click();
 
     for (const [index, answer] of FITTING.entries()) {
-      await expect(page.locator(".question-progress")).toHaveText(`Frage ${index + 1} von 16`);
+      await expect(page.getByText(/^Frage \d+ von \d+$/)).toHaveText(`Frage ${index + 1} von 16`);
       // A new question starts without a preselected answer.
       await expect(page.locator('input[name="answer"]:checked')).toHaveCount(0);
       await choose(page, answer);
@@ -117,7 +117,7 @@ test("the keyboard alone answers a question", async ({ page }) => {
   await openNewCase(page);
   await page.getByRole("link", { name: "Steuerinterview beginnen" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".question-progress")).toHaveText("Frage 1 von 16");
+  await expect(page.getByText(/^Frage \d+ von \d+$/)).toHaveText("Frage 1 von 16");
 
   await page.getByRole("radio", { name: "Ja", exact: true }).focus();
   await page.keyboard.press("Space");
@@ -125,7 +125,7 @@ test("the keyboard alone answers a question", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Speichern" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".question-progress")).toHaveText("Frage 2 von 16");
+  await expect(page.getByText(/^Frage \d+ von \d+$/)).toHaveText("Frage 2 von 16");
 });
 
 test.describe("on a 320 px wide screen", () => {

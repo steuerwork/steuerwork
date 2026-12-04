@@ -299,8 +299,8 @@
 
 <section class="specimen" id="question" aria-labelledby="question-name">
   <h2 class="specimen-name" id="question-name" lang="en">Question, with layout with help, help panel and step navigation</h2>
-  <p class="question-progress">Frage 3 von 16</p>
-  <p class="saved-answer">Gespeicherte Antwort: Nein</p>
+  <p class="muted">Frage 3 von 16</p>
+  <p class="muted">Gespeicherte Antwort: Nein</p>
   <div class="with-help" id="layout-with-help">
     <div class="question-form">
       <fieldset aria-describedby="question-hint">
@@ -438,7 +438,7 @@
 <section class="specimen" id="totals" aria-labelledby="totals-name">
   <h2 class="specimen-name" id="totals-name" lang="en">Totals</h2>
   {% call figures::receipts_and_expenses(receipts, 4, expenses, 1, "Eintrag", "Einträgen") %}{% endcall %}
-  <p class="totals-note">Summen der erfassten Zahlungen. Stornierte Einträge zählen nicht mit.</p>
+  <p class="muted">Summen der erfassten Zahlungen. Stornierte Einträge zählen nicht mit.</p>
 </section>
 
 <section class="specimen" id="value-list" aria-labelledby="value-list-name">
@@ -496,11 +496,11 @@
       </thead>
       <tbody>
         <tr>
-          <th scope="row">Einnahmen <span class="line-detail">(4 Zahlungen)</span></th>
+          <th scope="row">Einnahmen <span class="muted">(4 Zahlungen)</span></th>
           <td class="numeric amount">{{ receipts }}</td>
         </tr>
         <tr>
-          <th scope="row">Ausgaben <span class="line-detail">(1 Zahlung)</span></th>
+          <th scope="row">Ausgaben <span class="muted">(1 Zahlung)</span></th>
           <td class="numeric amount">{{ expenses }}</td>
         </tr>
       </tbody>
@@ -675,7 +675,7 @@
     {% let tone = status.tone %}
     <li>
       <a href="#status-list">Beispielfrage {{ loop.index }}</a>
-      <span class="answer-value">Antwort: {{ status.answer }}</span>
+      <span class="muted">Antwort: {{ status.answer }}</span>
       <span class="status tone-{{ tone }}">{% include "status_icon.html" %} {{ status.tag }}</span>
     </li>
     {% endfor %}

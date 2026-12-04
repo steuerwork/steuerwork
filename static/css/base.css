@@ -110,6 +110,13 @@ main:focus {
   border: 0;
 }
 
+/* Secondary text: a count, a detail, the answer saved so far, what a sum
+   includes. Regular weight even inside a bold heading or table cell. */
+.muted {
+  color: var(--sw-text-muted);
+  font-weight: var(--sw-font-weight-regular);
+}
+
 /* Icons are SVG files of their own in static/icons, never inline SVG.
    Each is drawn through a mask in the text colour, so it follows the
    theme, hover and forced colours like text does. The files draw in
@@ -745,17 +752,8 @@ input[aria-invalid="true"] {
   flex: 1 1 16rem;
 }
 
-.answer-value {
-  color: var(--sw-text-muted);
-}
-
 /* One interview question: the form first, help beside it on wide screens
    and below it on narrow ones. */
-
-.question-progress,
-.saved-answer {
-  color: var(--sw-text-muted);
-}
 
 .with-help {
   display: grid;
@@ -879,10 +877,6 @@ input[aria-invalid="true"] {
   font-size: var(--sw-font-size-subsection);
   line-height: var(--sw-line-height-subsection);
   font-weight: var(--sw-font-weight-bold);
-}
-
-.totals-note {
-  color: var(--sw-text-muted);
 }
 
 /* A table wider than the screen scrolls on its own, not the page. */
@@ -1074,11 +1068,6 @@ tr.rejected strong {
    not by colour. */
 .reasons li + li {
   margin-block-start: var(--sw-space-8);
-}
-
-.line-detail {
-  color: var(--sw-text-muted);
-  font-weight: var(--sw-font-weight-regular);
 }
 
 table.calculation tfoot th,

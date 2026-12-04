@@ -21,7 +21,7 @@
 {% endcall %}
 {% endif %}
 
-<p class="question-progress">Frage {{ position }} von {{ total }}</p>
+<p class="muted">Frage {{ position }} von {{ total }}</p>
 
 {% match state %}
 {% when AnswerState::OutOfScope %}
@@ -42,7 +42,7 @@
   </p>
 {% endcall %}
 {% when AnswerState::Fits %}
-<p class="saved-answer">Gespeicherte Antwort: {{ stored_label }}</p>
+<p class="muted">Gespeicherte Antwort: {{ stored_label }}</p>
 {% when AnswerState::Unanswered %}
 {% endmatch %}
 

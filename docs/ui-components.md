@@ -545,14 +545,14 @@ Every euro amount is wrapped in `.amount`: tabular figures, no line break. It is
 
 ### Totals
 
-**Partial** · `figures::receipts_and_expenses` in `templates/figures.html`, `dl.totals`, `p.totals-note` · `entries.html`, `import_batch.html`, `entries_import.html`; written out once in `calculation.html`
+**Partial** · `figures::receipts_and_expenses` in `templates/figures.html`, `dl.totals`, `p.muted` · `entries.html`, `import_batch.html`, `entries_import.html`; written out once in `calculation.html`
 
-Headline sums as a description list: the label above, the amount large, the count after it. A `.totals-note` below says what is included. Receipts and expenses with their counts come from the macro, which also chooses singular or plural of what is counted:
+Headline sums as a description list: the label above, the amount large, the count after it. A muted paragraph (`p.muted`) below says what is included. Receipts and expenses with their counts come from the macro, which also chooses singular or plural of what is counted:
 
 ```askama
 {% import "figures.html" as figures %}
 {% call figures::receipts_and_expenses(receipts, receipt_count, expenses, expense_count, "Eintrag", "Einträgen") %}{% endcall %}
-<p class="totals-note">Stornierte Einträge zählen nicht mit.</p>
+<p class="muted">Stornierte Einträge zählen nicht mit.</p>
 ```
 
 renders, for the receipts:
@@ -564,11 +564,11 @@ renders, for the receipts:
     <dd><span class="amount">30.000,00 €</span> aus 4 Einträgen</dd>
   </div>
 </dl>
-<p class="totals-note">Stornierte Einträge zählen nicht mit.</p>
+<p class="muted">Stornierte Einträge zählen nicht mit.</p>
 ```
 
 - Use it for two to four headline figures. More belong in a table.
-- Always say what the figure counts (`totals-note`); never colour a sum as good or bad.
+- Always say what the figure counts (the muted note); never colour a sum as good or bad.
 - A single figure without a count, such as the calculation's „Nicht ermittelt“, is written out as one `div` with `dt` and `dd` in the same `dl.totals`. Give it a macro in `figures.html` once a second page needs it.
 - This is the current form of the planned metric card.
 
@@ -601,7 +601,7 @@ Lets a table wider than the screen scroll on its own instead of the page. The re
 
 **Page-specific** · `table.calculation` · `calculation.html`
 
-A data table of result lines with a `tfoot` total row, set apart by weight and a strong rule, not by colour. Line details sit in `.line-detail` after the label. Use it for every engine result; its numbers come only from the server's calculation.
+A data table of result lines with a `tfoot` total row, set apart by weight and a strong rule, not by colour. Line details sit in a `span.muted` after the label. Use it for every engine result; its numbers come only from the server's calculation.
 
 ### Editable table
 
@@ -631,7 +631,7 @@ The reasons something is blocked, inside the status panel that says so: one reas
 
 ### Status list
 
-**Page-specific** · `ol.answer-list`, `.answer-value` · `interview.html`
+**Page-specific** · `ol.answer-list`, the value in `span.muted` · `interview.html`
 
 An ordered list of items that each have a link, a value and a [status tag](#status-tag): the interview's questions with their answers. Use it where order matters and each item leads to its own page. It is the closest thing to the planned task list row.
 
@@ -654,7 +654,8 @@ Content most users don't need every time: the full trace, the keyboard reference
 | `.visually-hidden` | Text for screen readers only: names of icon-only controls, „Fehler:“ before messages, captions. Never for content sighted users need. |
 | `.numeric` | Right-aligns a numeric table column (header and cells). |
 | `.lead` | The introduction after the `h1`; see [page header](#page-header). |
-| `.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`, `.help-review` | Muted secondary text. These do the same thing under different names; see the [backlog](#consolidation-backlog). |
+| `.muted` | Secondary text in the muted colour and regular weight: a count after a label, a line detail, the answer saved so far, the note under totals. Not for help (`.field-help`) or errors. |
+| `.help-review` | The review state under a help text, muted and in the compact size. |
 | `.file-name` | Lets a long name without spaces wrap. |
 
 ## Icons
@@ -722,7 +723,7 @@ These are part of the design system but have no page yet. Build one only when a 
 
 - **Confirmation dialog.** Prefer a confirmation page (like „Eintrag stornieren?“): it works without a script and survives reloads. If a dialog is ever needed, use a native `<dialog>` opened as modal, named by its heading, with the safe action (Abbrechen) focused, no custom focus trap, and the same confirmation page as fallback without JavaScript.
 - **Tooltip and toggletip.** Today: `title` on icon-only buttons, plus `aria-label`. A richer tooltip (`popover="hint"` with `interestfor`) only once browsers support it widely, and never for information needed to act; that belongs in the text or a help panel.
-- **Progress.** The count of actually completed applicable tasks („Frage 3 von 16“ is plain text today, `.question-progress`). Never a filing probability or a percentage of the declaration.
+- **Progress.** The count of actually completed applicable tasks („Frage 3 von 16“ is muted text today). Never a filing probability or a percentage of the declaration.
 - **Metric card.** Today's [totals](#totals). Adds a period, a scope note and a status, and shows unknown values as „Nicht ermittelt“.
 - **Task list row.** For the dashboard's next steps: title, status in words, detail, link. Built on the [status list](#status-list).
 - **Empty state.** Today a sentence in the card („Noch kein Steuerfall angelegt …“). A title, the cause and one next step; never sample records.
@@ -733,11 +734,10 @@ These are part of the design system but have no page yet. Build one only when a 
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **Five classes for muted text** (`.line-detail`, `.answer-value`, `.question-progress`, `.saved-answer`, `.totals-note`). One `.muted` utility would do.
-2. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
-3. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-4. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
-5. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **Back links vary:** a paragraph link („Zurück zu Einnahmen und Ausgaben“), a link in the action row („Zurück zur Liste“), the step navigation. Decide where a back link goes and use it everywhere.
+2. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
+3. **In the stacked view of the editable table, a cancelled row strikes through its labels too**, not only its values, because `.cell-label` sits inside the struck-through `.cell-text`. Only the values should be struck through.
+4. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

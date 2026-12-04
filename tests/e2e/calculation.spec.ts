@@ -24,7 +24,7 @@ async function answerFitting(page: Page) {
   await page.getByRole("link", { name: "Steuerinterview beginnen" }).click();
   for (const [index, answer] of FITTING.entries()) {
     // Answer only once the next question's page is there, not the one just left.
-    await expect(page.locator(".question-progress")).toHaveText(`Frage ${index + 1} von ${FITTING.length}`);
+    await expect(page.getByText(/^Frage \d+ von \d+$/)).toHaveText(`Frage ${index + 1} von ${FITTING.length}`);
     await page.getByRole("radio", { name: answer, exact: true }).check();
     await page.getByRole("button", { name: "Speichern" }).click();
   }
