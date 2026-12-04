@@ -104,12 +104,6 @@
     Gespeichert wird erst, wenn alle ausgefüllten und geänderten Zeilen stimmen, dann
     alles zusammen.
   </p>
-  <p class="sheet-keys" id="sheet-keys" hidden>
-    Mit der Tastatur: Pfeiltasten und Tab wechseln die Zelle. Tippen ersetzt den Inhalt,
-    F2 oder die Eingabetaste ändert ihn, Escape stellt ihn wieder her. Die Eingabetaste
-    übernimmt den Wert und geht eine Zeile tiefer. Strg+Ende springt zur letzten Zelle,
-    Tab von dort zum Speichern.
-  </p>
   <div class="sheet-layout">
     <aside class="column-help" aria-labelledby="columns-title">
       <h3 id="columns-title">Spalten</h3>
@@ -145,6 +139,33 @@
       </dl>
     </aside>
     <form class="sheet" id="entry-table" method="post" action="{{ list_url }}" novalidate>
+      {#- Shown by the script only while the table is a grid. #}
+      <details class="sheet-keys" id="sheet-keys" hidden>
+        <summary>
+          <svg class="sheet-keys-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="6" width="19" height="12" rx="2"/>
+            <path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14.5h8"/>
+          </svg>
+          Tastatur
+        </summary>
+        <dl>
+          <dt><kbd>Pfeiltasten</kbd></dt>
+          <dd>Zelle wechseln</dd>
+          <dt><kbd>Tab</kbd>, <kbd>Umschalt</kbd>+<kbd>Tab</kbd></dt>
+          <dd>nächstes oder voriges Feld; nach dem letzten weiter zum Speichern</dd>
+          <dt><kbd>Pos1</kbd>, <kbd>Ende</kbd></dt>
+          <dd>Anfang oder Ende der Zeile; mit <kbd>Strg</kbd> erste oder letzte Zelle der Tabelle</dd>
+          <dt>Tippen</dt>
+          <dd>ersetzt den Inhalt der Zelle</dd>
+          <dt><kbd>F2</kbd>, <kbd>Eingabe</kbd></dt>
+          <dd>Inhalt ändern, die Pfeiltasten bewegen dann die Schreibmarke</dd>
+          <dt><kbd>Eingabe</kbd> beim Ändern</dt>
+          <dd>übernehmen und eine Zeile tiefer, mit <kbd>Umschalt</kbd> höher; gespeichert wird erst mit „Zahlungen speichern“</dd>
+          <dt><kbd>Escape</kbd></dt>
+          <dd>vorigen Inhalt der Zelle wiederherstellen</dd>
+        </dl>
+      </details>
+      <span id="sheet-keys-short" hidden>Pfeiltasten wechseln die Zelle, die Eingabetaste ändert sie. Alle Tasten unter „Tastatur“ über der Tabelle.</span>
       <div class="sheet-scroll{% if table.columns.widened() %} is-wide{% endif %}" role="region" aria-labelledby="payments-title">
         <table class="entry-table" data-column-min="{{ table.column_min() }}" data-tax-year="{{ year }}">
           <caption class="visually-hidden">Zahlungen, eine Zeile je Zahlung</caption>

@@ -1282,6 +1282,42 @@ html:has(.entry-table) {
   outline-offset: calc(-1 * var(--sw-focus-ring-width));
 }
 
+/* The keys of the grid, folded away above the table's right end. */
+.sheet-keys summary {
+  inline-size: fit-content;
+  min-block-size: var(--sw-target-min);
+  margin-inline-start: auto;
+  padding-block: var(--sw-space-8);
+  cursor: pointer;
+  color: var(--sw-link);
+}
+
+.sheet-keys-icon {
+  inline-size: var(--sw-icon-size);
+  block-size: var(--sw-icon-size);
+  vertical-align: -0.25em;
+  margin-inline-end: var(--sw-space-4);
+}
+
+.sheet-keys dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--sw-space-8) var(--sw-space-16);
+  margin: 0;
+  padding: var(--sw-space-16);
+  border: 1px solid var(--sw-border);
+  border-radius: var(--sw-radius-control);
+}
+
+.sheet-keys dd {
+  margin: 0;
+}
+
+.sheet-keys kbd {
+  font-family: inherit;
+  font-weight: var(--sw-font-weight-semibold);
+}
+
 /* With the script the table is a grid (PLAN §6.4). A selected cell shows
    its value marked and no caret; the caret appears while it is edited.
    Cells without a control take focus themselves and show the ring

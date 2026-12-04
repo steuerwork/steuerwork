@@ -364,9 +364,11 @@ test.describe("values on leaving a cell", () => {
 test.describe("column lines without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
-  test("the table keeps the rendered widths and shows no movable lines", async ({ page }) => {
+  test("the table keeps the rendered widths and shows no movable lines or keys", async ({ page }) => {
     await openNewCase(page);
     await expect(page.locator(".col-separator")).toHaveCount(0);
+    await expect(page.locator("summary", { hasText: "Tastatur" })).toBeHidden();
+    await expect(page.locator("table.entry-table")).not.toHaveAttribute("role", "grid");
     await expect(page.locator("table.entry-table col").nth(1)).toHaveAttribute("width", "136");
   });
 });
@@ -404,6 +406,9 @@ for (const scheme of ["light", "dark"] as const) {
 
     test("list, form and errors pass axe", async ({ page }) => {
       await openNewCase(page);
+      await expectNoAxeViolations(page);
+      await page.locator("summary", { hasText: "Tastatur" }).click();
+      await expect(page.getByText("ersetzt den Inhalt der Zelle")).toBeVisible();
       await expectNoAxeViolations(page);
 
       await cell(page, "Betrag in Euro", 2).fill("12,505");
@@ -472,8 +477,9 @@ test.describe("moving between cells", () => {
 
   test("the table is a grid with a single tab stop", async ({ page }) => {
     await openNewCase(page);
-    await expect(page.getByRole("grid", { name: "Zahlungen, eine Zeile je Zahlung" })).toBeVisible();
-    await expect(page.getByText("Mit der Tastatur: Pfeiltasten")).toBeVisible();
+    const grid = page.getByRole("grid", { name: "Zahlungen, eine Zeile je Zahlung" });
+    await expect(grid).toBeVisible();
+    await expect(grid).toHaveAccessibleDescription(/^Pfeiltasten wechseln die Zelle.*„Tastatur“/);
     await expect(tabStops(page)).toHaveCount(1);
     await expect(tabStops(page)).toHaveAttribute("aria-label", "Beleg-Nr., Zeile 1");
 
@@ -484,6 +490,20 @@ test.describe("moving between cells", () => {
     await page.getByRole("button", { name: "Zahlungen speichern" }).focus();
     await page.keyboard.press("Shift+Tab");
     await expect(cell(page, "Betrag in Euro", 2)).toBeFocused();
+  });
+
+  test("the keys are folded away under „Tastatur“", async ({ page }) => {
+    await openNewCase(page);
+    const keys = page.locator("summary", { hasText: "Tastatur" });
+    const list = page.getByText("ersetzt den Inhalt der Zelle");
+    await expect(keys).toBeVisible();
+    await expect(list).toBeHidden();
+    await keys.focus();
+    await page.keyboard.press("Enter");
+    await expect(list).toBeVisible();
+    // It comes right before the table, whose column headers Tab reaches next.
+    await page.keyboard.press("Tab");
+    await expect(page.locator("thead").getByRole("link", { name: "Beleg-Nr." })).toBeFocused();
   });
 
   test("arrow keys, Home and End move between cells", async ({ page }) => {
@@ -560,7 +580,7 @@ test.describe("on a 320 px wide screen", () => {
   test("the cards are a form, not a grid", async ({ page }) => {
     await openNewCase(page);
     await expect(page.locator("table.entry-table")).not.toHaveAttribute("role", "grid");
-    await expect(page.getByText("Mit der Tastatur: Pfeiltasten")).toBeHidden();
+    await expect(page.locator("summary", { hasText: "Tastatur" })).toBeHidden();
     await expect(page.locator("table.entry-table tbody [tabindex]")).toHaveCount(0);
     await cell(page, "Beschreibung", 1).focus();
     await page.keyboard.press("ArrowDown");

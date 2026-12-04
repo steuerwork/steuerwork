@@ -355,7 +355,8 @@ function formatOnLeaving(table: HTMLTableElement): void {
 // would do anyway.
 //
 // With JavaScript Enter no longer submits the form; "Zahlungen speichern"
-// does. In the card layout of narrow screens the rows are a form like any
+// does. The keys are listed under "Tastatur", folded away above the table;
+// the grid's description is one sentence pointing there. In the card layout of narrow screens the rows are a form like any
 // other, with no grid behaviour.
 
 type Mode = "select" | "type" | "edit";
@@ -372,6 +373,7 @@ function navigate(table: HTMLTableElement): void {
   const body = table.tBodies[0];
   const sheet = table.closest<HTMLElement>(".sheet");
   const keys = document.getElementById("sheet-keys");
+  const short = document.getElementById("sheet-keys-short");
   if (!body || !sheet) {
     return;
   }
@@ -429,7 +431,9 @@ function navigate(table: HTMLTableElement): void {
       table.setAttribute("role", "grid");
       if (keys) {
         keys.hidden = false;
-        table.setAttribute("aria-describedby", keys.id);
+      }
+      if (short) {
+        table.setAttribute("aria-describedby", short.id);
       }
       all.forEach((target) => (target.tabIndex = -1));
       const focused = document.activeElement;

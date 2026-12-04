@@ -317,6 +317,7 @@ function navigate(table) {
     const body = table.tBodies[0];
     const sheet = table.closest(".sheet");
     const keys = document.getElementById("sheet-keys");
+    const short = document.getElementById("sheet-keys-short");
     if (!body || !sheet) {
         return;
     }
@@ -366,7 +367,9 @@ function navigate(table) {
             table.setAttribute("role", "grid");
             if (keys) {
                 keys.hidden = false;
-                table.setAttribute("aria-describedby", keys.id);
+            }
+            if (short) {
+                table.setAttribute("aria-describedby", short.id);
             }
             all.forEach((target) => (target.tabIndex = -1));
             const focused = document.activeElement;
