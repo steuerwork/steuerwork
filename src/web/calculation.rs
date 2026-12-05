@@ -48,6 +48,7 @@ struct TraceStep {
     rule_version: u32,
     source_title: &'static str,
     source_url: &'static str,
+    source_publisher: &'static str,
     retrieved: String,
 }
 
@@ -240,6 +241,8 @@ fn breakdown(calculation: &Calculation) -> Breakdown {
                 rule_version: step.rule.version,
                 source_title: step.rule.source.title,
                 source_url: step.rule.source.url,
+                source_publisher: super::publisher(step.rule.source.url)
+                    .unwrap_or("externe Seite"),
                 retrieved: german::format_date(step.rule.source.retrieved),
             }
         })

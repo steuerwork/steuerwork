@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "sources.html" as sources %}
 {% import "messages.html" as messages %}
 
 {% block title %}Berechnung{% endblock %}
@@ -102,7 +103,7 @@
         <p class="trace-source">
           {{ step.citation }} ·
           Regel <code>{{ step.rule_id }}</code>, Version {{ step.rule_version }} ·
-          <a href="{{ step.source_url }}" rel="noopener noreferrer">{{ step.source_title }} bei Gesetze im Internet</a> (externer Link), Fassung abgerufen am {{ step.retrieved }}
+          {% call sources::legal_reference(step.source_title, step.source_url, step.source_publisher, "abgerufen am " ~ step.retrieved) %}{% endcall %}
         </p>
       </li>
       {% endfor %}

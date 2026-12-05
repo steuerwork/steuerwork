@@ -229,6 +229,20 @@ enum Nav {
     Components,
 }
 
+/// Who publishes the official texts SteuerWork links to, by the start of
+/// their address. Every link to a source names its publisher; tests check
+/// that each source has one here.
+const PUBLISHERS: [(&str, &str); 1] =
+    [("https://www.gesetze-im-internet.de/", "Gesetze im Internet")];
+
+/// The publisher of the official text at `url`, if it is a known one.
+fn publisher(url: &str) -> Option<&'static str> {
+    PUBLISHERS
+        .iter()
+        .find(|(prefix, _)| url.starts_with(prefix))
+        .map(|(_, name)| *name)
+}
+
 /// The process is up and answers requests.
 async fn healthz() -> &'static str {
     "ok"
@@ -322,6 +336,29 @@ mod tests {
             listen_address("192.168.1.10:8080", Host::Container),
             Err(ListenError::NotLoopback)
         );
+    }
+
+    #[test]
+    fn publishers_are_found_by_address() {
+        assert_eq!(
+            publisher("https://www.gesetze-im-internet.de/estg/__11.html"),
+            Some("Gesetze im Internet")
+        );
+        assert_eq!(publisher("https://www.gesetze-im-internet.example/"), None);
+        assert_eq!(publisher("http://www.gesetze-im-internet.de/estg/"), None);
+    }
+
+    #[test]
+    fn every_rule_source_has_a_known_publisher() {
+        for rules in crate::tax::eur::Rules::all() {
+            for rule in [
+                &rules.receipts_in_year,
+                &rules.expenses_in_year,
+                &rules.profit,
+            ] {
+                assert!(publisher(rule.source.url).is_some(), "{}", rule.source.url);
+            }
+        }
     }
 
     #[test]

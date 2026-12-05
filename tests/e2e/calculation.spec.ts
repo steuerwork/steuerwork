@@ -78,7 +78,7 @@ test.describe("without JavaScript", () => {
     await page.getByText("Schritte und Rechtsgrundlagen anzeigen").click();
     await expect(trace.locator("ol > li")).toHaveCount(3);
     await expect(trace.getByText("§ 4 Abs. 3 Satz 1 EStG")).toBeVisible();
-    await expect(trace.getByRole("link", { name: "§ 11 EStG bei Gesetze im Internet" }).first()).toHaveAttribute(
+    await expect(trace.getByRole("link", { name: "§ 11 EStG", exact: true }).first()).toHaveAttribute(
       "href",
       "https://www.gesetze-im-internet.de/estg/__11.html",
     );

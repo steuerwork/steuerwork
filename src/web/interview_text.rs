@@ -13,6 +13,13 @@ pub(super) struct Source {
     pub(super) url: &'static str,
 }
 
+impl Source {
+    /// Who publishes the text, named next to the link.
+    pub(super) fn publisher(&self) -> &'static str {
+        super::publisher(self.url).unwrap_or("externe Seite")
+    }
+}
+
 /// Everything shown for one question.
 pub(super) struct QuestionText {
     /// The path segment of the question's page.
@@ -243,6 +250,19 @@ mod tests {
                         "{question:?}: {part}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn every_source_has_a_known_publisher() {
+        for question in Question::ALL {
+            for source in text(question).sources {
+                assert!(
+                    super::super::publisher(source.url).is_some(),
+                    "{}",
+                    source.url
+                );
             }
         }
     }

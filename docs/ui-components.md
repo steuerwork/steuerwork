@@ -93,6 +93,7 @@ Never use toasts, messages that disappear on their own, modal alerts or `role="a
 | A calculation's lines and its total | [Calculation table](#calculation-table) | totals |
 | Many like values to enter or change (payments, later assets, trips) | [Editable table](#editable-table) | one form per value |
 | How a result was reached, step by step with sources | [Calculation trace](#calculation-trace) | prose |
+| A link to a law or other official text | [Legal reference](#legal-reference) | a bare link |
 | Items that each have a state and a link (questions and answers) | [Status list](#status-list) | a table |
 | Reasons why something is blocked | [Reasons list](#reasons-list) inside its status panel | loose paragraphs |
 | A simple list of links | a plain `ul` (like `.case-list`) | cards |
@@ -536,7 +537,7 @@ A short tinted paragraph inside a form or section, for a remark about a choice t
 
 **Page-specific** · `aside.help-panel` · `question.html`
 
-The „Warum diese Frage?“ panel beside a question: a short explanation, the legal basis as external links with the warning that the current version may not apply to every year, and the review state („noch nicht fachlich geprüft“) in `.help-review`. It is always available without an assistant and is placed in the same spot on every page that has one. Use it for background, not for instructions the user needs to answer (those go in the field help).
+The „Warum diese Frage?“ panel beside a question: a short explanation, the legal basis as a list of [legal references](#legal-reference) to the current version with the warning that it doesn't apply to every tax year, and the review state („noch nicht fachlich geprüft“) in `.help-review`. It is always available without an assistant and is placed in the same spot on every page that has one. Use it for background, not for instructions the user needs to answer (those go in the field help).
 
 ### Column help
 
@@ -636,7 +637,30 @@ Parts that belong to it and are not used elsewhere: column headings with [icon l
 
 **Page-specific** · `details.trace`, `.trace-source` · `calculation.html`
 
-How a result came about: a folded `details` („Schritte und Rechtsgrundlagen anzeigen“) with an ordered list of steps, each with its amount, an explanation and its source line: citation, rule id and version, a link to the official text marked as external, and the retrieval date. Use it for every calculated result. The trace comes from the engine; the page never writes steps of its own.
+How a result came about: a folded `details` („Schritte und Rechtsgrundlagen anzeigen“) with an ordered list of steps, each with its amount, an explanation and its source line: citation, rule id and version, and a [legal reference](#legal-reference) to the snapshot the rule rests on. Use it for every calculated result. The trace comes from the engine; the page never writes steps of its own.
+
+### Legal reference
+
+**Partial** · `sources::legal_reference` in `templates/sources.html` · `question.html` (help panel), `calculation.html` (trace)
+
+A link to an official text, named by its title, followed in muted text by who publishes it, that it is an external link, and which version it is.
+
+```askama
+{% import "sources.html" as sources %}
+{% call sources::legal_reference(step.source_title, step.source_url, step.source_publisher, "abgerufen am " ~ step.retrieved) %}{% endcall %}
+```
+
+renders:
+
+```html
+<a href="https://www.gesetze-im-internet.de/estg/__11.html" rel="noopener noreferrer">§ 11 EStG</a> <span class="muted">(Gesetze im Internet, externer Link, abgerufen am 03.12.2026)</span>
+```
+
+- Use it for every link to a law, a regulation or an administrative instruction. Never cite a source that isn't recorded with the rule or the question it belongs to.
+- The version says which text the link shows: „aktuelle Fassung“ where it leads to the current text, „abgerufen am …“ for the snapshot a rule rests on. The retrieval date is not the date of the law's version; don't write „Fassung vom“.
+- The publisher comes from `PUBLISHERS` in `src/web/mod.rs`, by the start of the address; tests fail for a source whose publisher isn't listed there.
+- Several references are a list, one per line. Where a link leads to the current text, say once, after the list, that it doesn't apply to every tax year.
+- The link sends no referrer, so nothing about the case leaves with it.
 
 ### Reasons list
 
@@ -742,15 +766,13 @@ These are part of the design system but have no page yet. Build one only when a 
 - **Metric card.** Today's [totals](#totals). Adds a period, a scope note and a status, and shows unknown values as „Nicht ermittelt“.
 - **Task list row.** For the dashboard's next steps: title, status in words, detail, link. Built on the [status list](#status-list).
 - **Empty state.** Today a sentence in the card („Noch kein Steuerfall angelegt …“). A title, the cause and one next step; never sample records.
-- **Legal reference.** One way to show a source: title, canonical id, period, version, review state and an external link. Today the help panel and the trace each render sources differently.
 - **Filing review.** The final review before any transmission. Shows exactly the server's frozen state; disabled by default.
 
 ## Consolidation backlog
 
 Found while scanning on 2026-12-04. Each item is a small change of its own.
 
-1. **Sources are shown in two ways** (help panel, trace). Unify them in the planned legal reference.
-2. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+1. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
 
 ## References
 

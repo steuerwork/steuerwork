@@ -152,6 +152,18 @@ async fn an_unanswered_question_has_no_choice_selected(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn the_help_names_each_source_with_its_publisher_and_version(pool: PgPool) {
+    let interview = new_case(&pool, Some(2026)).await;
+    let body = get(&pool, &format!("{interview}/cash-basis-accounting"))
+        .await
+        .body;
+    assert!(body.contains(
+        r#"<a href="https://www.gesetze-im-internet.de/estg/__4.html" rel="noopener noreferrer">§ 4 EStG</a> <span class="muted">(Gesetze im Internet, externer Link, aktuelle Fassung)</span>"#
+    ));
+    assert!(body.contains("Die aktuelle Fassung gilt nicht für jedes Steuerjahr."));
+}
+
+#[sqlx::test]
 async fn an_eligible_case_advances_through_every_question(pool: PgPool) {
     let interview = new_case(&pool, Some(2026)).await;
     for (index, (slug, choice)) in FITTING.iter().enumerate() {

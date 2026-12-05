@@ -1,0 +1,12 @@
+{#- Sources. See "Legal reference" in docs/ui-components.md.
+
+    Import with `{% import "sources.html" as sources %}`. -#}
+
+{#- A link to an official text, named by its title, followed by who
+    publishes it, that it leaves SteuerWork, and which version it is:
+    "aktuelle Fassung" for a link to the current text, "abgerufen am …"
+    for the snapshot a rule rests on. The link sends no referrer, so no
+    private data leaves with it. -#}
+{% macro legal_reference(title, url, publisher, version) -%}
+<a href="{{ url }}" rel="noopener noreferrer">{{ title }}</a> <span class="muted">({{ publisher }}, externer Link, {{ version }})</span>
+{%- endmacro %}

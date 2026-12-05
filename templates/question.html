@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "sources.html" as sources %}
 {% import "messages.html" as messages %}
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}{{ text.title }} – Steuerinterview{% endblock %}
@@ -79,13 +80,13 @@
     <h2 id="why-title">Warum diese Frage?</h2>
     <p>{{ text.why }}</p>
     {% if !text.sources.is_empty() %}
-    <p>
-      Rechtsgrundlage:
-      {% for source in text.sources -%}
-      {% if !loop.first %}, {% endif %}<a href="{{ source.url }}" rel="noopener noreferrer">{{ source.label }}</a>
-      {%- endfor %}
-      (externe Links zur aktuellen Fassung, die nicht für jedes Steuerjahr gilt)
-    </p>
+    <p>Rechtsgrundlage:</p>
+    <ul class="legal-references">
+      {% for source in text.sources %}
+      <li>{% call sources::legal_reference(source.label, source.url, source.publisher(), "aktuelle Fassung") %}{% endcall %}</li>
+      {% endfor %}
+    </ul>
+    <p>Die aktuelle Fassung gilt nicht für jedes Steuerjahr.</p>
     {% endif %}
     <p class="help-review">Erklärtext von SteuerWork, noch nicht fachlich geprüft.</p>
   </aside>

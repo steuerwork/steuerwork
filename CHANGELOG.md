@@ -73,6 +73,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Scrollbars, checkboxes and other browser controls take the chosen theme from the first paint, and checkboxes use the SteuerWork colour.
 - In a wide import preview, the line number stays in view while the table scrolls sideways.
 - Pages below a list, such as a payment, its correction or cancellation and the import, have a link one level up at the top, above their heading.
+- Every link to a law names its publisher and which version it shows: the current text, or the copy a rule rests on with the day it was retrieved.
 - The SteuerWork logo in the header and as the browser icon.
 - Pages, fonts and icons all come from SteuerWork itself; nothing is loaded from other servers.
 - The Cabin typeface ships with the program, under its own licence (SIL Open Font License).
