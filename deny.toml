@@ -1,0 +1,38 @@
+# cargo-deny configuration: run `cargo deny --locked check` before adding or
+# updating a dependency. CI runs the same check on every push and pull request.
+
+[advisories]
+# Every RustSec advisory fails the check, including unmaintained and unsound
+# crates. An accepted advisory goes into `ignore` with its ID and a reason.
+unmaintained = "all"
+yanked = "deny"
+ignore = [
+    # askama_derive reads askama's optional askama.toml with basic-toml while
+    # compiling templates; it never parses input at run time. askama offers
+    # file templates only together with that config support. Accepted by the
+    # maintainer on 2026-12-05; remove once askama drops basic-toml.
+    { id = "RUSTSEC-2026-0374", reason = "build-time only in askama_derive; parses no untrusted input" },
+]
+
+[licenses]
+# Licences whose terms are compatible with distributing SteuerWork under
+# AGPL-3.0-only. Add a licence only after checking that compatibility.
+allow = [
+    "AGPL-3.0-only",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+# crates.io only: no git dependencies and no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

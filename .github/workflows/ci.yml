@@ -74,6 +74,36 @@ jobs:
           persona: pedantic
           advanced-security: false
 
+  deny:
+    name: Dependencies (advisories, licences, sources)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # Bump by hand: Dependabot doesn't watch this download. Take the
+      # checksum from the release's .sha256 file and wait seven days after a
+      # release, as for every other dependency.
+      DENY_VERSION: "0.22.2"
+      DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Install cargo-deny
+        run: |
+          archive="cargo-deny-${DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${DENY_VERSION}/${archive}"
+          echo "${DENY_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/cargo-deny"
+          tar --extract --gzip --file "$RUNNER_TEMP/$archive" --directory "$RUNNER_TEMP/cargo-deny" --strip-components=1
+          echo "$RUNNER_TEMP/cargo-deny" >> "$GITHUB_PATH"
+      # The advisory database is fetched fresh, so a new advisory can turn
+      # this job red without a change here.
+      - run: cargo deny --locked check
+
   ui:
     name: Script build
     runs-on: ubuntu-24.04

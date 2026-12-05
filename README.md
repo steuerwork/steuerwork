@@ -36,6 +36,8 @@ cargo clippy --all-targets -- -D warnings
 
 Neither the official ELSTER SDK nor any network access is needed to build or test.
 
+Before adding or updating a dependency, run [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) as CI does: `cargo deny --locked check`. It fails on RustSec advisories (fetching the advisory database is the one step that needs the network), on licences missing from the allow-list in [`deny.toml`](deny.toml) and on crates from anywhere but crates.io.
+
 ### Test database
 
 Most tests need a PostgreSQL server (version 18 or newer). Each test creates its own database there, migrates it and drops it again. Point `DATABASE_URL` at a role that may create databases. A disposable server in a container is enough:

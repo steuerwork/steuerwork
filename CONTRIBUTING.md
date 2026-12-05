@@ -49,6 +49,8 @@ The current consolidated text of a law is not necessarily the version that appli
 
 Before porting or depending on upstream code, record it in [`docs/upstream.md`](docs/upstream.md): URL, pinned commit, licence (SPDX, and per file where it differs), the exact module, retained notices, the decision and its known limitations. Upstream output is never legal ground truth. Project code is AGPL-3.0-only, and third-party notices must be preserved.
 
+Every Rust dependency must pass `cargo deny --locked check`: no open advisory, a licence compatible with AGPL-3.0-only, crates.io as the source. An exception in [`deny.toml`](deny.toml) needs a written reason and the maintainer's approval.
+
 ## Language
 
 - Development happens in English: code, identifiers, comments, commit messages, developer documentation, issues and pull requests. Files inside a language-specific folder, such as `knowledge/de-DE/`, are written in that folder's language, including their README.
