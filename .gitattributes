@@ -1,3 +1,6 @@
 # Vendored third-party files keep their exact upstream bytes, so the
 # checksums in docs/upstream.md hold for every clone.
 static/fonts/** -text
+
+# Import fixtures keep the exact bytes LibreOffice wrote.
+fixtures/import/** -text

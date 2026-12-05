@@ -10,4 +10,4 @@ Each golden fixture records:
 - the assumptions it relies on and the coverage it exercises
 - who reviewed it, and when
 
-There are no fixtures yet.
+There are no golden tax fixtures yet. `import/` holds synthetic files for the table import, with how they were made.

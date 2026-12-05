@@ -50,3 +50,14 @@ Reading LibreOffice Calc files needs two things: unpacking `content.xml` from th
 - **Notices:** none to keep in this repository; the crate's licence travels with its source
 - **Verification:** `src/import/zip.rs` tests round trips through it and that output stops at the limit for an entry that understates its size
 - **Limitations:** decompresses in one go, so an entry is held in memory whole, up to the cap it is read with
+
+### quick-xml
+
+- **URL:** https://github.com/tafia/quick-xml
+- **Revision:** 0.42.0 from crates.io
+- **Licence:** MIT
+- **What:** the pull reader `Reader::from_str` and its events, to read `content.xml` of an ODS file in `src/import/ods.rs`
+- **Decision:** dependency, without default features
+- **Notices:** none to keep in this repository; the crate's licence travels with its source
+- **Verification:** tests in `src/import/ods.rs` read a file written by LibreOffice 25.2 and compare it with LibreOffice's own CSV export; hostile XML (DOCTYPE, unknown entities, mismatched tags, deep nesting) is refused
+- **Limitations:** it reports a DOCTYPE without processing it, so refusing documents that have one is up to the caller, as is bounding the element depth; elements are matched by their usual prefixes (`table:`, `office:`, `text:`), which every spreadsheet program writes, not by namespace
