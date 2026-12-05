@@ -32,3 +32,21 @@ Upstream behaviour is never treated as legal ground truth. Third-party notices a
 | `Cabin-Italic-Variable.woff2` | `9e7480765abcc245d8af786099ac81bfc2bd99e499a982bb343ec3fcb2587b05` |
 | `OFL.txt` | `965bf33673aec648a3b399185639e502b58e52693d004fc03f6bbdf21b1a0094` |
 | `FONTLOG.txt` | `f28951e37fbc1aa5ee025f42d915e877e3335e5ff95d5793225e716ffa4f4bbe` |
+
+## Reading ODS files
+
+Reading LibreOffice Calc files needs two things: unpacking `content.xml` from the ZIP archive an ODS file is, and reading that XML. Amounts must be read exactly from the cell's stored decimal text, never through floating point.
+
+- **calamine** (https://github.com/tafia/calamine, MIT): **rejected.** It returns every number as `f64`, which the rule against floating-point money forbids for amounts, and converting back cannot tell `0.1` from `0.1000000000000000055`.
+- **zip** (https://github.com/zip-rs/zip2, MIT): **rejected.** It reads one entry well, but brings writing, encryption and half a dozen compression methods, each more code an upload can reach, and has released a new major version about once a month. Reading one entry of a known archive takes about a hundred lines: `src/import/zip.rs`.
+
+### miniz_oxide
+
+- **URL:** https://github.com/Frommi/miniz_oxide
+- **Revision:** 0.9.1 from crates.io (with adler2 2.0.1, which it needs for zlib streams)
+- **Licence:** MIT OR Zlib OR Apache-2.0
+- **What:** `inflate::decompress_to_vec_with_limit`, raw deflate decompression into a buffer of at most the given size; the tests also use `deflate::compress_to_vec` to build archives
+- **Decision:** dependency, without default features except `with-alloc`
+- **Notices:** none to keep in this repository; the crate's licence travels with its source
+- **Verification:** `src/import/zip.rs` tests round trips through it and that output stops at the limit for an entry that understates its size
+- **Limitations:** decompresses in one go, so an entry is held in memory whole, up to the cap it is read with
