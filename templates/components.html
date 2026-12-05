@@ -248,8 +248,8 @@
     <div class="field field-wide">
       <p>Gewählte Datei: <strong class="file-name">kontoauszug_2026_beispielbank_girokonto_januar_bis_dezember.csv</strong>, 12 KiB</p>
     </div>
-    {% call fields::file("file-file", "Andere CSV-Datei wählen", no_error, ".csv,.txt,text/csv,text/plain",
-      help = "Eine CSV-Datei aus dem Online-Banking oder einer Tabellenkalkulation, höchstens 2 MiB.") %}{% endcall %}
+    {% call fields::file("file-file", "Andere Datei wählen", no_error, ".csv,.txt,.ods,text/csv,text/plain,application/vnd.oasis.opendocument.spreadsheet",
+      help = "Eine CSV-Datei aus dem Online-Banking oder eine Tabelle aus LibreOffice Calc (ODS), höchstens 2 MiB.") %}{% endcall %}
   </div>
 </section>
 

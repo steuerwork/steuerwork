@@ -987,12 +987,16 @@ async fn the_character_set_is_chosen_never_guessed(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn spreadsheet_documents_and_oversized_files_are_refused_and_dropped(pool: PgPool) {
+async fn excel_damaged_and_oversized_files_are_refused_and_dropped(pool: PgPool) {
     let import = new_case(&pool).await;
-    let ods = b"PK\x03\x04\x14\0\0\0\0\0mimetypeapplication/vnd.oasis.opendocument.spreadsheet";
-    let reply = uploaded(&pool, &import, ("tabelle.ods", ods), &[]).await;
+    let xls = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1\0\0\0\0";
+    let reply = uploaded(&pool, &import, ("tabelle.xls", xls), &[]).await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(reply.body.contains(r##"<a href="#file">Das ist ein Tabellendokument (etwa ODS, XLSX oder XLS), keine CSV-Datei."##));
+    assert!(
+        reply
+            .body
+            .contains(r##"<a href="#file">Das ist eine Excel-Datei im alten Format (XLS)."##)
+    );
     assert!(
         reply
             .body
@@ -1000,6 +1004,21 @@ async fn spreadsheet_documents_and_oversized_files_are_refused_and_dropped(pool:
     );
     assert!(attribute_value(&reply.body, "file-copy").is_none());
     assert!(reply.body.contains(r#"id="text""#));
+
+    let reply = uploaded(&pool, &import, ("tabelle.xlsx", XLSX), &[]).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains(r##"<a href="#file">Das ist eine Excel-Datei (XLSX). In Excel oder LibreOffice „Speichern unter“ wählen und das Format ODS oder CSV.</a>"##));
+    assert!(attribute_value(&reply.body, "file-copy").is_none());
+
+    let damaged = &ODS[..ODS.len() / 2];
+    let reply = uploaded(&pool, &import, ("tabelle.ods", damaged), &[]).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        reply
+            .body
+            .contains("Die Datei lässt sich nicht als ODS-Tabelle lesen")
+    );
+    assert!(attribute_value(&reply.body, "file-copy").is_none());
 
     let large = vec![b'a'; 10 * 1024 * 1024 + 1];
     let reply = uploaded(&pool, &import, ("gross.csv", &large), &[]).await;
@@ -1108,4 +1127,91 @@ async fn payments_from_a_file_are_stored_with_its_name_and_hash(pool: PgPool) {
             .body
             .contains("Eine Tabelle mit demselben Inhalt ist in diesem Steuerfall schon")
     );
+}
+
+/// A LibreOffice Calc file with two sheets: payments with formulas, a
+/// hidden row and a rounded amount, and notes (see `fixtures/import`).
+const ODS: &[u8] = include_bytes!("../fixtures/import/zahlungen.ods");
+/// The same table saved by LibreOffice as an Excel workbook.
+const XLSX: &[u8] = include_bytes!("../fixtures/import/zahlungen.xlsx");
+
+#[sqlx::test]
+async fn an_ods_file_is_previewed_from_its_stored_values(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let empty = get(&pool, &import).await;
+    assert!(empty.body.contains(r#"accept=".csv,.txt,.ods,"#));
+
+    let reply = uploaded(&pool, &import, ("Kasse 2026.ods", ODS), &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let body = &reply.body;
+    assert!(body.contains(r#"Gewählte Datei: <strong class="file-name">Kasse 2026.ods</strong>"#));
+    assert_eq!(selected(body, "sheet"), Some("1"));
+    assert!(body.contains(r#"<option value="2">Notizen</option>"#));
+    assert!(
+        !body.contains(r#"id="encoding""#),
+        "no character set to choose"
+    );
+    assert!(
+        !body.contains(r#"id="delimiter""#),
+        "no delimiter to choose"
+    );
+    assert!(body.contains("Alle 5 Zeilen lesbar"));
+    assert!(body.contains("Eine Zeile ist\n    in der Tabelle ausgeblendet oder weggefiltert"));
+    assert!(body.contains("Betrag aus einer Formel."));
+    assert!(body.contains(r#"<span class="muted note">In der Tabelle ausgeblendet.</span>"#));
+    assert!(body.contains("Betrag auf Cent gerundet, in der Datei steht −23,7524\u{a0}€."));
+    assert!(body.contains("23,75\u{a0}€"));
+    assert!(body.contains("Café &#38; Co – Bewirtung Kunde A"));
+    assert_eq!(
+        BASE64
+            .decode(attribute_value(body, "file-copy").unwrap())
+            .unwrap(),
+        ODS
+    );
+    assert_eq!(stored_entries(&pool).await, 0);
+
+    // The other sheet is another table, with columns suggested anew.
+    let notes = resend(&pool, &import, body, "", false, &[("sheet", "2")]).await;
+    assert_eq!(selected(&notes.body, "sheet"), Some("2"));
+    assert!(notes.body.contains("Nur zur Erinnerung"));
+    assert!(!notes.body.contains(r#"id="preview-title""#));
+    assert!(!notes.body.contains("ausgeblendet oder weggefiltert"));
+}
+
+#[sqlx::test]
+async fn payments_from_an_ods_file_are_stored_with_their_sheet(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let preview = uploaded(&pool, &import, ("Kasse 2026.ods", ODS), &[]).await;
+    assert!(preview.body.contains("5 Zahlungen übernehmen"));
+    let reply = resend(&pool, &import, &preview.body, "", true, &[]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    assert_eq!(stored_entries(&pool).await, 5);
+    let page = get(&pool, &reply.location.unwrap()).await;
+    assert!(page.body.contains("Aus der Datei „Kasse 2026.ods“."));
+
+    let (source, hash, sheet): (String, Vec<u8>, String) =
+        sqlx::query_as("SELECT source, file_sha256, mapping->>'sheet' FROM import_batch")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(source, "ods");
+    assert_eq!(hash, Sha256::digest(ODS).to_vec());
+    assert_eq!(sheet, "Zahlungen 2026");
+    let amounts: Vec<i64> =
+        sqlx::query_scalar("SELECT amount_cents FROM entry_version ORDER BY paid_on")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(amounts, [119_000, 2_375, 8_990, 123_450, 4_200]);
+}
+
+#[sqlx::test]
+async fn a_sheet_that_does_not_exist_counts_as_not_chosen(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let reply = uploaded(&pool, &import, ("Kasse.ods", ODS), &[]).await;
+    // The file has two sheets; a third, chosen by an old form, doesn't
+    // exist and counts as not chosen.
+    let reply = resend(&pool, &import, &reply.body, "", false, &[("sheet", "3")]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(selected(&reply.body, "sheet"), Some("1"));
 }

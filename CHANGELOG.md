@@ -60,7 +60,11 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Sending the same import twice stores its payments once; a page afterwards sums up what was taken over.
 - „Aus Tabelle einfügen“ also reads CSV files of up to 10 MiB, such as bank exports, through the same preview, also without JavaScript.
 - The character set of a CSV file is chosen, UTF-8 or Windows-1252, never guessed. A file that doesn't fit the choice is refused with the line and what to choose instead.
-- ODS, XLSX and XLS files are recognised and refused with a hint to save them as CSV first.
+- „Aus Tabelle einfügen“ also reads LibreOffice Calc files (ODS) directly. A file with several sheets offers a choice of „Tabellenblatt“.
+- Amounts and dates from an ODS file are read exactly as stored, not as shown, so rounded display or two-digit years don't matter.
+- Formulas count with the result the file stored, and the preview says so. An amount with more than two decimal places is rounded to cents and marked.
+- Hidden or filtered rows of an ODS file are read too, as a CSV export would; the preview says how many there are.
+- Excel files (XLSX and XLS) and password-protected ODS files are recognised and refused with a hint how to save them.
 - A chosen file isn't kept on the server between previews; the page sends it back with every preview. The taken-over import records the file's name and a checksum.
 - A description may be up to 300 characters long. Long references without spaces wrap inside the list instead of widening it.
 - A saved payment can be corrected or cancelled (storniert). Both keep the earlier values: each entry shows every version, and only the latest one counts.

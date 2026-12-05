@@ -81,8 +81,14 @@ pub struct Workbook {
     /// The table of that sheet, or why it couldn't be read. An empty sheet
     /// is [`TableError::Empty`].
     pub table: Result<Table, TableError>,
-    /// Rows of that sheet with text that are hidden or filtered out.
-    pub hidden_rows: usize,
+    /// The lines of rows of that sheet with text that are hidden or
+    /// filtered out.
+    pub hidden_lines: Vec<usize>,
+}
+
+/// Whether a file is a ZIP archive, as ODS files are, by its first bytes.
+pub fn is_archive(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK\x03\x04")
 }
 
 /// Reads one sheet of an ODS file: the one at index `sheet`, or, if that
@@ -172,7 +178,7 @@ struct SheetState {
     rows: Vec<Row>,
     /// The number of the next row in the sheet.
     line: usize,
-    hidden_rows: usize,
+    hidden_lines: Vec<usize>,
     error: Option<TableError>,
 }
 
@@ -274,7 +280,7 @@ impl Parser {
             sheets: self.sheets,
             sheet: 0,
             table: Err(TableError::Empty),
-            hidden_rows: 0,
+            hidden_lines: Vec::new(),
         }))
     }
 
@@ -405,7 +411,7 @@ impl Parser {
             building,
             rows: Vec::new(),
             line: 1,
-            hidden_rows: 0,
+            hidden_lines: Vec::new(),
             error: None,
         });
         Ok(())
@@ -434,7 +440,7 @@ impl Parser {
             sheets: Vec::new(),
             sheet: sheet.index,
             table,
-            hidden_rows: sheet.hidden_rows,
+            hidden_lines: sheet.hidden_lines,
         });
     }
 
@@ -574,7 +580,7 @@ impl Parser {
                 values: row.values.clone(),
             });
             if row.hidden {
-                sheet.hidden_rows += 1;
+                sheet.hidden_lines.push(line);
             }
         }
     }
@@ -778,7 +784,7 @@ mod tests {
         let workbook = read(ODS, None, Limits::FILE).unwrap();
         assert_eq!(workbook.sheets, ["Zahlungen 2026", "Notizen"]);
         assert_eq!(workbook.sheet, 0);
-        assert_eq!(workbook.hidden_rows, 1);
+        assert_eq!(workbook.hidden_lines, [4]);
         let from_ods = workbook.table.unwrap();
         let from_csv = table::parse_file(CSV, Encoding::Utf8, Limits::FILE).unwrap();
         // The cells match; only the lines differ after the cell with two

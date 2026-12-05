@@ -41,6 +41,8 @@ impl std::fmt::Display for BatchId {
 pub enum Source {
     Paste,
     Csv(SourceFile),
+    /// A LibreOffice Calc file.
+    Ods(SourceFile),
 }
 
 impl Source {
@@ -48,13 +50,15 @@ impl Source {
         match self {
             Self::Paste => "paste",
             Self::Csv(_) => "csv",
+            Self::Ods(_) => "ods",
         }
     }
 
-    fn file(&self) -> Option<&SourceFile> {
+    /// The uploaded file, if the rows came from one.
+    pub fn file(&self) -> Option<&SourceFile> {
         match self {
             Self::Paste => None,
-            Self::Csv(file) => Some(file),
+            Self::Csv(file) | Self::Ods(file) => Some(file),
         }
     }
 }
@@ -242,12 +246,19 @@ pub async fn get(
     };
     let source = match (source.as_str(), file_name, file_sha256) {
         ("paste", None, None) => Source::Paste,
-        ("csv", Some(name), Some(hash)) => Source::Csv(SourceFile {
-            name: FileName::from_stored(name),
-            sha256: hash
-                .try_into()
-                .map_err(|_| sqlx::Error::Decode("file hash of the wrong length".into()))?,
-        }),
+        (code @ ("csv" | "ods"), Some(name), Some(hash)) => {
+            let file = SourceFile {
+                name: FileName::from_stored(name),
+                sha256: hash
+                    .try_into()
+                    .map_err(|_| sqlx::Error::Decode("file hash of the wrong length".into()))?,
+            };
+            if code == "csv" {
+                Source::Csv(file)
+            } else {
+                Source::Ods(file)
+            }
+        }
         _ => return Err(sqlx::Error::Decode("unknown import source".into())),
     };
     let rows: Vec<LineRow> = sqlx::query_as(

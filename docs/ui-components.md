@@ -607,6 +607,7 @@ A native table for reading and comparing rows.
 - The current row is marked with `aria-current="true"` and in text („(aktuell)“).
 - No hidden monetary columns. A row that can't be used says so in text (`tr.rejected` with „Nicht übernehmbar:“), not by colour.
 - A wide table may keep its row header in view while scrolling sideways (`.import-preview`).
+- A remark on where a row's values came from, such as a formula in the source file, goes under the row's state in a muted `span.note` (`.import-preview`), never in place of it.
 
 ### Table scroll region
 

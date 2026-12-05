@@ -14,6 +14,7 @@
     {% if let Some(error) = text_error %}<li><a href="#text">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = file_error %}<li><a href="#file">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = encoding_error() %}<li><a href="#encoding">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = sheet_error() %}<li><a href="#sheet">{{ error }}</a></li>{% endif %}
     {% if let Some(error) = format_error %}<li><a href="#format">{{ error }}</a></li>{% endif %}
     {% for (id, error) in errors.list() %}<li><a href="#{{ id }}">{{ error }}</a></li>{% endfor %}
     {% if nothing_to_commit %}<li><a href="#preview-title">Keine Zahlung zum Übernehmen. Lesbare Zeilen oder angekreuzte Duplikate sind nötig.</a></li>{% endif %}
@@ -32,7 +33,7 @@
 <h1>Aus Tabelle einfügen</h1>
 <p class="lead">
   Zahlungen aus einer Tabellenkalkulation oder aus dem Online-Banking übernehmen:
-  die Zellen markieren, kopieren und hier einfügen, oder eine CSV-Datei wählen.
+  die Zellen markieren, kopieren und hier einfügen, oder eine CSV- oder ODS-Datei wählen.
   Mit der Überschriftenzeile gelingt die Zuordnung der Spalten am besten.
 </p>
 
@@ -93,8 +94,8 @@
     help = "Eine Zeile je Zahlung, mit Zahlungsdatum, Betrag und Beschreibung. Aus Tabellenkalkulationen kommen die Zellen durch Tabulatoren getrennt; auch Text aus CSV-Dateien mit Semikolon oder Komma passt.") %}{% endcall %}
   {% endif %}
 
-  {% call fields::file("file", file_label(), file_error, ".csv,.txt,text/csv,text/plain",
-    help = "Eine CSV-Datei aus dem Online-Banking oder einer Tabellenkalkulation, höchstens {} MiB. ODS- und Excel-Dateien vorher als CSV speichern. Nach der Wahl die Vorschau aktualisieren."|format(file_limit_mib())) %}{% endcall %}
+  {% call fields::file("file", file_label(), file_error, ".csv,.txt,.ods,text/csv,text/plain,application/vnd.oasis.opendocument.spreadsheet",
+    help = "Eine CSV-Datei aus dem Online-Banking oder eine Tabelle aus LibreOffice Calc (ODS), höchstens {} MiB. Excel-Dateien vorher als ODS oder CSV speichern. Nach der Wahl die Vorschau aktualisieren."|format(file_limit_mib())) %}{% endcall %}
 
   {% if sent %}
   <fieldset class="settings">
@@ -103,8 +104,14 @@
     {% let field = field.clone() %}
     {% include "select_field.html" %}
     {% endif %}
+    {% if let Some(field) = sheet %}
+    {% let field = field.clone() %}
+    {% include "select_field.html" %}
+    {% endif %}
+    {% if !spreadsheet %}
     {% let field = SelectField { id: "delimiter", label: "Trennzeichen", help: Some("Das Zeichen zwischen den Zellen einer Zeile.".to_owned()), options: delimiter.clone(), error: None } %}
     {% include "select_field.html" %}
+    {% endif %}
     {% if let Some(settings) = settings %}
     {% let field = settings.format.clone() %}
     {% include "select_field.html" %}
@@ -195,6 +202,13 @@
   {% if let Some(line) = preview.skipped_until %}
   <p>Gelesen ab Zeile {{ line }}; die Überschrift und alles darüber nicht.</p>
   {% endif %}
+  {% if hidden_rows > 0 %}
+  <p class="notice-inline">
+    {% if hidden_rows == 1 %}Eine Zeile ist{% else %}{{ hidden_rows }} Zeilen sind{% endif %}
+    in der Tabelle ausgeblendet oder weggefiltert und {% if hidden_rows == 1 %}steht{% else %}stehen{% endif %}
+    trotzdem in der Vorschau, wie beim Speichern als CSV, mit „In der Tabelle ausgeblendet“ markiert.
+  </p>
+  {% endif %}
   {% call figures::receipts_and_expenses(preview.receipts, preview.receipt_count, preview.expenses, preview.expense_count, "Zeile", "Zeilen") %}{% endcall %}
   <p class="muted">Summen der Zahlungen, die übernommen werden.</p>
   {% if preview.duplicates > 0 %}
@@ -242,6 +256,9 @@
             {% else %}
             <strong>Nicht übernehmbar:</strong>
             {% for reason in row.reasons %}{{ reason }}{% if !loop.last %} {% endif %}{% endfor %}
+            {% endif %}
+            {% if !row.notes.is_empty() %}
+            <span class="muted note">{% for note in row.notes %}{{ note }}{% if !loop.last %} {% endif %}{% endfor %}</span>
             {% endif %}
           </td>
         </tr>

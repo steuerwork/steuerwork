@@ -1073,6 +1073,12 @@ tr.rejected strong {
   max-inline-size: 100%;
 }
 
+/* Where a date or amount of a spreadsheet came from, under the state. */
+.import-preview .note {
+  display: block;
+  margin-block-start: var(--sw-space-4);
+}
+
 .status-neutral {
   background: var(--sw-surface-muted);
 }

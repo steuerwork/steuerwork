@@ -141,6 +141,26 @@ async fn a_file_batch_keeps_the_name_and_hash_of_its_file(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn an_ods_batch_is_read_back_as_one(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = new_case(&pool, tenant).await;
+    let id = imports::new_id(&pool).await.unwrap();
+    let mapping = mapping();
+    let file = SourceFile::new(FileName::clean("Kasse 2026.ods"), b"PK\x03\x04");
+    let batch = NewBatch {
+        source: Source::Ods(file.clone()),
+        ..batch(id, &mapping)
+    };
+    let stored = imports::store(&pool, tenant, case, &batch, |_| Some(rows())).await;
+    assert_eq!(stored.unwrap(), Stored::Yes(2));
+    let got = imports::get(&pool, tenant, case, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.source, Source::Ods(file));
+}
+
+#[sqlx::test]
 async fn the_database_refuses_file_data_that_does_not_fit_the_source(pool: PgPool) {
     let tenant = persistence::single_tenant(&pool).await.unwrap();
     let case = new_case(&pool, tenant).await;
@@ -176,13 +196,19 @@ async fn the_database_refuses_file_data_that_does_not_fit_the_source(pool: PgPoo
             .await
             .is_err()
     );
+    assert!(insert("ods", None, None).await.is_err());
     assert!(
-        insert("ods", Some("a.ods"), Some(vec![1; 32]))
+        insert("xlsx", Some("a.xlsx"), Some(vec![1; 32]))
             .await
             .is_err()
     );
     assert!(
         insert("csv", Some("a.csv"), Some(vec![1; 32]))
+            .await
+            .is_ok()
+    );
+    assert!(
+        insert("ods", Some("a.ods"), Some(vec![1; 32]))
             .await
             .is_ok()
     );

@@ -1,7 +1,8 @@
-// Pasting a table or uploading a CSV file into a case and previewing it.
+// Pasting a table or uploading a CSV or ODS file into a case and previewing it.
 //
 // Every test creates its own case, since the test database outlives a run.
 
+import * as path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, expectNoAxeViolations, test } from "./fixtures";
 
@@ -46,7 +47,19 @@ const BANK_1252 = {
   ),
 };
 
-const fileInput = (page: Page) => page.getByLabel(/CSV-Datei wählen/);
+const fileInput = (page: Page) => page.getByLabel(/Datei wählen/);
+
+/** A LibreOffice Calc file with two sheets, formulas and a hidden row. */
+const ODS = path.join(__dirname, "../../fixtures/import/zahlungen.ods");
+/** The same table saved by LibreOffice as an Excel workbook. */
+const XLSX = path.join(__dirname, "../../fixtures/import/zahlungen.xlsx");
+
+/** Uploads ODS and waits for its preview. */
+async function previewOds(page: Page) {
+  await fileInput(page).setInputFiles(ODS);
+  await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+  await expect(page.getByRole("heading", { name: "Alle 5 Zeilen lesbar" })).toBeVisible();
+}
 
 /** Uploads BANK_1252, which UTF-8 can't read, and reads it as Windows-1252. */
 async function previewBankFile(page: Page) {
@@ -121,19 +134,41 @@ test.describe("a CSV file without JavaScript", () => {
     await expect(page.locator('table.entry-table input[value="Honorar Müller"]')).toBeVisible();
   });
 
-  test("an ODS file is refused with what to do instead", async ({ page }) => {
+  test("an Excel file is refused with what to do instead", async ({ page }) => {
     await openImport(page);
-    await fileInput(page).setInputFiles({
-      name: "tabelle.ods",
-      mimeType: "application/vnd.oasis.opendocument.spreadsheet",
-      buffer: Buffer.from("PK\x03\x04mimetypeapplication/vnd.oasis.opendocument.spreadsheet", "latin1"),
-    });
+    await fileInput(page).setInputFiles(XLSX);
     await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
     const summary = page.locator(".error-summary");
-    await expect(summary).toContainText("keine CSV-Datei");
+    await expect(summary).toContainText("Das ist eine Excel-Datei (XLSX).");
     await summary.getByRole("link").click();
     await expect(fileInput(page)).toBeFocused();
     await expect(table(page)).toBeVisible();
+  });
+});
+
+test.describe("an ODS file without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("is read from its stored values and taken over", async ({ page }) => {
+    await openImport(page);
+    await previewOds(page);
+    await expect(page.getByRole("combobox", { name: "Tabellenblatt" })).toHaveValue("1");
+    await expect(page.getByRole("combobox", { name: "Trennzeichen" })).toHaveCount(0);
+    await expect(page.getByText("in der Tabelle ausgeblendet oder weggefiltert")).toBeVisible();
+    await expect(page.locator("#line-3")).toContainText("Betrag aus einer Formel.");
+    await expect(page.locator("#line-4")).toContainText("In der Tabelle ausgeblendet.");
+    await expect(page.locator("#line-3")).toContainText("in der Datei steht −23,7524");
+
+    await page.getByRole("combobox", { name: "Tabellenblatt" }).selectOption("2");
+    await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+    await expect(page.getByRole("combobox", { name: "Tabellenblatt" })).toHaveValue("2");
+    await expect(page.locator("table.import-preview")).toHaveCount(0);
+    await page.getByRole("combobox", { name: "Tabellenblatt" }).selectOption("1");
+    await page.getByRole("button", { name: "Vorschau aktualisieren" }).click();
+
+    await page.getByRole("button", { name: "5 Zahlungen übernehmen" }).click();
+    await expect(page.getByRole("heading", { name: "5 Zahlungen übernommen" })).toBeVisible();
+    await expect(page.getByText("Aus der Datei „zahlungen.ods“.")).toBeVisible();
   });
 });
 
@@ -203,6 +238,12 @@ for (const scheme of ["light", "dark"] as const) {
       await expectNoAxeViolations(page);
     });
 
+    test("an ODS preview passes axe", async ({ page }) => {
+      await openImport(page);
+      await previewOds(page);
+      await expectNoAxeViolations(page);
+    });
+
     test("batch page and preview with duplicates pass axe", async ({ page }) => {
       await openImport(page);
       await takeOverExpenses(page);
@@ -254,6 +295,14 @@ test.describe("on a 320 px wide screen", () => {
       await page.emulateMedia({ colorScheme: scheme });
       await openImport(page);
       await previewBankFile(page);
+      const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+      expect(await width()).toBeLessThanOrEqual(320);
+    });
+
+    test(`an ODS preview with its notes reflows too (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await openImport(page);
+      await previewOds(page);
       const width = () => page.evaluate(() => document.documentElement.scrollWidth);
       expect(await width()).toBeLessThanOrEqual(320);
     });

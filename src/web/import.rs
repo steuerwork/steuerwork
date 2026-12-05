@@ -1,4 +1,4 @@
-//! Pasting a table or uploading a CSV file into a case: the text or file,
+//! Pasting a table or uploading a CSV or ODS file into a case: the text or file,
 //! how it is read, which column holds what, a preview of what every row
 //! would become, and taking the previewed payments over.
 //!
@@ -37,13 +37,15 @@ use super::{
 use crate::domain::entry::{Description, DescriptionError, Entry, EntryKind, Totals};
 use crate::domain::period::TaxYear;
 use crate::german::{self, DateError};
+use crate::import::amount;
 use crate::import::amount::{AmountError, NumberFormat};
 use crate::import::duplicates::{self, Duplicate};
 use crate::import::file::{FileName, SourceFile};
 use crate::import::mapping::{
-    self, Amounts, Column, DescriptionColumns, HEADER_SEARCH_ROWS, KindSource, Mapping, Problem,
-    RowReading,
+    self, Amounts, Column, DescriptionColumns, HEADER_SEARCH_ROWS, KindSource, Mapping, Note,
+    Problem, RowReading,
 };
+use crate::import::ods::{self, OdsError, Workbook};
 use crate::import::table::{self, Delimiter, Encoding, Limits, Row, Table, TableError};
 use crate::persistence::cases::{Case, CaseId};
 use crate::persistence::entries::{self, Current, EntryId};
@@ -82,6 +84,8 @@ pub(super) struct ImportForm {
     file_copy: Option<String>,
     file_name: Option<String>,
     encoding: Option<String>,
+    /// The 1-based sheet of an ODS file.
+    sheet: Option<String>,
     /// The id the payments are stored under, handed out with the form.
     batch: Option<String>,
     /// The fingerprint of the preview the user saw (see [`Plan`]).
@@ -164,6 +168,7 @@ impl ImportForm {
                 "file-copy" => &mut form.file_copy,
                 "file-name" => &mut form.file_name,
                 "encoding" => &mut form.encoding,
+                "sheet" => &mut form.sheet,
                 "previewed" => &mut form.previewed,
                 "delimiter" => &mut form.delimiter,
                 "mapped" => &mut form.mapped,
@@ -207,6 +212,11 @@ impl ImportForm {
             Some(file) => Input::File(file),
             None => Input::Text,
         })
+    }
+
+    /// The index of the sheet chosen, if one is.
+    fn sheet(&self) -> Option<usize> {
+        self.sheet.as_deref()?.parse::<usize>().ok()?.checked_sub(1)
     }
 
     fn encoding(&self) -> Encoding {
@@ -552,14 +562,15 @@ fn header_candidates(table: &Table) -> usize {
 }
 
 /// Identifies the shape of a table that column settings were made for.
-/// When the delimiter or the number of columns changes, the columns no
-/// longer mean what they did, so the settings are suggested anew.
-fn signature(table: &Table) -> String {
-    format!(
-        "{}:{}",
-        delimiter_value(table.delimiter),
-        column_count(table)
-    )
+/// When the delimiter, the sheet of an ODS file or the number of columns
+/// changes, the columns no longer mean what they did, so the settings are
+/// suggested anew.
+fn signature(table: &Table, sheet: Option<usize>) -> String {
+    let split = match sheet {
+        Some(sheet) => format!("sheet-{}", sheet + 1),
+        None => delimiter_value(table.delimiter).to_owned(),
+    };
+    format!("{split}:{}", column_count(table))
 }
 
 /// One option of a `select`.
@@ -662,7 +673,12 @@ fn column_options(labels: &[String], chosen: Option<Column>, none: &str) -> Vec<
         .collect()
 }
 
-fn settings(table: &Table, choices: &Choices, errors: &MappingErrors) -> Settings {
+fn settings(
+    table: &Table,
+    signature: String,
+    choices: &Choices,
+    errors: &MappingErrors,
+) -> Settings {
     let labels = column_labels(table, choices);
     let select = |id, label, help: Option<String>, options, error: Option<&str>| SelectField {
         id,
@@ -741,7 +757,7 @@ fn settings(table: &Table, choices: &Choices, errors: &MappingErrors) -> Setting
         })
         .collect();
     Settings {
-        signature: signature(table),
+        signature,
         format: select(
             "format",
             "Zahlenformat",
@@ -825,6 +841,9 @@ struct PreviewRow {
     amount: String,
     /// Empty if the row reads as a payment of the tax year.
     reasons: Vec<String>,
+    /// Where its date and amount came from in a spreadsheet document, if
+    /// that is worth knowing.
+    notes: Vec<String>,
     /// Why the payment may be recorded already, if it may.
     duplicate: Option<DuplicateNote>,
     /// A duplicate ticked to be taken over anyway.
@@ -954,6 +973,7 @@ fn preview(
     let mut readable: Vec<Imported> = Vec::new();
     let mut preview_rows = Vec::with_capacity(readings.len());
     for (row, reading) in rows.iter().zip(readings) {
+        let notes = reading.notes.iter().map(note_message).collect();
         let preview_row = match reading.result {
             Ok(entry) => {
                 let reasons = if entry.paid_in(year) {
@@ -971,6 +991,7 @@ fn preview(
                     description: entry_title(&entry),
                     amount: german::format_amount(entry.amount.get()),
                     reasons,
+                    notes,
                     duplicate: None,
                     included: false,
                 };
@@ -999,6 +1020,7 @@ fn preview(
                     .iter()
                     .map(|&problem| problem_message(problem))
                     .collect(),
+                notes,
                 duplicate: None,
                 included: false,
             },
@@ -1115,6 +1137,17 @@ fn problem_message(problem: Problem) -> String {
 }
 
 /// Groups the digits of a count the German way, such as `5.000`.
+fn note_message(note: &Note) -> String {
+    match note {
+        Note::DateFormula => "Datum aus einer Formel.".to_owned(),
+        Note::AmountFormula => "Betrag aus einer Formel.".to_owned(),
+        Note::Rounded(decimal) => format!(
+            "Betrag auf Cent gerundet, in der Datei steht {}.",
+            amount::format_stored(decimal)
+        ),
+    }
+}
+
 fn count_text(count: usize) -> String {
     let digits = count.to_string();
     let mut grouped = String::new();
@@ -1127,11 +1160,13 @@ fn count_text(count: usize) -> String {
     grouped
 }
 
-/// Whether the table came from pasted text or from a file.
+/// Whether the table came from pasted text, a CSV file or a sheet of an
+/// ODS file.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Origin {
     Text,
     File,
+    Sheet,
 }
 
 /// Why the text or file can't be read as a table, and what helps.
@@ -1147,11 +1182,17 @@ fn table_message(error: TableError, origin: Origin) -> String {
             "Die Tabelle auf mehrere Dateien aufteilen.",
             "Die Datei prüfen oder ein anderes Trennzeichen wählen.",
         ),
+        Origin::Sheet => (
+            "Die Datei",
+            "Die Tabelle auf mehrere Tabellenblätter oder Dateien aufteilen.",
+            "Das Tabellenblatt prüfen.",
+        ),
     };
     match error {
         TableError::Empty => match origin {
             Origin::Text => "Keine Tabelle eingefügt. Zellen in der Tabellenkalkulation markieren, kopieren und hier einfügen.".to_owned(),
             Origin::File => "Die Datei enthält keine Zeilen.".to_owned(),
+            Origin::Sheet => "Das Tabellenblatt ist leer.".to_owned(),
         },
         TableError::TooLarge { limit } => format!(
             "{thing} ist größer als {} MiB. {split}",
@@ -1194,9 +1235,45 @@ fn table_message(error: TableError, origin: Origin) -> String {
         TableError::LooksLikeUtf8 => {
             "Die Datei ist in UTF-8 geschrieben; als Windows-1252 gelesen wären Umlaute verfälscht. Den Zeichensatz UTF-8 wählen.".to_owned()
         }
+        // ZIP archives are read as ODS files before they get here, so
+        // this is an old Excel file.
         TableError::Spreadsheet => {
-            "Das ist ein Tabellendokument (etwa ODS, XLSX oder XLS), keine CSV-Datei. In der Tabellenkalkulation „Speichern unter“ wählen und das Format CSV.".to_owned()
+            "Das ist eine Excel-Datei im alten Format (XLS). In Excel oder LibreOffice „Speichern unter“ wählen und das Format ODS oder CSV.".to_owned()
         }
+    }
+}
+
+/// Why a file can't be read as an ODS file, and what helps.
+fn ods_message(error: OdsError) -> String {
+    match error {
+        OdsError::TooLarge { limit } => table_message(TableError::TooLarge { limit }, Origin::File),
+        OdsError::Damaged => "Die Datei lässt sich nicht als ODS-Tabelle lesen; vielleicht ist sie beschädigt. In LibreOffice öffnen und erneut speichern oder als CSV speichern.".to_owned(),
+        OdsError::Encrypted => "Die Datei ist mit einem Passwort geschützt. In LibreOffice „Speichern unter“ wählen, „Mit Passwort speichern“ abwählen und die neue Datei wählen.".to_owned(),
+        OdsError::Xlsx => "Das ist eine Excel-Datei (XLSX). In Excel oder LibreOffice „Speichern unter“ wählen und das Format ODS oder CSV.".to_owned(),
+        OdsError::OtherDocument => "Das ist keine Tabelle, sondern ein anderes Dokument oder ein ZIP-Archiv. Eine CSV- oder ODS-Datei wählen.".to_owned(),
+        OdsError::Oversized => "Die Datei enthält zu viel, um sie hier zu lesen. Nur das nötige Tabellenblatt in einer eigenen Datei speichern.".to_owned(),
+    }
+}
+
+/// The sheet select of an ODS file with more than one sheet.
+fn sheet_field(workbook: &Workbook, error: Option<String>) -> SelectField {
+    SelectField {
+        id: "sheet",
+        label: "Tabellenblatt",
+        help: Some("Gelesen wird ein Tabellenblatt der Datei.".to_owned()),
+        options: workbook
+            .sheets
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                Opt::new(
+                    (index + 1).to_string(),
+                    name.clone(),
+                    index == workbook.sheet,
+                )
+            })
+            .collect(),
+        error,
     }
 }
 
@@ -1214,6 +1291,14 @@ struct FileView {
     size: String,
     /// The file's bytes in base64.
     copy: String,
+}
+
+fn file_view(file: &Upload) -> FileView {
+    FileView {
+        name: file.name.as_str().to_owned(),
+        size: format!("{} Bytes", count_text(file.bytes.len())),
+        copy: BASE64.encode(&file.bytes),
+    }
 }
 
 fn encoding_field(encoding: Encoding, error: Option<String>) -> SelectField {
@@ -1247,8 +1332,15 @@ struct ImportPage {
     /// The file the table is read from, carried back with the form.
     file: Option<FileView>,
     file_error: Option<String>,
-    /// The character set, for a file.
+    /// The character set, for a CSV file.
     encoding: Option<SelectField>,
+    /// The file is a spreadsheet document (ODS), which has no character
+    /// set or delimiter to choose.
+    spreadsheet: bool,
+    /// The sheet, for an ODS file with more than one.
+    sheet: Option<SelectField>,
+    /// Rows with text of that sheet that are hidden or filtered out.
+    hidden_rows: usize,
     delimiter: Vec<Opt>,
     /// The delimiter the table was read with.
     delimiter_used: Option<&'static str>,
@@ -1279,7 +1371,10 @@ impl ImportPage {
     /// The heading of the error summary: whether the table itself couldn't
     /// be read, or only no preview could be made from it.
     fn errors_title(&self) -> &'static str {
-        if self.text_error.is_some() || self.file_error.is_some() || self.encoding_error().is_some()
+        if self.text_error.is_some()
+            || self.file_error.is_some()
+            || self.encoding_error().is_some()
+            || self.sheet_error().is_some()
         {
             "Tabelle nicht lesbar"
         } else {
@@ -1290,9 +1385,9 @@ impl ImportPage {
     /// The label of the file field: a file may already be chosen.
     fn file_label(&self) -> &'static str {
         if self.file.is_some() {
-            "Andere CSV-Datei wählen"
+            "Andere Datei wählen"
         } else {
-            "Oder eine CSV-Datei wählen"
+            "Oder eine Datei wählen"
         }
     }
 
@@ -1300,10 +1395,15 @@ impl ImportPage {
         self.encoding.as_ref()?.error.as_deref()
     }
 
+    fn sheet_error(&self) -> Option<&str> {
+        self.sheet.as_ref()?.error.as_deref()
+    }
+
     fn has_errors(&self) -> bool {
         self.text_error.is_some()
             || self.file_error.is_some()
             || self.encoding_error().is_some()
+            || self.sheet_error().is_some()
             || self.errors.any()
             || self.format_error.is_some()
             || self.nothing_to_commit
@@ -1322,6 +1422,9 @@ fn empty_page(shell: Shell, case: &Case, year: TaxYear, batch: BatchId) -> Impor
         file: None,
         file_error: None,
         encoding: None,
+        spreadsheet: false,
+        sheet: None,
+        hidden_rows: 0,
         delimiter: Vec::new(),
         delimiter_used: None,
         text_error: None,
@@ -1565,6 +1668,10 @@ fn build(
         sent: true,
         ..empty_page(shell, case, year, batch)
     };
+    // The sheet read, for an ODS file, with its index and name, and the
+    // lines of its hidden rows.
+    let mut sheet = None;
+    let mut hidden = HashSet::new();
     let (parsed, source) = match input {
         Input::Both => {
             page.text = form.text.clone();
@@ -1584,6 +1691,38 @@ fn build(
                 }
             };
             (parsed, Source::Paste)
+        }
+        Input::File(file) if ods::is_archive(&file.bytes) => {
+            // A newly chosen file starts with its default sheet.
+            let chosen = if file.new { None } else { form.sheet() };
+            let workbook = match ods::read(&file.bytes, chosen, Limits::FILE) {
+                Ok(workbook) => workbook,
+                // Nothing to choose in it: don't carry it back.
+                Err(error) => {
+                    page.file_error = Some(ods_message(error));
+                    page.sent = false;
+                    return Some(Built { page, ready: None });
+                }
+            };
+            page.spreadsheet = true;
+            page.hidden_rows = workbook.hidden_lines.len();
+            hidden = workbook.hidden_lines.iter().copied().collect();
+            page.file = Some(file_view(file));
+            let error = workbook
+                .table
+                .as_ref()
+                .err()
+                .map(|&error| table_message(error, Origin::Sheet));
+            if workbook.sheets.len() > 1 {
+                page.sheet = Some(sheet_field(&workbook, error));
+            } else {
+                page.file_error = error;
+            }
+            sheet = Some((workbook.sheet, workbook.sheets[workbook.sheet].clone()));
+            (
+                workbook.table,
+                Source::Ods(SourceFile::new(file.name.clone(), &file.bytes)),
+            )
         }
         Input::File(file) => {
             let encoding = form.encoding();
@@ -1608,11 +1747,7 @@ fn build(
                 Ok(_) => {}
             }
             page.encoding = Some(encoding_field(encoding, encoding_error));
-            page.file = Some(FileView {
-                name: file.name.as_str().to_owned(),
-                size: format!("{} Bytes", count_text(file.bytes.len())),
-                copy: BASE64.encode(&file.bytes),
-            });
+            page.file = Some(file_view(file));
             (
                 parsed,
                 Source::Csv(SourceFile::new(file.name.clone(), &file.bytes)),
@@ -1633,7 +1768,8 @@ fn build(
     page.delimiter_used = Some(delimiter_name(table.delimiter));
     // A newly chosen file is another table, even with the same columns.
     let new_file = matches!(input, Input::File(file) if file.new);
-    let same_table = !new_file && form.mapped.as_deref() == Some(signature(&table).as_str());
+    let signature = signature(&table, sheet.as_ref().map(|&(index, _)| index));
+    let same_table = !new_file && form.mapped.as_deref() == Some(signature.as_str());
     let choices = if same_table {
         Choices::sent(form, &table)
     } else {
@@ -1674,17 +1810,28 @@ fn build(
                     current,
                     &form.include,
                 )?;
+                let mut preview = preview;
+                for row in &mut preview.rows {
+                    if hidden.contains(&row.line) {
+                        row.notes
+                            .insert(0, "In der Tabelle ausgeblendet.".to_owned());
+                    }
+                }
                 page.preview = Some(preview);
+                let mut record = mapping.record(&table);
+                if let Some((_, name)) = &sheet {
+                    record.push(("sheet", name.clone()));
+                }
                 ready = Some(Ready {
                     readable,
-                    record: mapping.record(&table),
+                    record,
                     content_hash: table.content_hash(),
                     source,
                 });
             }
         },
     }
-    page.settings = Some(settings(&table, &choices, &page.errors));
+    page.settings = Some(settings(&table, signature, &choices, &page.errors));
     Some(Built { page, ready })
 }
 
@@ -1750,10 +1897,10 @@ async fn show_batch(
         shell: shell.with_case(case),
         list_url: list_url(case.id),
         import_url: url(case.id),
-        file_name: match stored.source {
-            Source::Paste => None,
-            Source::Csv(file) => Some(file.name.as_str().to_owned()),
-        },
+        file_name: stored
+            .source
+            .file()
+            .map(|file| file.name.as_str().to_owned()),
         count: entries.len(),
         repeated,
         receipts: german::format_amount(totals.receipts),
@@ -1901,10 +2048,11 @@ mod tests {
     #[test]
     fn the_signature_changes_with_delimiter_and_columns() {
         let tab = table("a\tb\n");
-        assert_eq!(signature(&tab), "tab:2");
-        assert_eq!(signature(&table("a;b;c\n")), "semicolon:3");
+        assert_eq!(signature(&tab, None), "tab:2");
+        assert_eq!(signature(&tab, Some(1)), "sheet-2:2");
+        assert_eq!(signature(&table("a;b;c\n"), None), "semicolon:3");
         let single = table::parse_with("a\tb\n", None, Limits::PASTE).unwrap();
-        assert_eq!(signature(&single), "none:1");
+        assert_eq!(signature(&single, None), "none:1");
     }
 
     #[test]
