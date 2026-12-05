@@ -9,8 +9,10 @@
 
 use std::collections::HashSet;
 
+use jiff::civil::Date;
+
 use super::amount::{self, AmountError, NumberFormat};
-use super::table::{Delimiter, Row, Table};
+use super::table::{Delimiter, Row, Table, Value};
 use crate::domain::entry::{
     Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError,
 };
@@ -396,6 +398,26 @@ fn cell(row: &Row, column: Column) -> &str {
     row.cells.get(column).map_or("", |cell| cell.trim())
 }
 
+/// Reads the amount in a cell: the number a spreadsheet document stores
+/// behind it, if there is one, else its text in `format`.
+fn amount_in(row: &Row, column: Column, format: NumberFormat) -> Result<Eur, AmountError> {
+    match row.value(column) {
+        Some(Value::Number { decimal, currency }) => {
+            amount::read_stored(decimal, currency.as_deref()).map(|amount| amount.value)
+        }
+        _ => amount::read_amount(cell(row, column), format),
+    }
+}
+
+/// Reads the date in a cell: the date a spreadsheet document stores
+/// behind it, if there is one, else its text.
+fn date_in(row: &Row, column: Column) -> Result<Date, DateError> {
+    match row.value(column) {
+        Some(&Value::Date(date)) => Ok(date),
+        _ => german::parse_date(cell(row, column)),
+    }
+}
+
 /// Proposes a mapping for a table.
 ///
 /// The header row is the first of the top rows that names at least two
@@ -448,18 +470,17 @@ pub fn suggest(table: &Table) -> Suggestion {
     let data = &table.rows[suggestion.first_row().min(table.rows.len())..];
     let columns = data.iter().map(|row| row.cells.len()).max().unwrap_or(0);
     let filled = |column: Column| data.iter().any(|row| !cell(row, column).is_empty());
-    let all_cells = |column: Column, test: &dyn Fn(&str) -> bool| {
+    let all_cells = |column: Column, test: &dyn Fn(&Row, Column) -> bool| {
         filled(column)
             && data
                 .iter()
-                .map(|row| cell(row, column))
-                .all(|text| text.is_empty() || test(text))
+                .all(|row| cell(row, column).is_empty() || test(row, column))
     };
 
     if suggestion.date.is_none() {
         suggestion.date = (0..columns)
             .filter(|c| !taken.contains(c))
-            .find(|&c| all_cells(c, &|text| german::parse_date(text).is_ok()));
+            .find(|&c| all_cells(c, &|row, c| date_in(row, c).is_ok()));
         taken.extend(suggestion.date);
     }
     if suggestion.amount.is_none() && suggestion.debit_credit.is_none() {
@@ -478,16 +499,14 @@ pub fn suggest(table: &Table) -> Suggestion {
     if let (Some(amount), None) = (suggestion.amount, suggestion.kind) {
         suggestion.kind = (0..columns)
             .filter(|c| !taken.contains(c))
-            .find(|&c| all_cells(c, &|text| read_kind(text, false).is_some()))
+            .find(|&c| all_cells(c, &|row, c| read_kind(cell(row, c), false).is_some()))
             .map(|column| KindSource::Column {
                 column,
                 reversed: false,
             })
             .or_else(|| {
                 data.iter()
-                    .filter_map(|row| {
-                        amount::read_amount(cell(row, amount), suggestion.format).ok()
-                    })
+                    .filter_map(|row| amount_in(row, amount, suggestion.format).ok())
                     .any(Eur::is_negative)
                     .then_some(KindSource::Sign)
             });
@@ -522,7 +541,7 @@ pub fn suggest(table: &Table) -> Suggestion {
 /// columns are swapped when all negative amounts stand in the credit
 /// column.
 fn reverse_if_every_sign_contradicts(suggestion: &mut Suggestion, data: &[Row]) {
-    let read = |row, column| amount::read_amount(cell(row, column), suggestion.format);
+    let read = |row, column| amount_in(row, column, suggestion.format);
     match (suggestion.amount, suggestion.kind, suggestion.debit_credit) {
         (Some(amount), Some(KindSource::Column { column, .. }), _) => {
             let mut agree = false;
@@ -579,19 +598,24 @@ fn is_header(row: &Row) -> bool {
             .any(|role| matches!(role, Role::Date | Role::Amount | Role::Debit | Role::Credit))
 }
 
-fn reads_as_amount(text: &str) -> bool {
+fn reads_as_amount(row: &Row, column: Column) -> bool {
     matches!(
-        amount::read_amount(text, NumberFormat::German),
+        amount_in(row, column, NumberFormat::German),
         Ok(_) | Err(AmountError::OtherFormat)
     )
 }
 
 /// English if some amount reads only in English and none only in German.
+/// Numbers a spreadsheet document stores don't tell, since they are read
+/// in neither.
 fn suggest_format(data: &[Row], columns: &[Column]) -> NumberFormat {
     let mut german_only = false;
     let mut english_only = false;
     for row in data {
         for &column in columns {
+            if row.value(column).is_some() {
+                continue;
+            }
             match amount::read_amount(cell(row, column), NumberFormat::German) {
                 Err(AmountError::OtherFormat) => english_only = true,
                 Ok(_) => {
@@ -647,6 +671,22 @@ pub struct RowReading {
     /// The payment, or every reason it couldn't be read, in column order
     /// of date, amount and kind, currency, description.
     pub result: Result<Entry, Vec<Problem>>,
+    /// What is worth knowing about where the date and amount came from.
+    pub notes: Vec<Note>,
+}
+
+/// Where a date or amount read from a spreadsheet document came from,
+/// when it isn't simply the value typed into the cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// The date is the stored result of a formula.
+    DateFormula,
+    /// The amount is the stored result of a formula.
+    AmountFormula,
+    /// The stored amount had more than two decimal places and was rounded
+    /// to cents; this is the exact stored decimal (see
+    /// [`amount::read_stored`]).
+    Rounded(String),
 }
 
 /// An amount column with cells that read only in the other number
@@ -675,7 +715,7 @@ pub fn read(table: &Table, mapping: &Mapping) -> Result<Vec<RowReading>, FormatC
     let mut signed = HashSet::new();
     for row in rows {
         for &column in &amount_columns {
-            match amount::read_amount(cell(row, column), mapping.format) {
+            match amount_in(row, column, mapping.format) {
                 Err(AmountError::OtherFormat) => {
                     return Err(FormatConflict {
                         line: row.line,
@@ -694,13 +734,47 @@ pub fn read(table: &Table, mapping: &Mapping) -> Result<Vec<RowReading>, FormatC
         .map(|row| RowReading {
             line: row.line,
             result: read_row(row, mapping, &signed),
+            notes: notes(row, mapping),
         })
         .collect())
 }
 
+/// The notes on the date cell and on the amount cell that holds the
+/// amount; with debit and credit columns, that is the one that isn't
+/// empty or zero.
+fn notes(row: &Row, mapping: &Mapping) -> Vec<Note> {
+    let mut notes = Vec::new();
+    if row.is_formula(mapping.date) && !cell(row, mapping.date).is_empty() {
+        notes.push(Note::DateFormula);
+    }
+    let columns = match mapping.amounts {
+        Amounts::Single { amount, .. } => vec![amount],
+        Amounts::DebitCredit { debit, credit } => [debit, credit]
+            .into_iter()
+            .filter(|&column| {
+                amount_in(row, column, mapping.format).is_ok_and(|value| !value.is_zero())
+            })
+            .collect(),
+    };
+    for column in columns {
+        if cell(row, column).is_empty() && row.value(column).is_none() {
+            continue;
+        }
+        if row.is_formula(column) && !notes.contains(&Note::AmountFormula) {
+            notes.push(Note::AmountFormula);
+        }
+        if let Some(Value::Number { decimal, currency }) = row.value(column)
+            && amount::read_stored(decimal, currency.as_deref()).is_ok_and(|amount| amount.rounded)
+        {
+            notes.push(Note::Rounded(decimal.clone()));
+        }
+    }
+    notes
+}
+
 fn read_row(row: &Row, mapping: &Mapping, signed: &HashSet<Column>) -> Result<Entry, Vec<Problem>> {
     let mut problems = Vec::new();
-    let date = german::parse_date(cell(row, mapping.date))
+    let date = date_in(row, mapping.date)
         .map_err(|error| problems.push(Problem::Date(error)))
         .ok();
     let payment = read_payment(row, mapping, signed)
@@ -738,7 +812,7 @@ fn read_payment(
     mapping: &Mapping,
     signed: &HashSet<Column>,
 ) -> Result<(EntryKind, PaymentAmount), Vec<Problem>> {
-    let read = |column| amount::read_amount(cell(row, column), mapping.format);
+    let read = |column| amount_in(row, column, mapping.format);
     let (kind, signed_amount, column) = match mapping.amounts {
         Amounts::Single { amount, kind } => {
             let signed = read(amount).map_err(Problem::Amount);
@@ -806,7 +880,7 @@ fn read_payment(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::import::table::{self, Limits};
+    use crate::import::table::{self, CellValue, Limits};
 
     fn table(text: &str) -> Table {
         table::parse(text, Limits::PASTE).expect("synthetic table")
@@ -1492,5 +1566,156 @@ mod tests {
             [4, 0, 2],
             "in the order chosen"
         );
+    }
+    fn number(column: Column, decimal: &str, formula: bool) -> CellValue {
+        CellValue {
+            column,
+            value: Some(Value::Number {
+                decimal: decimal.to_owned(),
+                currency: None,
+            }),
+            formula,
+        }
+    }
+
+    fn date_value(column: Column, date: jiff::civil::Date, formula: bool) -> CellValue {
+        CellValue {
+            column,
+            value: Some(Value::Date(date)),
+            formula,
+        }
+    }
+
+    /// A row as a spreadsheet document gives it: the text each cell shows,
+    /// and the values stored behind some of them.
+    fn sheet_row(line: usize, cells: &[&str], values: Vec<CellValue>) -> Row {
+        Row {
+            line,
+            cells: cells.iter().map(|&cell| cell.to_owned()).collect(),
+            values,
+        }
+    }
+
+    #[test]
+    fn stored_values_count_rather_than_what_the_cells_show() {
+        // A date shown with a two-digit year, an amount shown rounded and
+        // in English: the stored values read anyway, in either format.
+        let sheet = Table {
+            delimiter: None,
+            rows: vec![
+                sheet_row(1, &["Datum", "Zweck", "Betrag"], Vec::new()),
+                sheet_row(
+                    2,
+                    &["01.03.26", "Papier", "-1,234.57"],
+                    vec![
+                        date_value(0, date(2026, 3, 1), false),
+                        number(2, "-1234.5678", true),
+                    ],
+                ),
+                sheet_row(
+                    3,
+                    &["2026-03-02", "Honorar", "500"],
+                    vec![
+                        date_value(0, date(2026, 3, 2), true),
+                        number(2, "500", false),
+                    ],
+                ),
+            ],
+        };
+        let suggestion = suggest(&sheet);
+        assert_eq!(
+            (suggestion.date, suggestion.amount),
+            (Some(0), Some(2)),
+            "found by their headers"
+        );
+        let unnamed = Table {
+            delimiter: None,
+            rows: sheet.rows[1..].to_vec(),
+        };
+        let suggestion = suggest(&unnamed);
+        assert_eq!((suggestion.date, suggestion.amount), (Some(0), Some(2)));
+        assert_eq!(suggestion.format, NumberFormat::German);
+        for format in [NumberFormat::German, NumberFormat::English] {
+            let mapping = Mapping {
+                first_row: 1,
+                format,
+                ..mapping(KindSource::Sign)
+            };
+            let readings = read(&sheet, &mapping).unwrap();
+            assert_eq!(
+                entries(&readings),
+                [
+                    (Expense, date(2026, 3, 1), 123_457, "Papier"),
+                    (Receipt, date(2026, 3, 2), 50_000, "Honorar"),
+                ]
+            );
+            assert_eq!(
+                readings[0].notes,
+                [Note::AmountFormula, Note::Rounded("-1234.5678".to_owned())]
+            );
+            assert_eq!(readings[1].notes, [Note::DateFormula]);
+        }
+    }
+
+    #[test]
+    fn stored_amounts_in_another_currency_are_refused() {
+        let sheet = Table {
+            delimiter: None,
+            rows: vec![sheet_row(
+                1,
+                &["01.03.2026", "Lizenz", "12,50 $"],
+                vec![CellValue {
+                    column: 2,
+                    value: Some(Value::Number {
+                        decimal: "12.5".to_owned(),
+                        currency: Some("USD".to_owned()),
+                    }),
+                    formula: false,
+                }],
+            )],
+        };
+        let readings = read(&sheet, &mapping(KindSource::Fixed(Expense))).unwrap();
+        assert_eq!(
+            problems(&readings),
+            [(1, vec![Problem::Amount(AmountError::NotEuro)])]
+        );
+    }
+
+    #[test]
+    fn notes_name_only_the_debit_or_credit_cell_that_holds_the_amount() {
+        let sheet = Table {
+            delimiter: None,
+            rows: vec![sheet_row(
+                4,
+                &["01.03.2026", "Miete", "0,00", "800,00"],
+                vec![number(2, "0", true), number(3, "800.004", true)],
+            )],
+        };
+        let mapping = Mapping {
+            amounts: Amounts::DebitCredit {
+                debit: 2,
+                credit: 3,
+            },
+            ..mapping(KindSource::Sign)
+        };
+        let readings = read(&sheet, &mapping).unwrap();
+        assert_eq!(
+            entries(&readings),
+            [(Receipt, date(2026, 3, 1), 80_000, "Miete")]
+        );
+        assert_eq!(
+            readings[0].notes,
+            [Note::AmountFormula, Note::Rounded("800.004".to_owned())]
+        );
+    }
+
+    #[test]
+    fn text_has_no_notes() {
+        let readings = read(
+            &table_with_amounts(&["12,50"]),
+            &mapping(KindSource::Fixed(Expense)),
+        )
+        .unwrap();
+        assert!(readings[0].notes.is_empty());
     }
 }

@@ -82,11 +82,62 @@ impl Limits {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     /// The 1-based line of the source on which this row starts. A quoted
-    /// cell with line breaks makes a row span several lines.
+    /// cell with line breaks makes a row span several lines. In a
+    /// spreadsheet document, the row number.
     pub line: usize,
     /// The cells, as written, without surrounding quotes. A line break
     /// inside a quoted cell is always `\n`. Rows may differ in length.
+    /// In a spreadsheet document, the text each cell shows.
     pub cells: Vec<String>,
+    /// What a spreadsheet document keeps behind the text of some cells,
+    /// in ascending columns. Empty for text, which has only its cells.
+    pub values: Vec<CellValue>,
+}
+
+impl Row {
+    /// The value a spreadsheet document stores in this cell, if any.
+    pub fn value(&self, column: usize) -> Option<&Value> {
+        self.cell_value(column)?.value.as_ref()
+    }
+
+    /// Whether the cell holds a formula, whose stored result it shows.
+    pub fn is_formula(&self, column: usize) -> bool {
+        self.cell_value(column).is_some_and(|value| value.formula)
+    }
+
+    fn cell_value(&self, column: usize) -> Option<&CellValue> {
+        self.values
+            .binary_search_by_key(&column, |value| value.column)
+            .ok()
+            .map(|index| &self.values[index])
+    }
+}
+
+/// What a spreadsheet document keeps behind the text of one cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CellValue {
+    /// The 0-based column of the cell.
+    pub column: usize,
+    /// The typed value, for the types that amounts and dates come in.
+    pub value: Option<Value>,
+    /// The cell holds a formula. Its value and text are the result the
+    /// document stored; nothing is recalculated.
+    pub formula: bool,
+}
+
+/// A typed value a spreadsheet document stores behind a cell's text,
+/// which may show it rounded or in any format.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    /// A number, as exact decimal text: an optional `-`, digits, and
+    /// optionally a `.` and more digits, such as `-1234.5`. Never read
+    /// through floating point.
+    Number {
+        decimal: String,
+        /// The currency a currency cell names, such as `EUR`.
+        currency: Option<String>,
+    },
+    Date(jiff::civil::Date),
 }
 
 /// The rows read from one paste or file.
@@ -467,7 +518,11 @@ impl Sink for Builder {
                 limit: self.limits.max_rows,
             });
         }
-        self.rows.push(Row { line, cells });
+        self.rows.push(Row {
+            line,
+            cells,
+            values: Vec::new(),
+        });
         Ok(())
     }
 }

@@ -166,6 +166,83 @@ fn names_other_currency(text: &str) -> bool {
     first.is_some() || last.is_some()
 }
 
+/// An amount read from a number a spreadsheet document stores.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredAmount {
+    pub value: Eur,
+    /// The number had more than two decimal places and was rounded.
+    pub rounded: bool,
+}
+
+/// Reads an amount from the exact decimal text a spreadsheet document
+/// stores behind a number or currency cell, such as `-1234.5` (see
+/// [`crate::import::table::Value::Number`]), with the currency the cell
+/// names, if any.
+///
+/// The number format of the import doesn't matter here: the stored text
+/// always has a full stop before the decimals and no thousands
+/// separators. More than two decimal places, as a formula such as
+/// `=A1*1,19` leaves, are rounded to cents half away from zero, which is
+/// what the cell shows with two decimals.
+pub fn read_stored(decimal: &str, currency: Option<&str>) -> Result<StoredAmount, AmountError> {
+    if currency.is_some_and(|code| !code.eq_ignore_ascii_case("EUR")) {
+        return Err(AmountError::NotEuro);
+    }
+    let (negative, digits) = match decimal.strip_prefix('-') {
+        Some(digits) => (true, digits),
+        None => (false, decimal),
+    };
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let all_digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || !all_digits(whole) || !all_digits(fraction) {
+        return Err(AmountError::Format);
+    }
+    let digit = |index: usize| {
+        fraction
+            .as_bytes()
+            .get(index)
+            .map_or(0, |&b| i64::from(b - b'0'))
+    };
+    let mut cents: i64 = 0;
+    for b in whole.bytes().chain([b'0'; 2]) {
+        cents = cents
+            .checked_mul(10)
+            .and_then(|cents| cents.checked_add(i64::from(b - b'0')))
+            .ok_or(AmountError::TooLarge)?;
+    }
+    cents += digit(0) * 10 + digit(1);
+    if digit(2) >= 5 {
+        cents = cents.checked_add(1).ok_or(AmountError::TooLarge)?;
+    }
+    let value = Eur::from_cents(if negative { -cents } else { cents });
+    Ok(StoredAmount {
+        value,
+        rounded: fraction.trim_end_matches('0').len() > 2,
+    })
+}
+
+/// Writes a stored decimal such as `-1234.5678` the German way, with every
+/// decimal place: `−1.234,5678 €`.
+pub fn format_stored(decimal: &str) -> String {
+    let (sign, digits) = match decimal.strip_prefix('-') {
+        Some(digits) => ("−", digits),
+        None => ("", decimal),
+    };
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let mut grouped = String::new();
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    if fraction.is_empty() {
+        format!("{sign}{grouped}\u{a0}€")
+    } else {
+        format!("{sign}{grouped},{fraction}\u{a0}€")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,5 +384,50 @@ mod tests {
     fn reports_amounts_too_large_to_represent() {
         assert_eq!(de("99999999999999999999"), Err(AmountError::TooLarge));
         assert_eq!(en("-99999999999999999999"), Err(AmountError::TooLarge));
+    }
+    fn stored(decimal: &str) -> Result<(i64, bool), AmountError> {
+        read_stored(decimal, None).map(|amount| (amount.value.cents(), amount.rounded))
+    }
+
+    #[test]
+    fn reads_stored_numbers_exactly_whatever_the_format() {
+        assert_eq!(stored("1234.5"), Ok((123_450, false)));
+        assert_eq!(stored("-12.34"), Ok((-1234, false)));
+        assert_eq!(stored("1500"), Ok((150_000, false)));
+        assert_eq!(stored("0.1"), Ok((10, false)));
+        assert_eq!(stored("7.50000"), Ok((750, false)));
+    }
+
+    #[test]
+    fn rounds_stored_numbers_to_cents_half_away_from_zero() {
+        assert_eq!(stored("2.3751"), Ok((238, true)));
+        assert_eq!(stored("2.375"), Ok((238, true)));
+        assert_eq!(stored("2.3749999"), Ok((237, true)));
+        assert_eq!(stored("-2.375"), Ok((-238, true)));
+        assert_eq!(stored("0.30000000000000004"), Ok((30, true)));
+        assert_eq!(stored("0.995"), Ok((100, true)));
+    }
+
+    #[test]
+    fn refuses_stored_numbers_in_other_currencies_or_out_of_shape() {
+        assert_eq!(
+            read_stored("12.5", Some("USD")).map(|a| a.value.cents()),
+            Err(AmountError::NotEuro)
+        );
+        assert_eq!(
+            read_stored("12.5", Some("EUR")).map(|a| a.value.cents()),
+            Ok(1250)
+        );
+        for decimal in ["", "-", ".5", "1e5", "1,5", "--1", "1.2.3", " 1"] {
+            assert_eq!(stored(decimal), Err(AmountError::Format), "{decimal}");
+        }
+        assert_eq!(stored("99999999999999999999"), Err(AmountError::TooLarge));
+    }
+
+    #[test]
+    fn writes_stored_numbers_with_every_decimal_place() {
+        assert_eq!(format_stored("2.3751"), "2,3751\u{a0}€");
+        assert_eq!(format_stored("-1234567.125"), "−1.234.567,125\u{a0}€");
+        assert_eq!(format_stored("100"), "100\u{a0}€");
     }
 }
