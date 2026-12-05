@@ -64,6 +64,11 @@ const ASSETS: &[Asset] = &[
     },
     // Compiled from ui/src by `npm run build` in ui/; see ui/package.json.
     Asset {
+        path: "js/submit-once.js",
+        content_type: JS,
+        body: include_bytes!("../../static/js/submit-once.js"),
+    },
+    Asset {
         path: "js/entry-table.js",
         content_type: JS,
         body: include_bytes!("../../static/js/entry-table.js"),

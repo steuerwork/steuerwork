@@ -256,6 +256,7 @@ The main action of a form or page, filled with `--sw-primary`. Every submit butt
 - One per task region.
 - A link gets `class="button"` only when it is the page's main next step („Steuerinterview fortsetzen“).
 - Never disabled. If the action can't be taken, leave it out and say why next to where it would be, or let the server answer with an error summary.
+- The one exception is the busy state, which no template writes: while a form is on its way, `static/js/submit-once.js` (on every page) marks the button that sent it with `aria-disabled="true"` and a progress pointer, and ignores further submissions of that form. It lets go when the next page arrives, when the page comes back from the browser history, or after five seconds. Every submit button gets it; a form needs nothing for it. The server must still store each submission at most once.
 
 ### Secondary button
 
@@ -770,9 +771,7 @@ These are part of the design system but have no page yet. Build one only when a 
 
 ## Consolidation backlog
 
-Found while scanning on 2026-12-04. Each item is a small change of its own.
-
-1. **Buttons have no busy state.** Double submits are made harmless on the server (idempotent saves), which stays the rule; a visible busy state is optional and would be a script enhancement.
+Found while scanning on 2026-12-04; every item has been dealt with. Add what the next scan or the component guide shows here, each as a small change of its own.
 
 ## References
 

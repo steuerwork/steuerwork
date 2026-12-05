@@ -262,6 +262,11 @@ button[type="submit"]:hover {
   background: var(--sw-primary-hover);
 }
 
+/* A form on its way to the server: its button waits for the next page. */
+button[type="submit"][aria-disabled="true"] {
+  cursor: progress;
+}
+
 /* A second way to the same goal, next to the primary action. */
 .button.button-secondary {
   background: var(--sw-primary-soft);

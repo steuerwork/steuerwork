@@ -106,6 +106,20 @@ async fn page_scripts_are_served_as_javascript(pool: PgPool) {
         "text/javascript; charset=utf-8"
     );
     assert!(body.contains("entry-column-widths"));
+
+    let (status, headers, body) = get(&pool, "/static/js/submit-once.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
+    assert!(body.contains("RELEASE_AFTER_MS"));
+}
+
+#[sqlx::test]
+async fn every_page_sends_its_forms_once(pool: PgPool) {
+    let (_, _, page) = get(&pool, "/").await;
+    assert!(page.contains(r#"<script type="module" src="/static/js/submit-once.js"></script>"#));
 }
 
 #[sqlx::test]

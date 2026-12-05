@@ -85,7 +85,10 @@ async fn switcher_offers_three_modes_that_each_submit_at_once(pool: PgPool) {
     }
     // One click applies the choice: there is no separate apply button.
     assert!(!page.contains("Übernehmen"));
-    assert!(!page.contains("<script"));
+    // It needs no script: the only one on the page is the optional guard
+    // against sending a form twice, loaded from a file, never inline.
+    assert_eq!(page.matches("<script").count(), 1);
+    assert!(page.contains(r#"<script type="module" src="/static/js/submit-once.js"></script>"#));
 }
 
 #[sqlx::test]
