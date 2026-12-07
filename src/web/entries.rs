@@ -73,7 +73,7 @@ impl ListPage {
     }
 }
 
-fn entry_url(case: CaseId, entry: EntryId) -> String {
+pub(super) fn entry_url(case: CaseId, entry: EntryId) -> String {
     format!("{}/{entry}", list_url(case))
 }
 

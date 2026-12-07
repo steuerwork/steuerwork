@@ -91,6 +91,7 @@ Never use toasts, messages that disappear on their own, modal alerts or `role="a
 | The facts of one object, as label and value | [Value list](#value-list) | a two-column table |
 | Rows and columns to read or compare | [Data table](#data-table) in a [scroll region](#table-scroll-region) | a list of cards, a grid of `div`s |
 | A calculation's lines and its total | [Calculation table](#calculation-table) | totals |
+| How large amounts are next to each other | [Bar](#bar) beside each amount | a chart without the numbers, colour as good or bad |
 | Many like values to enter or change (payments, later assets, trips) | [Editable table](#editable-table) | one form per value |
 | How a result was reached, step by step with sources | [Calculation trace](#calculation-trace) | prose |
 | A link to a law or other official text | [Legal reference](#legal-reference) | a bare link |
@@ -589,6 +590,29 @@ renders, for the receipts:
 - A single figure without a count, such as the calculation's „Nicht ermittelt“, is written out as one `div` with `dt` and `dd` in the same `dl.totals`. Give it a macro in `figures.html` once a second page needs it.
 - This is the current form of the planned metric card.
 
+### Bar
+
+**Partial** · `figures::bar(value, max, series)` in `templates/figures.html`, `meter.bar` · `calculation.html` (result table)
+
+A horizontal bar that pictures an amount against the largest amount it is compared with, so sizes can be compared at a glance. It is a native `meter` with whole cents as `value` and `max` (the server writes them; no floating point, no inline style, no script), styled in `base.css` for each engine.
+
+```askama
+{% import "figures.html" as figures %}
+{% call figures::bar(line.bar.value, line.bar.max, "receipts") %}{% endcall %}
+```
+
+renders:
+
+```html
+<meter class="bar bar-receipts" min="0" max="3000000" value="3000000" aria-hidden="true"></meter>
+```
+
+- Always next to the amount in text, never instead of it; the bar is hidden from assistive technology for that reason, and the table it sits in stays the authority.
+- Every bar compared on one page shares one `max`. For a negative amount draw its size and let the text carry the sign.
+- Series and colours: `receipts` (chart colour 2), `expenses` (chart colour 4), `profit` (chart colour 5), `loss` (chart colour 5, hatched). They name what is counted, never whether it is good or bad; a loss differs by its hatching and by its label, not by colour alone. A new series gets a chart colour of its own here.
+- Below the label in a row header, full width of the cell; a zero amount shows the empty track.
+- Forced colours draw the fill in the text colour with a border around the track; print keeps the colours.
+
 ### Value list
 
 **Partial** · `templates/entry_values.html`, `dl.entry-values` · `entry.html`, `entry_cancel.html`, `entry_correct.html`
@@ -619,7 +643,7 @@ Lets a table wider than the screen scroll on its own instead of the page. The re
 
 **Page-specific** · `table.calculation` · `calculation.html`
 
-A data table of result lines with a `tfoot` total row, set apart by weight and a strong rule, not by colour. Line details sit in a `span.muted` after the label. Use it for every engine result; its numbers come only from the server's calculation.
+A data table of result lines with a `tfoot` total row, set apart by weight and a strong rule, not by colour. Each line's label links to its step in the [calculation trace](#calculation-trace); line details sit in a `span.muted` after the label, and a [bar](#bar) under them pictures the amount. Use it for every engine result; its numbers come only from the server's calculation.
 
 ### Editable table
 
@@ -637,9 +661,9 @@ Parts that belong to it and are not used elsewhere: column headings with [icon l
 
 ### Calculation trace
 
-**Page-specific** · `details.trace`, `.trace-source` · `calculation.html`
+**Page-specific** · `ol.trace`, `.trace-source`, `details.payments`, `.payment-meta` · `calculation.html`
 
-How a result came about: a folded `details` („Schritte und Rechtsgrundlagen anzeigen“) with an ordered list of steps, each with its amount, an explanation and its source line: citation, rule id and version, and a [legal reference](#legal-reference) to the snapshot the rule rests on. Use it for every calculated result. The trace comes from the engine; the page never writes steps of its own.
+How a result came about, always visible: an ordered list of steps, each with an id the result table links to (the step reached that way is marked), its amount, an explanation and its source line: citation, rule id and version, and a [legal reference](#legal-reference) to the snapshot the rule rests on. A step that adds up payments has a [disclosure](#disclosure) („2 Einnahmen anzeigen“) with a table of exactly those payments, by payment date: the description linking to the entry, date and Beleg-Nr. on a muted line under it, the amount, and the step's sum as the footer. Use it for every calculated result. The steps and sums come from the engine; the page never writes steps of its own.
 
 ### Legal reference
 
@@ -684,9 +708,9 @@ Previous, overview and next links below a step of a sequence, in a labelled `nav
 
 ### Disclosure
 
-**Pattern** · `details` and `summary` · `calculation.html` (`.trace`), `entries.html` (`.sheet-keys`)
+**Pattern** · `details` and `summary` · `calculation.html` (`.payments`), `entries.html` (`.sheet-keys`)
 
-Content most users don't need every time: the full trace, the keyboard reference. The summary is a link-coloured 44 px target that names what opens. Don't hide anything needed to act, and never errors or blocking reasons.
+Content most users don't need every time: the payments behind a sum, the keyboard reference. The summary is a link-coloured 44 px target that names what opens. Don't hide anything needed to act, and never errors or blocking reasons.
 
 ## Utilities
 

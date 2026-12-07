@@ -95,9 +95,9 @@ async fn an_eligible_case_shows_profit_trace_sources_and_assumptions(pool: PgPoo
     answer_all(&pool, tenant, case, &[]).await;
     let receipt = |month, cents| entry(EntryKind::Receipt, Date::constant(2026, month, 15), cents);
     let expense = |month, cents| entry(EntryKind::Expense, Date::constant(2026, month, 15), cents);
-    add(&pool, tenant, case, &receipt(3, 1_800_000)).await;
+    let march = add(&pool, tenant, case, &receipt(3, 1_800_000)).await;
     add(&pool, tenant, case, &receipt(9, 1_200_000)).await;
-    add(&pool, tenant, case, &expense(11, 150_000)).await;
+    let november = add(&pool, tenant, case, &expense(11, 150_000)).await;
     // Recorded as 450.00, corrected to 4,500.00: only the correction counts.
     let corrected = add(&pool, tenant, case, &expense(4, 45_000)).await;
     entries::correct(&pool, tenant, case, corrected, 1, &expense(4, 450_000))
@@ -120,12 +120,49 @@ async fn an_eligible_case_shows_profit_trace_sources_and_assumptions(pool: PgPoo
     // The table is named for screen readers; the card heading names it on screen.
     assert!(body.contains(r#"<caption class="visually-hidden">Berechnung des Gewinns</caption>"#));
     // 18,000 + 12,000 = 30,000; 4,500 + 1,500 = 6,000; 30,000 − 6,000.
-    assert!(body.contains("Betriebseinnahmen <span class=\"muted\">(2 Einnahmen)</span>"));
+    assert!(body.contains(
+        r##"<a href="#receipts">Betriebseinnahmen</a> <span class="muted">(2 Einnahmen)</span>"##
+    ));
+    assert!(body.contains(
+        r##"<a href="#expenses">abzüglich Betriebsausgaben</a> <span class="muted">(2 Ausgaben)</span>"##
+    ));
+    assert!(body.contains(r##"<a href="#profit">Gewinn</a>"##));
     assert!(body.contains("30.000,00\u{a0}€"));
     assert!(body.contains("6.000,00\u{a0}€"));
-    assert!(body.contains("<th scope=\"row\">Gewinn</th>"));
     assert!(body.contains("24.000,00\u{a0}€"));
     assert!(!body.contains("999,00"));
+    // Bars in cents, all to the scale of the larger sum, the receipts.
+    for (series, cents) in [
+        ("receipts", 3_000_000),
+        ("expenses", 600_000),
+        ("profit", 2_400_000),
+    ] {
+        assert!(
+            body.contains(&format!(
+                r#"<meter class="bar bar-{series}" min="0" max="3000000" value="{cents}" aria-hidden="true"></meter>"#
+            )),
+            "{series}"
+        );
+    }
+    // Each step has the anchor its line links to, and lists its payments
+    // with links to them: the correction, not the first version, and not
+    // the cancelled receipt.
+    for step in ["receipts", "expenses", "profit"] {
+        assert!(body.contains(&format!(r#"<li id="{step}">"#)), "{step}");
+    }
+    assert!(body.contains("<summary>2 Einnahmen anzeigen</summary>"));
+    assert!(body.contains("<summary>2 Ausgaben anzeigen</summary>"));
+    assert!(body.contains(&format!(
+        r#"<a href="/cases/{case}/entries/{march}">Beispiel</a>"#
+    )));
+    assert!(body.contains(&format!(
+        r#"<a href="/cases/{case}/entries/{corrected}">Beispiel</a>"#
+    )));
+    assert!(body.contains(&format!("/cases/{case}/entries/{november}")));
+    assert!(!body.contains(&format!("/cases/{case}/entries/{id}")));
+    assert!(body.contains("4.500,00\u{a0}€"));
+    assert!(!body.contains("450,00\u{a0}€"));
+    assert!(body.contains("15.03.2026"));
     for rule in ["eur.receipts-in-year", "eur.expenses-in-year", "eur.profit"] {
         assert!(
             body.contains(&format!("<code>{rule}</code>, Version 1")),
@@ -172,8 +209,12 @@ async fn a_loss_is_shown_with_its_sign(pool: PgPool) {
 
     let (_, body) = get(&pool, &page(case)).await;
     // 1,000.00 − 2,500.50 = −1,500.50.
-    assert!(body.contains("<th scope=\"row\">Verlust</th>"));
+    assert!(body.contains(r##"<a href="#profit">Verlust</a>"##));
     assert!(body.contains("−1.500,50\u{a0}€"));
+    // The loss bar shows its size, to the scale of the expenses.
+    assert!(body.contains(
+        r#"<meter class="bar bar-loss" min="0" max="250050" value="150050" aria-hidden="true"></meter>"#
+    ));
 }
 
 #[sqlx::test]
@@ -184,7 +225,12 @@ async fn without_entries_the_profit_is_zero_with_its_assumption(pool: PgPool) {
     let (_, body) = get(&pool, &page(case)).await;
     assert!(body.contains("(keine Einnahmen)"));
     assert!(body.contains("(keine Ausgaben)"));
-    assert!(body.contains("<th scope=\"row\">Gewinn</th>"));
+    assert!(body.contains(r##"<a href="#profit">Gewinn</a>"##));
+    // Empty bars, and no list of payments to open.
+    assert!(body.contains(
+        r#"<meter class="bar bar-profit" min="0" max="1" value="0" aria-hidden="true"></meter>"#
+    ));
+    assert!(!body.contains("<details"));
     assert!(body.contains("Alle Zahlungen des Jahres sind erfasst"));
 }
 

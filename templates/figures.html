@@ -20,3 +20,11 @@
   <dd><span class="amount">{{ amount }}</span> aus {{ count }} {% if count == 1 %}{{ one }}{% else %}{{ many }}{% endif %}</dd>
 </div>
 {% endmacro %}
+
+{#- A bar picturing an amount against the largest amount it is compared
+    with, both in whole cents. See "Bar" in docs/ui-components.md. Hidden
+    from assistive technology: the amount always stands beside it in text.
+    `series` is receipts, expenses, profit or loss. -#}
+{% macro bar(value, max, series) %}
+<meter class="bar bar-{{ series }}" min="0" max="{{ max }}" value="{{ value }}" aria-hidden="true"></meter>
+{%- endmacro %}

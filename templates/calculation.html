@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "sources.html" as sources %}
 {% import "messages.html" as messages %}
+{% import "figures.html" as figures %}
 
 {% block title %}Berechnung{% endblock %}
 
@@ -65,14 +66,20 @@
       <tbody>
         {% for line in result.lines %}
         <tr>
-          <th scope="row">{{ line.label }} <span class="muted">({{ line.detail }})</span></th>
+          <th scope="row">
+            <a href="#{{ line.step }}">{{ line.label }}</a> <span class="muted">({{ line.detail }})</span>
+            {% call figures::bar(line.bar.value, line.bar.max, line.bar.series) %}{% endcall %}
+          </th>
           <td class="numeric amount">{{ line.amount }}</td>
         </tr>
         {% endfor %}
       </tbody>
       <tfoot>
         <tr>
-          <th scope="row">{{ result.total_label }}</th>
+          <th scope="row">
+            <a href="#profit">{{ result.total_label }}</a>
+            {% call figures::bar(result.total_bar.value, result.total_bar.max, result.total_bar.series) %}{% endcall %}
+          </th>
           <td class="numeric amount">{{ result.total }}</td>
         </tr>
       </tfoot>
@@ -93,22 +100,53 @@
 
 <section class="card" aria-labelledby="trace-title">
   <h2 id="trace-title">Rechenweg</h2>
-  <details class="trace">
-    <summary>Schritte und Rechtsgrundlagen anzeigen</summary>
-    <ol>
-      {% for step in result.trace %}
-      <li>
-        <p><strong>{{ step.title }}: <span class="amount">{{ step.amount }}</span></strong></p>
-        <p>{{ step.explanation }}</p>
-        <p class="trace-source">
-          {{ step.citation }} ·
-          Regel <code>{{ step.rule_id }}</code>, Version {{ step.rule_version }} ·
-          {% call sources::legal_reference(step.source_title, step.source_url, step.source_publisher, "abgerufen am " ~ step.retrieved) %}{% endcall %}
-        </p>
-      </li>
-      {% endfor %}
-    </ol>
-  </details>
+  <p>Die Schritte der Berechnung, jeder mit seiner Regel und Rechtsgrundlage.</p>
+  <ol class="trace">
+    {% for step in result.trace %}
+    <li id="{{ step.id }}">
+      <p><strong>{{ step.title }}: <span class="amount">{{ step.amount }}</span></strong></p>
+      <p>{{ step.explanation }}</p>
+      <p class="trace-source">
+        {{ step.citation }} ·
+        Regel <code>{{ step.rule_id }}</code>, Version {{ step.rule_version }} ·
+        {% call sources::legal_reference(step.source_title, step.source_url, step.source_publisher, "abgerufen am " ~ step.retrieved) %}{% endcall %}
+      </p>
+      {% if !step.payments.is_empty() %}
+      <details class="payments">
+        <summary>{{ step.payments_summary }}</summary>
+        <div class="table-scroll" role="region" aria-labelledby="{{ step.id }}-caption" tabindex="0">
+          <table>
+            <caption id="{{ step.id }}-caption" class="visually-hidden">Gezählte {{ step.title }}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Zahlung</th>
+                <th scope="col" class="numeric">Betrag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for payment in step.payments %}
+              <tr>
+                <th scope="row">
+                  <a href="{{ payment.url }}">{{ payment.title }}</a>
+                  <span class="muted payment-meta">{{ payment.date }}{% if let Some(reference) = payment.reference %} · Beleg-Nr. {{ reference }}{% endif %}</span>
+                </th>
+                <td class="numeric amount">{{ payment.amount }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">Summe</th>
+                <td class="numeric amount">{{ step.amount }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
 </section>
 {% endmatch %}
 {% endblock %}

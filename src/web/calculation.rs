@@ -3,7 +3,9 @@
 //! there is no profit yet.
 //!
 //! The page does no arithmetic of its own. Every amount on it comes from
-//! [`eur::calculate`], formatted for German readers.
+//! [`eur::calculate`], formatted for German readers. The bars beside the
+//! amounts are drawn to a common scale in whole cents; they only picture
+//! the amounts, which stand next to them in text.
 
 use askama::Template;
 use axum::extract::{Path, State};
@@ -14,6 +16,7 @@ use super::interview::{interview_url, question_url};
 use super::interview_text::text;
 use super::{AppState, Nav, Shell, Theme, database_error, render};
 use crate::domain::eligibility::{self, Issue};
+use crate::domain::entry::EntryKind;
 use crate::domain::money::Eur;
 use crate::domain::period::TaxYear;
 use crate::german;
@@ -31,15 +34,39 @@ struct Reason {
     link: Option<(String, &'static str)>,
 }
 
+/// A bar picturing an amount against the largest one on the page, both
+/// in whole cents. Rendered as a `meter`, so no style or script is needed.
+struct Bar {
+    value: i64,
+    max: i64,
+    /// `receipts`, `expenses`, `profit` or `loss`.
+    series: &'static str,
+}
+
 /// One line of the result table.
 struct Line {
     label: &'static str,
+    /// The id of the line's step in the trace.
+    step: &'static str,
     detail: String,
+    amount: String,
+    bar: Bar,
+}
+
+/// One payment a step counted, as listed under the step.
+struct Payment {
+    date: String,
+    title: String,
+    /// The document number, when there is also a description to show.
+    reference: Option<String>,
+    url: String,
     amount: String,
 }
 
 /// One step of the trace.
 struct TraceStep {
+    /// The anchor the result table links to.
+    id: &'static str,
     title: &'static str,
     amount: String,
     explanation: String,
@@ -50,12 +77,18 @@ struct TraceStep {
     source_url: &'static str,
     source_publisher: &'static str,
     retrieved: String,
+    /// The payments the step adds up, by payment date; empty for the
+    /// profit and when there were none.
+    payments: Vec<Payment>,
+    /// What opens the list: „2 Einnahmen anzeigen“.
+    payments_summary: String,
 }
 
 struct Breakdown {
     lines: [Line; 2],
     total_label: &'static str,
     total: String,
+    total_bar: Bar,
     trace: Vec<TraceStep>,
     assumptions: Vec<&'static str>,
 }
@@ -104,7 +137,11 @@ pub(super) async fn show(
     };
     let entries_url = super::entries::list_url(case.id);
     let (unsupported, reasons, result) = match outcome {
-        Outcome::Calculated(calculation) => (false, Vec::new(), Some(breakdown(&calculation))),
+        Outcome::Calculated(calculation) => (
+            false,
+            Vec::new(),
+            Some(breakdown(case.id, &calculation, &current)),
+        ),
         Outcome::Blocked(blockers) => (
             blockers.iter().any(rules_out),
             reasons(case.id, case.tax_year, &entries_url, &blockers),
@@ -204,35 +241,82 @@ fn entries_detail(count: usize, kind: &str) -> String {
     }
 }
 
-fn breakdown(calculation: &Calculation) -> Breakdown {
+/// The counted payments of one kind, as the step that adds them up lists
+/// them. These are the engine's inputs for that step: it sums the
+/// uncancelled entries of the kind, and calculates only when all of them
+/// were paid in the tax year.
+fn payments(case: CaseId, current: &[entries::Current], kind: EntryKind) -> Vec<Payment> {
+    current
+        .iter()
+        .filter(|current| !current.version.cancelled && current.version.entry.kind == kind)
+        .map(|current| {
+            let entry = &current.version.entry;
+            Payment {
+                date: german::format_date(entry.paid_on),
+                title: super::entries::entry_title(entry),
+                reference: entry
+                    .description
+                    .as_ref()
+                    .and(entry.reference.as_ref())
+                    .map(|reference| reference.as_str().to_owned()),
+                url: super::entries::entry_url(case, current.id),
+                amount: german::format_amount(entry.amount.get()),
+            }
+        })
+        .collect()
+}
+
+fn breakdown(case: CaseId, calculation: &Calculation, current: &[entries::Current]) -> Breakdown {
     let year = calculation.year;
     let receipts = calculation.receipts;
     let expenses = calculation.expenses;
+    // One scale for all bars: the larger sum fills its track. A profit
+    // never exceeds the receipts, nor a loss the expenses.
+    let max = receipts.amount.cents().max(expenses.amount.cents()).max(1);
+    let bar = |amount: Eur, series| Bar {
+        value: amount.cents().saturating_abs(),
+        max,
+        series,
+    };
     let trace = calculation
         .trace
         .iter()
         .map(|step| {
-            let (title, explanation) = match step.quantity {
+            let (id, title, explanation, kind) = match step.quantity {
                 Quantity::Receipts => (
+                    "receipts",
                     "Betriebseinnahmen",
                     format!(
                         "Summe aller Einnahmen mit einem Zahlungsdatum im Jahr {year} ({}). Einnahmen zählen in dem Jahr, in dem sie eingegangen sind.",
                         entries_detail(receipts.count, "Einnahme")
                     ),
+                    Some((EntryKind::Receipt, receipts.count, "Einnahme")),
                 ),
                 Quantity::Expenses => (
+                    "expenses",
                     "Betriebsausgaben",
                     format!(
                         "Summe aller Ausgaben mit einem Zahlungsdatum im Jahr {year} ({}). Ausgaben zählen in dem Jahr, in dem sie bezahlt wurden.",
                         entries_detail(expenses.count, "Ausgabe")
                     ),
+                    Some((EntryKind::Expense, expenses.count, "Ausgabe")),
                 ),
                 Quantity::Profit => (
+                    "profit",
                     profit_label(step.value),
                     "Betriebseinnahmen minus Betriebsausgaben.".to_owned(),
+                    None,
                 ),
             };
+            let (payments, payments_summary) = match kind {
+                Some((kind, count, noun)) if count > 0 => (
+                    payments(case, current, kind),
+                    format!("{} anzeigen", entries_detail(count, noun)),
+                ),
+                _ => (Vec::new(), String::new()),
+            };
             TraceStep {
+                id,
                 title,
                 amount: german::format_amount(step.value),
                 explanation,
@@ -244,6 +328,8 @@ fn breakdown(calculation: &Calculation) -> Breakdown {
                 source_publisher: super::publisher(step.rule.source.url)
                     .unwrap_or("externe Seite"),
                 retrieved: german::format_date(step.rule.source.retrieved),
+                payments,
+                payments_summary,
             }
         })
         .collect();
@@ -251,17 +337,29 @@ fn breakdown(calculation: &Calculation) -> Breakdown {
         lines: [
             Line {
                 label: "Betriebseinnahmen",
+                step: "receipts",
                 detail: entries_detail(receipts.count, "Einnahme"),
                 amount: german::format_amount(receipts.amount),
+                bar: bar(receipts.amount, "receipts"),
             },
             Line {
                 label: "abzüglich Betriebsausgaben",
+                step: "expenses",
                 detail: entries_detail(expenses.count, "Ausgabe"),
                 amount: german::format_amount(expenses.amount),
+                bar: bar(expenses.amount, "expenses"),
             },
         ],
         total_label: profit_label(calculation.profit),
         total: german::format_amount(calculation.profit),
+        total_bar: bar(
+            calculation.profit,
+            if calculation.profit.is_negative() {
+                "loss"
+            } else {
+                "profit"
+            },
+        ),
         trace,
         assumptions: calculation
             .assumptions

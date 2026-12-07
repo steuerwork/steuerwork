@@ -491,6 +491,28 @@
   </div>
 </section>
 
+<section class="specimen" id="bar" aria-labelledby="bar-name">
+  <h2 class="specimen-name" id="bar-name" lang="en">Bar</h2>
+  <dl class="bar-specimens">
+    <div>
+      <dt>Einnahmen: <span class="amount">{{ receipts }}</span></dt>
+      <dd>{% call figures::bar(3000000, 3000000, "receipts") %}{% endcall %}</dd>
+    </div>
+    <div>
+      <dt>Ausgaben: <span class="amount">{{ expenses }}</span></dt>
+      <dd>{% call figures::bar(600000, 3000000, "expenses") %}{% endcall %}</dd>
+    </div>
+    <div>
+      <dt>Gewinn: <span class="amount">{{ profit }}</span></dt>
+      <dd>{% call figures::bar(2400000, 3000000, "profit") %}{% endcall %}</dd>
+    </div>
+    <div>
+      <dt>Verlust: <span class="amount">−1.500,50 €</span></dt>
+      <dd>{% call figures::bar(150050, 3000000, "loss") %}{% endcall %}</dd>
+    </div>
+  </dl>
+</section>
+
 <section class="specimen" id="calculation-table" aria-labelledby="calculation-table-name">
   <h2 class="specimen-name" id="calculation-table-name" lang="en">Calculation table</h2>
   <div class="table-scroll" role="region" aria-labelledby="calculation-table-caption" tabindex="0">
@@ -504,17 +526,26 @@
       </thead>
       <tbody>
         <tr>
-          <th scope="row">Einnahmen <span class="muted">(4 Zahlungen)</span></th>
+          <th scope="row">
+            <a href="#calculation-trace">Einnahmen</a> <span class="muted">(4 Zahlungen)</span>
+            {% call figures::bar(3000000, 3000000, "receipts") %}{% endcall %}
+          </th>
           <td class="numeric amount">{{ receipts }}</td>
         </tr>
         <tr>
-          <th scope="row">Ausgaben <span class="muted">(1 Zahlung)</span></th>
+          <th scope="row">
+            <a href="#calculation-trace">Ausgaben</a> <span class="muted">(1 Zahlung)</span>
+            {% call figures::bar(600000, 3000000, "expenses") %}{% endcall %}
+          </th>
           <td class="numeric amount">{{ expenses }}</td>
         </tr>
       </tbody>
       <tfoot>
         <tr>
-          <th scope="row">Gewinn</th>
+          <th scope="row">
+            <a href="#calculation-trace">Gewinn</a>
+            {% call figures::bar(2400000, 3000000, "profit") %}{% endcall %}
+          </th>
           <td class="numeric amount">{{ profit }}</td>
         </tr>
       </tfoot>
@@ -649,20 +680,46 @@
 
 <section class="specimen" id="calculation-trace" aria-labelledby="calculation-trace-name">
   <h2 class="specimen-name" id="calculation-trace-name" lang="en">Calculation trace</h2>
-  <details class="trace">
-    <summary>Schritte und Rechtsgrundlagen anzeigen</summary>
-    <ol>
-      <li>
-        <p><strong>Gewinn: <span class="amount">{{ profit }}</span></strong></p>
-        <p>Ein erfundener Schritt: Einnahmen minus Ausgaben.</p>
-        <p class="trace-source">
-          § 1 Beispielgesetz ·
-          Regel <code>example.profit</code>, Version 1 ·
-          {% call sources::legal_reference("§ 1 Beispielgesetz", "#calculation-trace", "Gesetze im Internet", "abgerufen am 03.12.2026") %}{% endcall %}
-        </p>
-      </li>
-    </ol>
-  </details>
+  <ol class="trace">
+    <li id="calculation-trace-step">
+      <p><strong>Einnahmen: <span class="amount">{{ receipts }}</span></strong></p>
+      <p>Ein erfundener Schritt: die Summe aller Einnahmen.</p>
+      <p class="trace-source">
+        § 1 Beispielgesetz ·
+        Regel <code>example.receipts</code>, Version 1 ·
+        {% call sources::legal_reference("§ 1 Beispielgesetz", "#calculation-trace", "Gesetze im Internet", "abgerufen am 03.12.2026") %}{% endcall %}
+      </p>
+      <details class="payments">
+        <summary>1 Einnahme anzeigen</summary>
+        <div class="table-scroll" role="region" aria-labelledby="calculation-trace-caption" tabindex="0">
+          <table>
+            <caption id="calculation-trace-caption" class="visually-hidden">Gezählte Einnahmen</caption>
+            <thead>
+              <tr>
+                <th scope="col">Zahlung</th>
+                <th scope="col" class="numeric">Betrag</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">
+                  <a href="#calculation-trace">Honorar Übersetzung</a>
+                  <span class="muted payment-meta">15.03.2026 · Beleg-Nr. RE-2026-014</span>
+                </th>
+                <td class="numeric amount">{{ receipts }}</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">Summe</th>
+                <td class="numeric amount">{{ receipts }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </details>
+    </li>
+  </ol>
 </section>
 
 <section class="specimen" id="legal-reference" aria-labelledby="legal-reference-name">

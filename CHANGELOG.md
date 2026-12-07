@@ -72,6 +72,8 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Each tax case has a Berechnung page with the profit of the EÜR: receipts minus expenses of the tax year, in exact cents. A loss keeps its minus sign.
 - The Berechnung shows each step with the rule and the paragraph of the EStG it rests on, links to the legal text, and the assumptions the result depends on.
 - While the Steuerinterview is open, unclear or outside the supported scope, the Berechnung shows no profit and names every reason, with a link to resolve it.
+- The Berechnung draws a bar beside Betriebseinnahmen, Betriebsausgaben and the Gewinn, all to one scale, so their sizes compare at a glance. A loss bar is hatched.
+- Each line of the Berechnung links to its step. The steps are always shown, and each sum lists the payments it adds up, with a link to each.
 - On start, `serve` waits up to about two minutes for the database, but stops at once if the database address is malformed.
 - Light, dark and system colour themes, switched with a single click in the header, also without JavaScript. A cookie remembers the choice.
 - Scrollbars, checkboxes and other browser controls take the chosen theme from the first paint, and checkboxes use the SteuerWork colour.

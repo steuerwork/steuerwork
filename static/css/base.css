@@ -1096,23 +1096,113 @@ table.calculation tfoot td {
   font-weight: var(--sw-font-weight-bold);
 }
 
+/* A bar picturing an amount (figures::bar): a native meter, styled the
+   same in every engine. The track is the muted surface; the fill takes the
+   series' chart colour. A loss is hatched as well, so the bar never relies
+   on colour. Each engine's pseudo-element needs a rule of its own. */
+meter.bar {
+  --bar-size: var(--sw-space-16);
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: var(--bar-size);
+  margin-block-start: var(--sw-space-8);
+  border: 0 solid;
+  border-radius: var(--sw-radius-small);
+  overflow: clip;
+  background: var(--sw-surface-muted);
+  print-color-adjust: exact;
+}
+
+/* Chromium sizes the parts inside the meter on its own; percentages
+   leave the fill thinner than the track. */
+meter.bar::-webkit-meter-bar {
+  block-size: var(--bar-size);
+  border: 0;
+  border-radius: var(--sw-radius-small);
+  background: transparent;
+}
+
+meter.bar::-webkit-meter-optimum-value {
+  block-size: var(--bar-size);
+  border-radius: var(--sw-radius-small);
+  background: var(--bar-fill, var(--sw-chart-1));
+}
+
+meter.bar::-moz-meter-bar {
+  border-radius: var(--sw-radius-small);
+  background: var(--bar-fill, var(--sw-chart-1));
+}
+
+.bar-receipts {
+  --bar-fill: var(--sw-chart-2);
+}
+
+.bar-expenses {
+  --bar-fill: var(--sw-chart-4);
+}
+
+.bar-profit {
+  --bar-fill: var(--sw-chart-5);
+}
+
+.bar-loss {
+  --bar-fill: repeating-linear-gradient(
+    -45deg,
+    var(--sw-chart-5) 0 var(--sw-space-4),
+    var(--sw-surface) var(--sw-space-4) var(--sw-space-8)
+  );
+}
+
+/* The steps of a calculation, each with its source and the payments it
+   counted. A step reached from the result table is marked. */
+.trace {
+  padding-inline-start: var(--sw-space-24);
+}
+
+.trace > li {
+  padding: var(--sw-space-8) var(--sw-space-12);
+  border-radius: var(--sw-radius-control);
+}
+
+.trace > li + li {
+  margin-block-start: var(--sw-space-8);
+}
+
+.trace > li:target {
+  background: var(--sw-primary-soft);
+  outline: 2px solid var(--sw-primary);
+}
+
+.trace p {
+  margin-block: var(--sw-space-4);
+}
+
 .trace summary {
+  inline-size: fit-content;
   min-block-size: var(--sw-target-min);
   padding-block: var(--sw-space-8);
   cursor: pointer;
   color: var(--sw-link);
 }
 
-.trace ol {
-  padding-inline-start: var(--sw-space-24);
+.payments table {
+  margin-block-end: var(--sw-space-8);
 }
 
-.trace li + li {
-  margin-block-start: var(--sw-space-16);
+.payments tbody th {
+  font-weight: var(--sw-font-weight-regular);
 }
 
-.trace p {
-  margin-block: var(--sw-space-4);
+/* Payment date and document number, on a line under the description. */
+.payment-meta {
+  display: block;
+}
+
+.payments tfoot th,
+.payments tfoot td {
+  border-block-end: none;
+  font-weight: var(--sw-font-weight-bold);
 }
 
 .trace-source {
@@ -1798,6 +1888,10 @@ html:has(.entry-table) {
   margin-block: 0;
 }
 
+.bar-specimens dd {
+  margin: 0 0 var(--sw-space-16);
+}
+
 .specimen > .specimen-name {
   font-size: var(--sw-font-size-subsection);
   line-height: var(--sw-line-height-subsection);
@@ -1813,6 +1907,18 @@ html:has(.entry-table) {
 
   .theme-switch .theme-option[aria-pressed="true"] {
     color: Highlight;
+  }
+
+  meter.bar {
+    border: 1px solid CanvasText;
+  }
+
+  meter.bar::-webkit-meter-optimum-value {
+    background: CanvasText;
+  }
+
+  meter.bar::-moz-meter-bar {
+    background: CanvasText;
   }
 }
 
