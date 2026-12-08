@@ -372,3 +372,107 @@ async fn the_trace_links_its_explanation_once_with_the_way_back(pool: PgPool) {
     );
     assert_eq!(body.matches(&link).count(), 1, "{body}");
 }
+
+/// The cells of one month's row in the monthly table, from its row header
+/// to the end of the row.
+fn month_row<'a>(body: &'a str, month: &str) -> &'a str {
+    let start = body
+        .find(&format!(r#"<span class="month-name">{month}</span>"#))
+        .or_else(|| body.find(&format!(r#"<th scope="row">{month}</th>"#)))
+        .unwrap_or_else(|| panic!("no row {month}"));
+    let end = body[start..].find("</tr>").unwrap() + start;
+    &body[start..end]
+}
+
+#[sqlx::test]
+async fn receipts_and_expenses_are_charted_per_month(pool: PgPool) {
+    let (tenant, case) = new_case(&pool, 2026).await;
+    answer_all(&pool, tenant, case, &[]).await;
+    let payment = |kind, month, day, cents| entry(kind, Date::constant(2026, month, day), cents);
+    add(
+        &pool,
+        tenant,
+        case,
+        &payment(EntryKind::Receipt, 1, 15, 10_000),
+    )
+    .await;
+    add(
+        &pool,
+        tenant,
+        case,
+        &payment(EntryKind::Receipt, 1, 31, 5_000),
+    )
+    .await;
+    add(
+        &pool,
+        tenant,
+        case,
+        &payment(EntryKind::Receipt, 3, 1, 20_000),
+    )
+    .await;
+    add(
+        &pool,
+        tenant,
+        case,
+        &payment(EntryKind::Expense, 3, 31, 3_000),
+    )
+    .await;
+    // A cancelled payment is not charted.
+    let cancelled = payment(EntryKind::Receipt, 2, 10, 99_900);
+    let id = add(&pool, tenant, case, &cancelled).await;
+    entries::cancel(&pool, tenant, case, id, 1, &cancelled)
+        .await
+        .unwrap();
+
+    let (_, body) = get(&pool, &page(case)).await;
+    assert!(body.contains(r#"<h2 id="months-title">Einnahmen und Ausgaben je Monat</h2>"#));
+    for month in [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ] {
+        month_row(&body, month);
+    }
+    // January: 100.00 + 50.00 = 150.00 received; the scale is the largest
+    // month, March's 200.00.
+    let january = month_row(&body, "Januar");
+    assert!(january.contains("150,00\u{a0}€"), "{january}");
+    assert!(january.contains(
+        r#"<meter class="bar bar-receipts" min="0" max="20000" value="15000" aria-hidden="true">"#
+    ));
+    assert!(january.contains(r#"<span class="muted">keine</span>"#));
+    assert!(january.contains(
+        r#"<meter class="bar bar-expenses" min="0" max="20000" value="0" aria-hidden="true">"#
+    ));
+    let february = month_row(&body, "Februar");
+    assert_eq!(february.matches("keine").count(), 2, "{february}");
+    let march = month_row(&body, "März");
+    assert!(
+        march.contains("200,00\u{a0}€") && march.contains("30,00\u{a0}€"),
+        "{march}"
+    );
+    assert!(march.contains(r#"value="20000""#) && march.contains(r#"value="3000""#));
+    // The year: 150.00 + 200.00 = 350.00 received, 30.00 paid.
+    let year = month_row(&body, "Jahr");
+    assert!(
+        year.contains("350,00\u{a0}€") && year.contains("30,00\u{a0}€"),
+        "{year}"
+    );
+}
+
+#[sqlx::test]
+async fn without_payments_there_is_no_monthly_chart(pool: PgPool) {
+    let (tenant, case) = new_case(&pool, 2026).await;
+    answer_all(&pool, tenant, case, &[]).await;
+    let (_, body) = get(&pool, &page(case)).await;
+    assert!(!body.contains("je Monat"));
+}

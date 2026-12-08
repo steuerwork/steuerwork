@@ -1206,6 +1206,90 @@ meter.bar::-moz-meter-bar {
   );
 }
 
+/* A small square in a series' chart colour before a column heading, the
+   key to the bars below it. The heading's text names the series. */
+.swatch {
+  display: inline-block;
+  inline-size: 0.75em;
+  block-size: 0.75em;
+  border-radius: 2px;
+  background: var(--swatch-fill);
+  print-color-adjust: exact;
+}
+
+.swatch-receipts {
+  --swatch-fill: var(--sw-chart-2);
+}
+
+.swatch-expenses {
+  --swatch-fill: var(--sw-chart-4);
+}
+
+/* Months: the year read downwards, each month's two sums with their bars.
+   The two amount columns share the width; the month name takes what it
+   needs. */
+table.months th[scope="row"] {
+  inline-size: 1%;
+  white-space: nowrap;
+}
+
+table.months td {
+  inline-size: 50%;
+}
+
+table.months tbody td {
+  padding-block: var(--sw-space-4);
+}
+
+table.months tbody th {
+  padding-block: var(--sw-space-4);
+  font-weight: var(--sw-font-weight-regular);
+}
+
+table.months tfoot th,
+table.months tfoot td {
+  border-block-start: 2px solid var(--sw-text);
+  font-weight: var(--sw-font-weight-bold);
+}
+
+table.months meter.bar {
+  margin-block-start: var(--sw-space-4);
+}
+
+table.months thead th {
+  white-space: nowrap;
+}
+
+.month-short {
+  display: none;
+}
+
+/* Narrow: month abbreviations and less space between the columns, so
+   both amounts stay in view. The full name stays for screen readers. */
+.months-region {
+  container: months / inline-size;
+}
+
+@container months (inline-size < 24rem) {
+  table.months th,
+  table.months td {
+    padding-inline: var(--sw-space-4);
+  }
+
+  table.months .month-name {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  table.months .month-short {
+    display: inline;
+  }
+}
+
 /* The steps of a calculation, each with its source and the payments it
    counted. A step reached from the result table is marked. */
 .trace {

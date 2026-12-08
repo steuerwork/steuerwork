@@ -54,6 +54,34 @@ struct Line {
     bar: Bar,
 }
 
+/// German month names, January first, with the abbreviations shown on
+/// narrow screens.
+const MONTHS: [(&str, &str); 12] = [
+    ("Januar", "Jan."),
+    ("Februar", "Feb."),
+    ("März", "März"),
+    ("April", "Apr."),
+    ("Mai", "Mai"),
+    ("Juni", "Juni"),
+    ("Juli", "Juli"),
+    ("August", "Aug."),
+    ("September", "Sept."),
+    ("Oktober", "Okt."),
+    ("November", "Nov."),
+    ("Dezember", "Dez."),
+];
+
+/// One month of the chart: what came in and what went out, `None` for
+/// nothing, with bars to the scale of the largest month.
+struct Month {
+    name: &'static str,
+    short: &'static str,
+    receipts: Option<String>,
+    expenses: Option<String>,
+    receipts_bar: Bar,
+    expenses_bar: Bar,
+}
+
 /// One payment a step counted, as listed under the step.
 struct Payment {
     date: String,
@@ -94,6 +122,11 @@ struct Breakdown {
     /// The help articles that explain the trace's rules, each once: link
     /// and title.
     articles: Vec<(String, &'static str)>,
+    /// Receipts and expenses per month; `None` without any payment.
+    months: Option<Vec<Month>>,
+    /// The year's sums, under the months.
+    receipts_total: String,
+    expenses_total: String,
     assumptions: Vec<&'static str>,
 }
 
@@ -270,6 +303,65 @@ fn payments(case: CaseId, current: &[entries::Current], kind: EntryKind) -> Vec<
         .collect()
 }
 
+/// The counted payments of `kind` summed per month of their payment
+/// date. `None` if a sum overflows or the months don't add up to `total`,
+/// the engine's sum for the kind: the chart then shows nothing rather
+/// than numbers that disagree with the calculation.
+fn by_month(current: &[entries::Current], kind: EntryKind, total: Eur) -> Option<[Eur; 12]> {
+    let mut months = [Eur::ZERO; 12];
+    for current in current {
+        let entry = &current.version.entry;
+        if current.version.cancelled || entry.kind != kind {
+            continue;
+        }
+        let month = usize::try_from(entry.paid_on.month() - 1).ok()?;
+        let sum = months.get_mut(month)?;
+        *sum = sum.checked_add(entry.amount.get()).ok()?;
+    }
+    (Eur::checked_sum(months).ok()? == total).then_some(months)
+}
+
+/// The months of the year with what came in and went out, all bars to
+/// one scale: the largest monthly sum of either kind.
+fn months(
+    current: &[entries::Current],
+    receipts_total: Eur,
+    expenses_total: Eur,
+) -> Option<Vec<Month>> {
+    if receipts_total.is_zero() && expenses_total.is_zero() {
+        return None;
+    }
+    let receipts = by_month(current, EntryKind::Receipt, receipts_total)?;
+    let expenses = by_month(current, EntryKind::Expense, expenses_total)?;
+    let max = receipts
+        .iter()
+        .chain(&expenses)
+        .map(|sum| sum.cents())
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let shown = |sum: Eur| (!sum.is_zero()).then(|| german::format_amount(sum));
+    let bar = |sum: Eur, series| Bar {
+        value: sum.cents(),
+        max,
+        series,
+    };
+    Some(
+        MONTHS
+            .iter()
+            .zip(receipts.into_iter().zip(expenses))
+            .map(|((name, short), (received, paid))| Month {
+                name,
+                short,
+                receipts: shown(received),
+                expenses: shown(paid),
+                receipts_bar: bar(received, "receipts"),
+                expenses_bar: bar(paid, "expenses"),
+            })
+            .collect(),
+    )
+}
+
 fn breakdown(case: CaseId, calculation: &Calculation, current: &[entries::Current]) -> Breakdown {
     let year = calculation.year;
     let receipts = calculation.receipts;
@@ -375,6 +467,9 @@ fn breakdown(case: CaseId, calculation: &Calculation, current: &[entries::Curren
         ),
         trace,
         articles,
+        months: months(current, receipts.amount, expenses.amount),
+        receipts_total: german::format_amount(receipts.amount),
+        expenses_total: german::format_amount(expenses.amount),
         assumptions: calculation
             .assumptions
             .iter()

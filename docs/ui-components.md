@@ -594,7 +594,7 @@ renders, for the receipts:
 
 ### Bar
 
-**Partial** · `figures::bar(value, max, series)` in `templates/figures.html`, `meter.bar` · `calculation.html` (result table)
+**Partial** · `figures::bar(value, max, series)` in `templates/figures.html`, `meter.bar` · `calculation.html` (result table, month chart)
 
 A horizontal bar that pictures an amount against the largest amount it is compared with, so sizes can be compared at a glance. It is a native `meter` with whole cents as `value` and `max` (the server writes them; no floating point, no inline style, no script), styled in `base.css` for each engine.
 
@@ -612,8 +612,20 @@ renders:
 - Always next to the amount in text, never instead of it; the bar is hidden from assistive technology for that reason, and the table it sits in stays the authority.
 - Every bar compared on one page shares one `max`. For a negative amount draw its size and let the text carry the sign.
 - Series and colours: `receipts` (chart colour 2), `expenses` (chart colour 4), `profit` (chart colour 5), `loss` (chart colour 5, hatched). They name what is counted, never whether it is good or bad; a loss differs by its hatching and by its label, not by colour alone. A new series gets a chart colour of its own here.
-- Below the label in a row header, full width of the cell; a zero amount shows the empty track.
+- Below the label in a row header, or below the amount in a cell, full width of the cell; a zero amount shows the empty track.
 - Forced colours draw the fill in the text colour with a border around the track; print keeps the colours.
+
+### Month chart
+
+**Page-specific** · `table.months` in `div.table-scroll.months-region`, `.swatch` · `calculation.html`
+
+The year's receipts and expenses per month, so a layman sees at a glance when money came in and went out: a [data table](#data-table) with one row per month, January to December, the month as row header and one column per series. Each cell holds the amount (or „keine“) and a [bar](#bar) below it; all bars share one scale, the largest monthly sum of either series. The footer row „Jahr“ repeats the engine's sums.
+
+- The column headings are the legend: a `.swatch` in the series' chart colour before the name. Identity never rests on colour; the heading names the column.
+- All twelve months are shown, empty ones too, so gaps in the year are visible.
+- The sums are added up per payment date from the payments the engine counted; if they don't add up to the engine's sums, the chart is left out rather than shown with numbers that disagree.
+- Below 24 rem of its region the months are abbreviated („Sept.“) and the columns move closer, so both amounts stay in view; the full name stays for screen readers.
+- No chart without any payment.
 
 ### Value list
 

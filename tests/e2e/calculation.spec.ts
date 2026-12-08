@@ -166,8 +166,8 @@ test.describe("on a 320 px wide screen", () => {
       await page.getByText("2 Einnahmen anzeigen").click();
       await page.getByText("2 Ausgaben anzeigen").click();
       expect(await width()).toBeLessThanOrEqual(320);
-      // The payments fit without scrolling sideways, amounts included.
-      for (const region of await page.locator("details.payments .table-scroll").all()) {
+      // The payments and the months fit without scrolling sideways, amounts included.
+      for (const region of await page.locator("details.payments .table-scroll, .months-region").all()) {
         expect(await region.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       }
     });
@@ -181,4 +181,18 @@ test("the trace leads to its explanation and back", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Gewinn in der Einnahmenüberschussrechnung");
   await page.getByRole("link", { name: "Zurück zur Berechnung" }).click();
   await expect(page).toHaveURL(calculation);
+});
+
+test("the months show when money came in and went out", async ({ page }) => {
+  await openCalculatedCase(page);
+  const months = page.getByRole("table", { name: "Einnahmen und Ausgaben je Monat" });
+  const month = (name: string) => months.locator("tr").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
+  await expect(months.locator("tbody tr")).toHaveCount(12);
+  await expect(month("März")).toContainText("18.000,00 €");
+  await expect(month("April")).toContainText("4.500,00 €");
+  await expect(month("Februar")).toContainText("keine");
+  // The largest month, March, fills its track; the others are drawn to its scale.
+  await expect(month("März").locator("meter.bar-receipts")).toHaveAttribute("value", "1800000");
+  await expect(month("September").locator("meter.bar-receipts")).toHaveAttribute("max", "1800000");
+  await expect(month("Jahr")).toContainText("30.000,00 €");
 });

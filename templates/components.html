@@ -34,7 +34,7 @@
     <li><a href="#primary-button">Primary button</a>, <a href="#secondary-button">secondary button</a>, <a href="#danger-button">danger button</a>, <a href="#quiet-action-link">quiet action</a>, <a href="#icon-button">icon button and toolbar</a>, <a href="#icon-link">icon link</a></li>
     <li><a href="#field">Field</a>, <a href="#text-field">text field</a>, <a href="#field-error">field error</a>, <a href="#money-field">money field</a>, <a href="#textarea">textarea</a>, <a href="#file-field">file field</a>, <a href="#select-field">select field</a>, <a href="#choice-group">choice group</a>, <a href="#checkbox-choice">checkbox choice</a>, <a href="#question">question</a>, <a href="#settings-group">settings group</a>, <a href="#error-summary">error summary</a></li>
     <li><a href="#status-panel">Status panel</a>, <a href="#status-tag">status tag</a>, <a href="#notice-card">notice card</a>, <a href="#inline-notice">inline notice</a>, <a href="#help-panel">help panel</a>, <a href="#column-help">column help</a>, <a href="#live-status">live status</a></li>
-    <li><a href="#amount">Amount</a>, <a href="#totals">totals</a>, <a href="#value-list">value list</a>, <a href="#data-table">data table</a>, <a href="#calculation-table">calculation table</a>, <a href="#editable-table">editable table</a>, <a href="#calculation-trace">calculation trace</a>, <a href="#legal-reference">legal reference</a>, <a href="#knowledge-link">knowledge link</a>, <a href="#reasons-list">reasons list</a>, <a href="#status-list">status list</a>, <a href="#disclosure">disclosure</a>, <a href="#article">article</a>, <a href="#article-list">article list</a></li>
+    <li><a href="#amount">Amount</a>, <a href="#totals">totals</a>, <a href="#value-list">value list</a>, <a href="#data-table">data table</a>, <a href="#calculation-table">calculation table</a>, <a href="#month-chart">month chart</a>, <a href="#editable-table">editable table</a>, <a href="#calculation-trace">calculation trace</a>, <a href="#legal-reference">legal reference</a>, <a href="#knowledge-link">knowledge link</a>, <a href="#reasons-list">reasons list</a>, <a href="#status-list">status list</a>, <a href="#disclosure">disclosure</a>, <a href="#article">article</a>, <a href="#article-list">article list</a></li>
     <li><a href="#icons">Icons</a></li>
   </ul>
 </nav>
@@ -448,6 +448,41 @@
   <h2 class="specimen-name" id="totals-name" lang="en">Totals</h2>
   {% call figures::receipts_and_expenses(receipts, 4, expenses, 1, "Eintrag", "Einträgen") %}{% endcall %}
   <p class="muted">Summen der erfassten Zahlungen. Stornierte Einträge zählen nicht mit.</p>
+</section>
+
+<section class="specimen" id="month-chart" aria-labelledby="month-chart-name">
+  <h2 class="specimen-name" id="month-chart-name" lang="en">Month chart</h2>
+  <div class="table-scroll months-region" role="region" aria-labelledby="month-chart-name" tabindex="0">
+    <table class="months">
+      <caption class="visually-hidden">Einnahmen und Ausgaben je Monat</caption>
+      <thead>
+        <tr>
+          <th scope="col">Monat</th>
+          <th scope="col" class="numeric"><span class="swatch swatch-receipts" aria-hidden="true"></span> Einnahmen</th>
+          <th scope="col" class="numeric"><span class="swatch swatch-expenses" aria-hidden="true"></span> Ausgaben</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row"><span class="month-name">Januar</span><span class="month-short" aria-hidden="true">Jan.</span></th>
+          <td class="numeric"><span class="amount">1.800,00&nbsp;€</span>{% call figures::bar(180000, 180000, "receipts") %}{% endcall %}</td>
+          <td class="numeric"><span class="amount">450,00&nbsp;€</span>{% call figures::bar(45000, 180000, "expenses") %}{% endcall %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><span class="month-name">Februar</span><span class="month-short" aria-hidden="true">Feb.</span></th>
+          <td class="numeric"><span class="muted">keine</span>{% call figures::bar(0, 180000, "receipts") %}{% endcall %}</td>
+          <td class="numeric"><span class="amount">120,00&nbsp;€</span>{% call figures::bar(12000, 180000, "expenses") %}{% endcall %}</td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Jahr</th>
+          <td class="numeric amount">1.800,00&nbsp;€</td>
+          <td class="numeric amount">570,00&nbsp;€</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
 </section>
 
 <section class="specimen" id="value-list" aria-labelledby="value-list-name">
