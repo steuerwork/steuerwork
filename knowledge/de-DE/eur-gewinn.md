@@ -1,6 +1,7 @@
 ---
 article_id: eur-gewinn
 title: Gewinn in der Einnahmenüberschussrechnung
+summary: Wie aus Einnahmen und Ausgaben der Gewinn wird und welche Zahlung in welches Jahr gehört.
 period: 2026
 rules: [eur.receipts-in-year, eur.expenses-in-year, eur.profit]
 review: ungeprüft
@@ -37,7 +38,7 @@ In diesen Fällen blockiert SteuerWork die Berechnung, statt eine Zahl zu zeigen
 
 Erfundener Fall: Eine freiberufliche Übersetzerin erhält 2026 zwei Honorare, 18.000 € im März und 12.000 € im September. Dazu kommen Ausgaben von 4.500 € für Softwareabos und Weiterbildung im April und 1.500 € für Fachliteratur im November.
 
-| | Betrag |
+| Posten | Betrag |
 |---|---:|
 | Betriebseinnahmen: 18.000 € + 12.000 € | 30.000,00 € |
 | Betriebsausgaben: 4.500 € + 1.500 € | 6.000,00 € |
@@ -47,9 +48,9 @@ Ginge das Septemberhonorar erst im Januar 2027 ein, gehörte es in das Jahr 2027
 
 ## Rechtsgrundlage
 
-- § 4 Abs. 3 Satz 1 EStG: Gewinn als Überschuss der Betriebseinnahmen über die Betriebsausgaben. <https://www.gesetze-im-internet.de/estg/__4.html>
-- § 11 Abs. 1 Satz 1 EStG: Einnahmen im Kalenderjahr des Zuflusses. <https://www.gesetze-im-internet.de/estg/__11.html>
-- § 11 Abs. 2 Satz 1 EStG: Ausgaben im Kalenderjahr der Zahlung.
+- [§ 4 Abs. 3 Satz 1 EStG](https://www.gesetze-im-internet.de/estg/__4.html): Gewinn als Überschuss der Betriebseinnahmen über die Betriebsausgaben.
+- [§ 11 Abs. 1 Satz 1 EStG](https://www.gesetze-im-internet.de/estg/__11.html): Einnahmen im Kalenderjahr des Zuflusses.
+- [§ 11 Abs. 2 Satz 1 EStG](https://www.gesetze-im-internet.de/estg/__11.html): Ausgaben im Kalenderjahr der Zahlung.
 
 Geprüft wurde die konsolidierte Fassung von Gesetze im Internet (abgerufen am 3. Dezember 2026), nicht die Verkündung im Bundesgesetzblatt. Für die zitierten Sätze enthält § 52 EStG keine besondere Anwendungsregel.
 

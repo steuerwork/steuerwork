@@ -158,6 +158,7 @@ Three icon buttons (System, Hell, Dunkel) in a form that posts to `/theme`. Each
 
 Links to the sections of the current case. The current section has `aria-current="page"` and the `primary-soft` background.
 
+- „Übersicht“ first and „Steuerwissen“ last are on every page; the sections of a case come between them on the pages of a case, including an article opened from one.
 - Add a link only for a page that exists and works; never a disabled or „bald verfügbar“ entry.
 - A sub-page (an entry, a question) marks its section as current.
 
@@ -172,6 +173,7 @@ The way from a sub-page one level up, at the top of the page: after the case con
 ```
 
 - One level up, named by where it leads: „Zurück zu Einnahmen und Ausgaben“ from an entry or the import, „Zurück zum Eintrag“ from its correction or cancellation. Not „Zurück“ alone, and not the browser's history.
+- An [article](#article) is the exception: opened from a question or the calculation of a case, it leads back there („Zurück zur Frage“, „Zurück zur Berechnung“), otherwise to „Steuerwissen“. The page it came from passes its own path as `?back=`; only those two kinds of page of one of the tenant's cases are accepted.
 - Every sub-page has one, except outcome pages (the import result leads on with its own buttons) and interview questions (they have the [step navigation](#step-navigation)). Top-level pages, which the main navigation reaches, have none.
 - A form that can be abandoned also has „Abbrechen“ in its [action row](#action-row); other back links don't go there.
 
@@ -539,7 +541,7 @@ A short tinted paragraph inside a form or section, for a remark about a choice t
 
 **Page-specific** · `aside.help-panel` · `question.html`
 
-The „Warum diese Frage?“ panel beside a question: a short explanation, the legal basis as a list of [legal references](#legal-reference) to the current version with the warning that it doesn't apply to every tax year, and the review state („noch nicht fachlich geprüft“) in `.help-review`. It is always available without an assistant and is placed in the same spot on every page that has one. Use it for background, not for instructions the user needs to answer (those go in the field help).
+The „Warum diese Frage?“ panel beside a question: a short explanation, the legal basis as a list of [legal references](#legal-reference) to the current version with the warning that it doesn't apply to every tax year and the review state („noch nicht fachlich geprüft“) in `.help-review`. It is always available without an assistant and is placed in the same spot on every page that has one. Use it for background, not for instructions the user needs to answer (those go in the field help).
 
 ### Column help
 
@@ -711,6 +713,23 @@ Previous, overview and next links below a step of a sequence, in a labelled `nav
 **Pattern** · `details` and `summary` · `calculation.html` (`.payments`), `entries.html` (`.sheet-keys`)
 
 Content most users don't need every time: the payments behind a sum, the keyboard reference. The summary is a link-coloured 44 px target that names what opens. Don't hide anything needed to act, and never errors or blocking reasons.
+
+### Article
+
+**Page-specific** · `article.article`, facts by `articles::facts(period, review)` in `templates/articles.html` · `article.html`, facts also in `knowledge.html`
+
+A help article of „Steuerwissen“, read from `knowledge/de-DE/` and compiled into the binary. The page writes the title as its `h1`, the article's summary as the lead, then the facts: the tax year on the yellow of knowledge (`.article-period`) and the review state as a [status tag](#status-tag). The body follows as plain reading text, lines at most 70 characters wide.
+
+- The body is Markdown, written to HTML by `src/web/knowledge.rs`: `##` and `###` headings with German anchors („Wann nicht“ → `#wann-nicht`), paragraphs, lists, emphasis, inline code, tables and https links. Anything else (HTML, images, other links, quotes, code blocks) fails the tests rather than the page.
+- Tables sit in a [scroll region](#table-scroll-region) named by their section heading; the first cell of each row is its header, and right-aligned columns are `.numeric.amount`.
+- Links name their publisher and „externer Link“ like a [legal reference](#legal-reference) and send no referrer.
+- Yellow marks knowledge only; it never signals a state.
+
+### Article list
+
+**Page-specific** · `ul.article-list` of cards · `knowledge.html`
+
+The index of „Steuerwissen“: one [card](#card) per article, marked by a yellow edge, with the title as a link in its `h2`, the summary and the article's facts.
 
 ## Utilities
 

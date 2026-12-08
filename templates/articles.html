@@ -1,0 +1,13 @@
+{#- Help articles. See "Article" in docs/ui-components.md.
+
+    Import with `{% import "articles.html" as articles %}`. -#}
+
+{#- What an article applies to and how far it is checked: the tax year on
+    the yellow of knowledge, and the review state as a status tag. -#}
+{% macro facts(period, review) -%}
+{% let tone = "warning" %}
+<p class="article-facts">
+  <span class="article-period">Steuerjahr {{ period }}</span>
+  <span class="status tone-{{ tone }}">{% include "status_icon.html" %} {{ review }}</span>
+</p>
+{%- endmacro %}

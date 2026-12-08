@@ -867,6 +867,46 @@ input[aria-invalid="true"] {
   min-block-size: var(--sw-target-min);
 }
 
+/* Steuerwissen: help articles. Yellow marks knowledge, never a status. */
+.article-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.article-list > li {
+  border-inline-start: 6px solid var(--sw-accent-sun);
+}
+
+.article-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sw-space-8) var(--sw-space-16);
+}
+
+.article-period {
+  padding: var(--sw-space-4) var(--sw-space-8);
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-accent-sun);
+  color: var(--sw-on-accent);
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+.article h2 {
+  margin-block-start: var(--sw-space-32);
+}
+
+.article ul,
+.article ol {
+  max-inline-size: var(--sw-reading-width);
+}
+
+.article .table-scroll {
+  max-inline-size: var(--sw-reading-width);
+  margin-block-end: var(--sw-space-16);
+}
+
 /* Receipts and expenses. */
 
 /* Amounts line up digit by digit. */
@@ -1938,5 +1978,9 @@ html:has(.entry-table) {
   .card {
     box-shadow: none;
     border: 1px solid var(--sw-border);
+  }
+
+  .article-period {
+    border: 1px solid currentColor;
   }
 }

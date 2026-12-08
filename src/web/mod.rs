@@ -12,6 +12,7 @@ mod entry_table;
 mod import;
 mod interview;
 mod interview_text;
+mod knowledge;
 mod security;
 mod theme;
 
@@ -153,6 +154,8 @@ pub fn router(origins: Origins, state: AppState) -> Router {
             get(corrections::cancel_form).post(corrections::cancel),
         )
         .route("/cases/{case}/calculation", get(calculation::show))
+        .route(knowledge::INDEX_PATH, get(knowledge::index))
+        .route("/knowledge/{article}", get(knowledge::show))
         .route("/theme", post(theme::choose))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -224,6 +227,7 @@ enum Nav {
     Interview,
     Entries,
     Calculation,
+    Knowledge,
     /// The component guide, which belongs to no entry.
     #[cfg(debug_assertions)]
     Components,

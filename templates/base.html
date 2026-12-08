@@ -44,6 +44,7 @@
         <li><a href="{{ case.entries_url }}"{% if shell.nav == Nav::Entries %} aria-current="page"{% endif %}>Einnahmen und Ausgaben</a></li>
         <li><a href="{{ case.calculation_url }}"{% if shell.nav == Nav::Calculation %} aria-current="page"{% endif %}>Berechnung</a></li>
         {% endif %}
+        <li><a href="/knowledge"{% if shell.nav == Nav::Knowledge %} aria-current="page"{% endif %}>Steuerwissen</a></li>
       </ul>
     </nav>
     <main id="content" tabindex="-1">

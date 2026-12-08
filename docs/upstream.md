@@ -61,3 +61,20 @@ Reading LibreOffice Calc files needs two things: unpacking `content.xml` from th
 - **Notices:** none to keep in this repository; the crate's licence travels with its source
 - **Verification:** tests in `src/import/ods.rs` read a file written by LibreOffice 25.2 and compare it with LibreOffice's own CSV export; hostile XML (DOCTYPE, unknown entities, mismatched tags, deep nesting) is refused
 - **Limitations:** it reports a DOCTYPE without processing it, so refusing documents that have one is up to the caller, as is bounding the element depth; elements are matched by their usual prefixes (`table:`, `office:`, `text:`), which every spreadsheet program writes, not by namespace
+
+## Showing help articles
+
+The help articles in `knowledge/de-DE/` are Markdown. Writing a Markdown parser of our own is not worth it; writing the HTML is, because the parser's own HTML writer aligns table columns with inline `style` attributes, which the content security policy blocks, and knows nothing of the component catalogue.
+
+- **comrak** (https://github.com/kivikakk/comrak, BSD-2-Clause): **rejected.** A full GitHub Flavored Markdown implementation with its own syntax tree and many extensions, far more than a handful of own articles need.
+
+### pulldown-cmark
+
+- **URL:** https://github.com/raphlinus/pulldown-cmark (the repository named in the crate)
+- **Revision:** 0.13.6 from crates.io (with bitflags 2.13.2, memchr 2.8.3 and unicase 2.10.0)
+- **Licence:** MIT
+- **What:** the pull parser `Parser::new_ext` with `Options::ENABLE_TABLES` and its events, in `src/web/knowledge.rs`; not its HTML writer
+- **Decision:** dependency, without default features (no HTML writer, no command-line parsing)
+- **Notices:** none to keep in this repository; the crate's licence travels with its source
+- **Verification:** tests in `src/web/knowledge.rs` check the HTML written for each allowed element, that raw HTML, images, quotes, code blocks and links other than `https://` are refused, and that every article renders
+- **Limitations:** only the articles compiled into the binary are parsed, never user input

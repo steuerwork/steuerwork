@@ -3,6 +3,7 @@
 {% import "figures.html" as figures %}
 {% import "messages.html" as messages %}
 {% import "fields.html" as fields %}
+{% import "articles.html" as articles %}
 
 {#- The component guide (development builds only). Every section's id is
     the anchor of its entry in docs/ui-components.md; a test keeps the two
@@ -33,7 +34,7 @@
     <li><a href="#primary-button">Primary button</a>, <a href="#secondary-button">secondary button</a>, <a href="#danger-button">danger button</a>, <a href="#quiet-action-link">quiet action</a>, <a href="#icon-button">icon button and toolbar</a>, <a href="#icon-link">icon link</a></li>
     <li><a href="#field">Field</a>, <a href="#text-field">text field</a>, <a href="#field-error">field error</a>, <a href="#money-field">money field</a>, <a href="#textarea">textarea</a>, <a href="#file-field">file field</a>, <a href="#select-field">select field</a>, <a href="#choice-group">choice group</a>, <a href="#checkbox-choice">checkbox choice</a>, <a href="#question">question</a>, <a href="#settings-group">settings group</a>, <a href="#error-summary">error summary</a></li>
     <li><a href="#status-panel">Status panel</a>, <a href="#status-tag">status tag</a>, <a href="#notice-card">notice card</a>, <a href="#inline-notice">inline notice</a>, <a href="#help-panel">help panel</a>, <a href="#column-help">column help</a>, <a href="#live-status">live status</a></li>
-    <li><a href="#amount">Amount</a>, <a href="#totals">totals</a>, <a href="#value-list">value list</a>, <a href="#data-table">data table</a>, <a href="#calculation-table">calculation table</a>, <a href="#editable-table">editable table</a>, <a href="#calculation-trace">calculation trace</a>, <a href="#legal-reference">legal reference</a>, <a href="#reasons-list">reasons list</a>, <a href="#status-list">status list</a>, <a href="#disclosure">disclosure</a></li>
+    <li><a href="#amount">Amount</a>, <a href="#totals">totals</a>, <a href="#value-list">value list</a>, <a href="#data-table">data table</a>, <a href="#calculation-table">calculation table</a>, <a href="#editable-table">editable table</a>, <a href="#calculation-trace">calculation trace</a>, <a href="#legal-reference">legal reference</a>, <a href="#reasons-list">reasons list</a>, <a href="#status-list">status list</a>, <a href="#disclosure">disclosure</a>, <a href="#article">article</a>, <a href="#article-list">article list</a></li>
     <li><a href="#icons">Icons</a></li>
   </ul>
 </nav>
@@ -46,7 +47,7 @@
   <p id="skip-link"><span lang="en">Skip link:</span> die erste Taste Tab auf dieser Seite zeigt „Zum Inhalt springen“.</p>
   <p id="brand"><span lang="en">Brand:</span> Logo und Name oben links, je Darstellung das passende Logo.</p>
   <p id="theme-switch"><span lang="en">Theme switch:</span> die drei Symbole oben rechts; die gewählte Darstellung ist gefüllt.</p>
-  <p id="main-navigation"><span lang="en">Main navigation:</span> „Übersicht“; auf den Seiten eines Steuerfalls auch dessen Bereiche. Diese Seite gehört zu keinem Bereich.</p>
+  <p id="main-navigation"><span lang="en">Main navigation:</span> „Übersicht“ und „Steuerwissen“; auf den Seiten eines Steuerfalls dazwischen auch dessen Bereiche. Diese Seite gehört zu keinem Bereich.</p>
   <p id="footer"><span lang="en">Footer:</span> Version, Lizenz und Quelltext ganz unten.</p>
 </section>
 
@@ -759,6 +760,28 @@
     Der <a href="#calculation-trace">Rechenweg</a> und die Tastenübersicht über der
     <a href="#icon-button">Werkzeugleiste</a> sind aufklappbar.
   </p>
+</section>
+
+<section class="specimen" id="article" aria-labelledby="article-name">
+  <h2 class="specimen-name" id="article-name" lang="en">Article</h2>
+  <div class="article">
+    {% call articles::facts("2026", "Noch nicht fachlich geprüft") %}{% endcall %}
+    <p>Ein erfundener Absatz. Es zählt, wann das Geld geflossen ist; das Datum der Rechnung spielt keine Rolle.</p>
+    <ul>
+      <li>{% call sources::legal_reference("§ 11 Abs. 1 Satz 1 EStG", "#article", "Gesetze im Internet", "aktuelle Fassung") %}{% endcall %}: Einnahmen im Jahr des Zuflusses.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="specimen" id="article-list" aria-labelledby="article-list-name">
+  <h2 class="specimen-name" id="article-list-name" lang="en">Article list</h2>
+  <ul class="article-list">
+    <li class="card">
+      <h3><a href="#article-list">Gewinn in der Einnahmenüberschussrechnung</a></h3>
+      <p>Wie aus Einnahmen und Ausgaben der Gewinn wird.</p>
+      {% call articles::facts("2026", "Noch nicht fachlich geprüft") %}{% endcall %}
+    </li>
+  </ul>
 </section>
 
 {#- Icons. -#}

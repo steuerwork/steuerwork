@@ -73,6 +73,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - The Berechnung shows each step with the rule and the paragraph of the EStG it rests on, links to the legal text, and the assumptions the result depends on.
 - While the Steuerinterview is open, unclear or outside the supported scope, the Berechnung shows no profit and names every reason, with a link to resolve it.
 - The Berechnung draws a bar beside Betriebseinnahmen, Betriebsausgaben and the Gewinn, all to one scale, so their sizes compare at a glance. A loss bar is hatched.
+- New section „Steuerwissen“: explanations written for SteuerWork, served by the instance itself and readable offline. The first explains the Gewinn in the EÜR, with an example.
 - Each line of the Berechnung links to its step. The steps are always shown, and each sum lists the payments it adds up, with a link to each.
 - On start, `serve` waits up to about two minutes for the database, but stops at once if the database address is malformed.
 - Light, dark and system colour themes, switched with a single click in the header, also without JavaScript. A cookie remembers the choice.

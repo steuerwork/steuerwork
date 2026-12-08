@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "articles.html" as articles %}
+
+{% block title %}{{ article.title }}{% endblock %}
+
+{% block back %}<a class="back-link" href="{{ back.url }}">{{ back.label }}</a>{% endblock %}
+
+{% block content %}
+<article class="article" aria-labelledby="article-title">
+  <h1 id="article-title">{{ article.title }}</h1>
+  <p class="lead">{{ article.summary }}</p>
+  {% call articles::facts(article.period, article.review.label()) %}{% endcall %}
+  {{ article.body|safe }}
+</article>
+{% endblock %}

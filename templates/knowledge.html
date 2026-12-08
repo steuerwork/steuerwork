@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "articles.html" as articles %}
+
+{% block title %}Steuerwissen{% endblock %}
+
+{% block content %}
+<h1>Steuerwissen</h1>
+<p class="lead">
+  Eigene Erklärtexte zu den Regeln, mit denen SteuerWork rechnet. Sie liegen
+  auf diesem Server und ersetzen weder den Gesetzestext noch eine steuerliche
+  Beratung.
+</p>
+
+<ul class="article-list">
+  {% for article in articles %}
+  <li class="card">
+    <h2><a href="{{ self::url(article.id) }}">{{ article.title }}</a></h2>
+    <p>{{ article.summary }}</p>
+    {% call articles::facts(article.period, article.review.label()) %}{% endcall %}
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}
