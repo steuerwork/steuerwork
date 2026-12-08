@@ -10,3 +10,12 @@
 {% macro legal_reference(title, url, publisher, version) -%}
 <a href="{{ url }}" rel="noopener noreferrer">{{ title }}</a> <span class="muted">({{ publisher }}, externer Link, {{ version }})</span>
 {%- endmacro %}
+
+{#- A link to a help article of SteuerWork's own, behind the help icon:
+    "Erklärung im Steuerwissen: <title>". It stays on this server. -#}
+{% macro knowledge_link(url, text) -%}
+<p class="knowledge-link">
+  <span class="icon icon-help" aria-hidden="true"></span>
+  <a href="{{ url }}">{{ text }}</a>
+</p>
+{%- endmacro %}

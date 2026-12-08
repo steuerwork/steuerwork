@@ -88,6 +88,9 @@
     </ul>
     <p>Die aktuelle Fassung gilt nicht für jedes Steuerjahr.</p>
     {% endif %}
+    {% if let Some((article_url, article_title)) = article %}
+    {% call sources::knowledge_link(article_url, "Mehr dazu im Steuerwissen: " ~ article_title) %}{% endcall %}
+    {% endif %}
     <p class="help-review">Erklärtext von SteuerWork, noch nicht fachlich geprüft.</p>
   </aside>
 </div>

@@ -173,3 +173,12 @@ test.describe("on a 320 px wide screen", () => {
     });
   }
 });
+
+test("the trace leads to its explanation and back", async ({ page }) => {
+  await openCalculatedCase(page);
+  const calculation = page.url();
+  await page.getByRole("link", { name: "Erklärung im Steuerwissen: Gewinn in der Einnahmenüberschussrechnung" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Gewinn in der Einnahmenüberschussrechnung");
+  await page.getByRole("link", { name: "Zurück zur Berechnung" }).click();
+  await expect(page).toHaveURL(calculation);
+});

@@ -128,3 +128,15 @@ async fn the_back_link_returns_only_to_a_case_of_the_tenant(pool: PgPool) {
         assert!(!body.contains("Steuerfall:"));
     }
 }
+
+#[sqlx::test]
+async fn questions_link_the_section_that_explains_them(pool: PgPool) {
+    let case = new_case(&pool).await;
+    let (_, body) = get(&pool, &format!("/cases/{case}/interview/mixed-use")).await;
+    assert!(body.contains(&format!(
+        r#"<a href="/knowledge/eur-gewinn?back=%2Fcases%2F{case}%2Finterview%2Fmixed-use#wann-nicht">Mehr dazu im Steuerwissen: Gewinn in der Einnahmenüberschussrechnung</a>"#
+    )));
+    // A question the article doesn't explain links nothing.
+    let (_, body) = get(&pool, &format!("/cases/{case}/interview/loans")).await;
+    assert!(!body.contains("/knowledge/eur-gewinn"));
+}

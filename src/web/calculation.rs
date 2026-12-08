@@ -14,6 +14,7 @@ use axum::response::Response;
 
 use super::interview::{interview_url, question_url};
 use super::interview_text::text;
+use super::knowledge;
 use super::{AppState, Nav, Shell, Theme, database_error, render};
 use crate::domain::eligibility::{self, Issue};
 use crate::domain::entry::EntryKind;
@@ -90,6 +91,9 @@ struct Breakdown {
     total: String,
     total_bar: Bar,
     trace: Vec<TraceStep>,
+    /// The help articles that explain the trace's rules, each once: link
+    /// and title.
+    articles: Vec<(String, &'static str)>,
     assumptions: Vec<&'static str>,
 }
 
@@ -333,6 +337,15 @@ fn breakdown(case: CaseId, calculation: &Calculation, current: &[entries::Curren
             }
         })
         .collect();
+    let mut articles: Vec<(String, &'static str)> = Vec::new();
+    for step in &calculation.trace {
+        if let Some(article) = knowledge::article(step.rule.article) {
+            let link = knowledge::url_from(article.id, None, &url(case));
+            if !articles.iter().any(|(known, _)| *known == link) {
+                articles.push((link, article.title()));
+            }
+        }
+    }
     Breakdown {
         lines: [
             Line {
@@ -361,6 +374,7 @@ fn breakdown(case: CaseId, calculation: &Calculation, current: &[entries::Curren
             },
         ),
         trace,
+        articles,
         assumptions: calculation
             .assumptions
             .iter()

@@ -34,7 +34,7 @@
     <li><a href="#primary-button">Primary button</a>, <a href="#secondary-button">secondary button</a>, <a href="#danger-button">danger button</a>, <a href="#quiet-action-link">quiet action</a>, <a href="#icon-button">icon button and toolbar</a>, <a href="#icon-link">icon link</a></li>
     <li><a href="#field">Field</a>, <a href="#text-field">text field</a>, <a href="#field-error">field error</a>, <a href="#money-field">money field</a>, <a href="#textarea">textarea</a>, <a href="#file-field">file field</a>, <a href="#select-field">select field</a>, <a href="#choice-group">choice group</a>, <a href="#checkbox-choice">checkbox choice</a>, <a href="#question">question</a>, <a href="#settings-group">settings group</a>, <a href="#error-summary">error summary</a></li>
     <li><a href="#status-panel">Status panel</a>, <a href="#status-tag">status tag</a>, <a href="#notice-card">notice card</a>, <a href="#inline-notice">inline notice</a>, <a href="#help-panel">help panel</a>, <a href="#column-help">column help</a>, <a href="#live-status">live status</a></li>
-    <li><a href="#amount">Amount</a>, <a href="#totals">totals</a>, <a href="#value-list">value list</a>, <a href="#data-table">data table</a>, <a href="#calculation-table">calculation table</a>, <a href="#editable-table">editable table</a>, <a href="#calculation-trace">calculation trace</a>, <a href="#legal-reference">legal reference</a>, <a href="#reasons-list">reasons list</a>, <a href="#status-list">status list</a>, <a href="#disclosure">disclosure</a>, <a href="#article">article</a>, <a href="#article-list">article list</a></li>
+    <li><a href="#amount">Amount</a>, <a href="#totals">totals</a>, <a href="#value-list">value list</a>, <a href="#data-table">data table</a>, <a href="#calculation-table">calculation table</a>, <a href="#editable-table">editable table</a>, <a href="#calculation-trace">calculation trace</a>, <a href="#legal-reference">legal reference</a>, <a href="#knowledge-link">knowledge link</a>, <a href="#reasons-list">reasons list</a>, <a href="#status-list">status list</a>, <a href="#disclosure">disclosure</a>, <a href="#article">article</a>, <a href="#article-list">article list</a></li>
     <li><a href="#icons">Icons</a></li>
   </ul>
 </nav>
@@ -727,6 +727,11 @@
   <h2 class="specimen-name" id="legal-reference-name" lang="en">Legal reference</h2>
   <p>{% call sources::legal_reference("§ 11 EStG", "#legal-reference", "Gesetze im Internet", "abgerufen am 03.12.2026") %}{% endcall %}</p>
   <p>{% call sources::legal_reference("§ 19 UStG", "#legal-reference", "Gesetze im Internet", "aktuelle Fassung") %}{% endcall %}</p>
+</section>
+
+<section class="specimen" id="knowledge-link" aria-labelledby="knowledge-link-name">
+  <h2 class="specimen-name" id="knowledge-link-name" lang="en">Knowledge link</h2>
+  {% call sources::knowledge_link("#knowledge-link", "Mehr dazu im Steuerwissen: Gewinn in der Einnahmenüberschussrechnung") %}{% endcall %}
 </section>
 
 <section class="specimen" id="reasons-list" aria-labelledby="reasons-list-name">

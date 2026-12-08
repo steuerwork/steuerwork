@@ -541,7 +541,7 @@ A short tinted paragraph inside a form or section, for a remark about a choice t
 
 **Page-specific** · `aside.help-panel` · `question.html`
 
-The „Warum diese Frage?“ panel beside a question: a short explanation, the legal basis as a list of [legal references](#legal-reference) to the current version with the warning that it doesn't apply to every tax year and the review state („noch nicht fachlich geprüft“) in `.help-review`. It is always available without an assistant and is placed in the same spot on every page that has one. Use it for background, not for instructions the user needs to answer (those go in the field help).
+The „Warum diese Frage?“ panel beside a question: a short explanation, the legal basis as a list of [legal references](#legal-reference) to the current version with the warning that it doesn't apply to every tax year, a [knowledge link](#knowledge-link) to the section of an article that explains more (where one does), and the review state („noch nicht fachlich geprüft“) in `.help-review`. It is always available without an assistant and is placed in the same spot on every page that has one. Use it for background, not for instructions the user needs to answer (those go in the field help).
 
 ### Column help
 
@@ -690,6 +690,20 @@ renders:
 - Several references are a list, one per line. Where a link leads to the current text, say once, after the list, that it doesn't apply to every tax year.
 - The link sends no referrer, so nothing about the case leaves with it.
 
+### Knowledge link
+
+**Partial** · `sources::knowledge_link(url, text)` in `templates/sources.html`, `p.knowledge-link` · `question.html` (help panel), `calculation.html` (trace)
+
+A link to an [article](#article) of SteuerWork's own, behind the help icon: „Mehr dazu im Steuerwissen: *Titel*“ from a question, „Erklärung im Steuerwissen: *Titel*“ from the calculation.
+
+```askama
+{% call sources::knowledge_link(article_url, "Mehr dazu im Steuerwissen: " ~ article_title) %}{% endcall %}
+```
+
+- Build the URL with `knowledge::url_from(id, section, back)`: it carries the page's own path, so the article can lead back, and may open a section (`#wann-nicht`).
+- Link an article only where it explains the item; one link per article on a page, not one per step.
+- It stays on this server, so it needs no „externer Link“. Legal texts are [legal references](#legal-reference) instead.
+
 ### Reasons list
 
 **Pattern** · `ul.reasons` · `calculation.html`, `entries_import.html`
@@ -759,7 +773,7 @@ Icons are SVG files of their own in `static/icons/`, never inline SVG (a test fa
 | Icon | File | Class | Meaning | Used in |
 |---|---|---|---|---|
 | calendar | `calendar.svg` | `icon-calendar` | open the calendar for a date | date cells of the editable table (script) |
-| help | `help.svg` | `icon-help` | go to the explanation of this item | column headings of the editable table |
+| help | `help.svg` | `icon-help` | go to the explanation of this item | column headings of the editable table, knowledge links |
 | history | `history.svg` | `icon-history` | go to the versions of a record | row headers of saved payments |
 | keyboard | `keyboard.svg` | `icon-keyboard` | keyboard reference | „Tastatur“ summary of the editable table |
 | row-insert | `row-insert.svg` | `icon-row-insert` | insert an empty row | toolbar „Zeilen“ |

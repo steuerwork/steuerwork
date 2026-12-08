@@ -39,18 +39,21 @@ static RULES_2026: Rules = Rules {
         version: 1,
         citation: "§ 11 Abs. 1 Satz 1 EStG",
         source: &ESTG_11,
+        article: "eur-gewinn",
     },
     expenses_in_year: Rule {
         id: "eur.expenses-in-year",
         version: 1,
         citation: "§ 11 Abs. 2 Satz 1 EStG",
         source: &ESTG_11,
+        article: "eur-gewinn",
     },
     profit: Rule {
         id: "eur.profit",
         version: 1,
         citation: "§ 4 Abs. 3 Satz 1 EStG",
         source: &ESTG_4,
+        article: "eur-gewinn",
     },
 };
 
@@ -561,7 +564,7 @@ mod tests {
             assert_eq!(value(block, "jurisdiction"), "DE");
             assert_eq!(value(block, "citation"), rule.citation);
             assert_eq!(value(block, "source"), rule.source.id);
-            assert_eq!(value(block, "article"), "eur-gewinn");
+            assert_eq!(value(block, "article"), rule.article);
         }
         let article = include_str!("../../knowledge/de-DE/eur-gewinn.md");
         assert!(article.starts_with("---\narticle_id: eur-gewinn\n"));

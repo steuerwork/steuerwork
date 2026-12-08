@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
 use super::interview_text::{QuestionText, question_for_slug, text};
+use super::knowledge;
 use super::{
     AppState, Nav, Shell, Theme, database_error, load_case, not_found, render, render_with_status,
 };
@@ -214,6 +215,8 @@ struct QuestionPage {
     previous_url: Option<String>,
     next_url: Option<String>,
     summary_url: String,
+    /// The help article that explains more: link and title.
+    article: Option<(String, &'static str)>,
 }
 
 impl QuestionPage {
@@ -234,7 +237,6 @@ impl QuestionPage {
             shell,
             question: fill(text.question, year),
             hint: text.hint.map(|hint| fill(hint, year)),
-            text,
             position: position + 1,
             total: Question::ALL.len(),
             stored: form_value(fact),
@@ -249,6 +251,15 @@ impl QuestionPage {
                 .map(|&q| question_url(case.id, q)),
             next_url: question.next().map(|q| question_url(case.id, q)),
             summary_url: interview_url(case.id),
+            article: text.article.and_then(|(id, section)| {
+                let article = knowledge::article(id)?;
+                let back = question_url(case.id, question);
+                Some((
+                    knowledge::url_from(id, Some(section), &back),
+                    article.title(),
+                ))
+            }),
+            text,
         }
     }
 

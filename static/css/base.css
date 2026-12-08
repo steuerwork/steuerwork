@@ -907,6 +907,13 @@ input[aria-invalid="true"] {
   margin-block-end: var(--sw-space-16);
 }
 
+/* A link to an article from another page, behind the help icon. */
+.knowledge-link {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sw-space-8);
+}
+
 /* Receipts and expenses. */
 
 /* Amounts line up digit by digit. */

@@ -32,6 +32,9 @@ pub(super) struct QuestionText {
     /// "Warum diese Frage?"
     pub(super) why: &'static str,
     pub(super) sources: &'static [Source],
+    /// The help article that explains more, and the section to open it
+    /// at: `(article_id, anchor)`.
+    pub(super) article: Option<(&'static str, &'static str)>,
 }
 
 const ESTG_4: Source = Source {
@@ -66,6 +69,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Diese Vorschau ist nur für die Einnahmenüberschussrechnung einer einzelnen Person gedacht. Für gemeinsam ausgeübte Tätigkeiten und für Gesellschaften gelten andere Erklärungen und Regeln.",
             sources: &[],
+            article: None,
         },
         Question::ResidentAllYear => QuestionText {
             slug: "resident-all-year",
@@ -76,6 +80,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Ohne Wohnsitz in Deutschland oder bei einem Umzug über die Grenze gelten besondere Regeln, die diese Version nicht abdeckt.",
             sources: &[],
+            article: None,
         },
         Question::Freelance => QuestionText {
             slug: "freelance",
@@ -86,6 +91,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Gewerbliche Tätigkeiten können Gewerbesteuer und weitere Pflichten auslösen. Diese Version deckt nur freiberufliche Tätigkeiten ab.",
             sources: &[],
+            article: None,
         },
         Question::SingleActivity => QuestionText {
             slug: "single-activity",
@@ -94,6 +100,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             hint: Some("Eine Anstellung mit Arbeitslohn zählt hier nicht als weitere Tätigkeit."),
             why: "Mehrere Tätigkeiten brauchen je eine eigene Gewinnermittlung, und für die Kleinunternehmerregelung zählen die Umsätze aller Tätigkeiten zusammen. Diese Version unterstützt genau eine Tätigkeit.",
             sources: &[],
+            article: None,
         },
         Question::EstablishedAllYear => QuestionText {
             slug: "established-all-year",
@@ -102,6 +109,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             hint: Some("Bei einer Gründung oder Aufgabe im Jahr {year}: Nein wählen."),
             why: "Im Jahr der Gründung oder Aufgabe gelten besondere Regeln, zum Beispiel andere Grenzen für die Kleinunternehmerregelung. Diese Version setzt eine bestehende Tätigkeit voraus.",
             sources: &[],
+            article: None,
         },
         Question::CashBasisAccounting => QuestionText {
             slug: "cash-basis-accounting",
@@ -112,6 +120,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "SteuerWork bereitet in dieser Version nur die EÜR vor. Bei Bilanzierung ist ein Jahresabschluss nötig, den diese Version nicht erstellt.",
             sources: &[ESTG_4],
+            article: Some(("eur-gewinn", "kurz-erklaert")),
         },
         Question::SmallBusinessAllYear => QuestionText {
             slug: "small-business-all-year",
@@ -122,6 +131,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Bei regulärer Umsatzsteuer gehören Umsatzsteuer, Vorsteuer und Zahlungen an das Finanzamt in die EÜR und in eigene Erklärungen. Das unterstützt diese Version noch nicht.",
             sources: &[USTG_19],
+            article: None,
         },
         Question::VatDespiteSmallBusiness => QuestionText {
             slug: "vat-despite-small-business",
@@ -132,6 +142,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Die Kleinunternehmerregelung befreit nicht von jeder Umsatzsteuer. Solche Fälle brauchen eigene Regeln und Erklärungen, die diese Version nicht abdeckt.",
             sources: &[],
+            article: None,
         },
         Question::ForeignTransactions => QuestionText {
             slug: "foreign-transactions",
@@ -142,6 +153,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Auslandsbezüge können umsatzsteuerliche Pflichten auslösen, und Beträge in fremder Währung müssen umgerechnet werden. Beides unterstützt diese Version nicht.",
             sources: &[],
+            article: None,
         },
         Question::NonCashReceipts => QuestionText {
             slug: "non-cash-receipts",
@@ -150,6 +162,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             hint: None,
             why: "Diese Version erfasst nur Einnahmen, die als Geldbetrag gezahlt wurden. Sachwerte müssen bewertet werden, und dafür gibt es noch keine Regeln.",
             sources: &[],
+            article: None,
         },
         Question::PassThroughItems => QuestionText {
             slug: "pass-through-items",
@@ -160,6 +173,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Durchlaufende Posten gehören weder zu den Einnahmen noch zu den Ausgaben. Das Trennen solcher Beträge von den übrigen Zahlungen unterstützt diese Version noch nicht.",
             sources: &[ESTG_4],
+            article: Some(("eur-gewinn", "wann-nicht")),
         },
         Question::LongLivedAssets => QuestionText {
             slug: "long-lived-assets",
@@ -170,6 +184,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Solche Gegenstände werden je nach Preis und Art sofort oder über mehrere Jahre abgesetzt. Diese Regeln sind in dieser Version noch nicht umgesetzt.",
             sources: &[ESTG_6, ESTG_7],
+            article: Some(("eur-gewinn", "wann-nicht")),
         },
         Question::MixedUse => QuestionText {
             slug: "mixed-use",
@@ -178,6 +193,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             hint: None,
             why: "Bei gemischter Nutzung zählt nur der betriebliche Anteil. Diese Aufteilung unterstützt diese Version noch nicht.",
             sources: &[],
+            article: Some(("eur-gewinn", "wann-nicht")),
         },
         Question::SpecialExpenses => QuestionText {
             slug: "special-expenses",
@@ -186,6 +202,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             hint: None,
             why: "Für diese Ausgaben gelten besondere Grenzen und Nachweispflichten. Diese Version kennt sie noch nicht und kann solche Ausgaben deshalb nicht richtig berücksichtigen.",
             sources: &[],
+            article: None,
         },
         Question::Loans => QuestionText {
             slug: "loans",
@@ -194,6 +211,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             hint: Some("Zum Beispiel für Anschaffungen oder zur Überbrückung."),
             why: "Ein Darlehen selbst ist weder Einnahme noch Ausgabe, die Zinsen können dagegen Betriebsausgaben sein. Diese Unterscheidung unterstützt diese Version noch nicht.",
             sources: &[],
+            article: None,
         },
         Question::YearBoundaryPayments => QuestionText {
             slug: "year-boundary-payments",
@@ -204,6 +222,7 @@ pub(super) fn text(question: Question) -> QuestionText {
             ),
             why: "Normalerweise zählt eine Zahlung in dem Jahr, in dem sie geflossen ist. Für regelmäßig wiederkehrende Zahlungen kurz um den Jahreswechsel gibt es eine Ausnahme, die diese Version noch nicht umsetzt.",
             sources: &[ESTG_11],
+            article: Some(("eur-gewinn", "wann-nicht")),
         },
     }
 }

@@ -36,6 +36,27 @@ pub(super) fn url(id: &str) -> String {
     format!("{INDEX_PATH}/{id}")
 }
 
+/// A link to an article from another page, which its back link returns
+/// to: `back` is that page's own path.
+pub(super) fn url_from(id: &str, section: Option<&str>, back: &str) -> String {
+    let mut url = format!("{}?back={}", url(id), encode_path(back));
+    if let Some(section) = section {
+        url.push('#');
+        url.push_str(section);
+    }
+    url
+}
+
+/// Percent-encodes the characters of a path that a query value can't
+/// hold as they are. Paths of this site only have the others.
+fn encode_path(path: &str) -> String {
+    path.replace('%', "%25")
+        .replace('/', "%2F")
+        .replace('&', "%26")
+        .replace('#', "%23")
+        .replace('?', "%3F")
+}
+
 /// How far a professional has checked an article.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Review {
@@ -70,6 +91,12 @@ pub(super) struct Article {
     review: Review,
     /// The body as HTML, without the title.
     body: String,
+}
+
+impl Article {
+    pub(super) fn title(&self) -> &'static str {
+        self.title
+    }
 }
 
 static ARTICLES: LazyLock<Result<Vec<Article>, String>> =
@@ -509,6 +536,19 @@ mod tests {
     }
 
     #[test]
+    fn every_rule_names_an_article_that_exists() {
+        for rules in crate::tax::eur::Rules::all() {
+            for rule in [
+                &rules.receipts_in_year,
+                &rules.expenses_in_year,
+                &rules.profit,
+            ] {
+                assert!(article(rule.article).is_some(), "{}", rule.article);
+            }
+        }
+    }
+
+    #[test]
     fn reads_the_front_matter() {
         let article = article("eur-gewinn").unwrap();
         assert_eq!(article.title, "Gewinn in der Einnahmenüberschussrechnung");
@@ -614,5 +654,19 @@ mod tests {
         ] {
             assert!(back(&other).is_none(), "{other}");
         }
+    }
+
+    #[test]
+    fn links_carry_the_way_back() {
+        assert_eq!(
+            url_from(
+                "eur-gewinn",
+                Some("wann-nicht"),
+                &format!("/cases/{CASE}/interview/mixed-use")
+            ),
+            format!(
+                "/knowledge/eur-gewinn?back=%2Fcases%2F{CASE}%2Finterview%2Fmixed-use#wann-nicht"
+            )
+        );
     }
 }

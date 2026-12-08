@@ -101,6 +101,9 @@
 <section class="card" aria-labelledby="trace-title">
   <h2 id="trace-title">Rechenweg</h2>
   <p>Die Schritte der Berechnung, jeder mit seiner Regel und Rechtsgrundlage.</p>
+  {% for (article_url, article_title) in result.articles %}
+  {% call sources::knowledge_link(article_url, "Erklärung im Steuerwissen: " ~ article_title) %}{% endcall %}
+  {% endfor %}
   <ol class="trace">
     {% for step in result.trace %}
     <li id="{{ step.id }}">

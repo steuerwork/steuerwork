@@ -37,4 +37,7 @@ pub struct Rule {
     /// The exact citation, such as "§ 4 Abs. 3 Satz 1 EStG".
     pub citation: &'static str,
     pub source: &'static Source,
+    /// The `article_id` of the help article in `knowledge/de-DE/` that
+    /// explains the rule.
+    pub article: &'static str,
 }

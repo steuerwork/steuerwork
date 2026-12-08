@@ -360,3 +360,15 @@ async fn unknown_and_foreign_cases_are_not_found(pool: PgPool) {
         assert!(!body.contains("Fremder Fall"));
     }
 }
+
+#[sqlx::test]
+async fn the_trace_links_its_explanation_once_with_the_way_back(pool: PgPool) {
+    let (tenant, case) = new_case(&pool, 2026).await;
+    answer_all(&pool, tenant, case, &[]).await;
+
+    let (_, body) = get(&pool, &page(case)).await;
+    let link = format!(
+        r#"<a href="/knowledge/eur-gewinn?back=%2Fcases%2F{case}%2Fcalculation">Erklärung im Steuerwissen: Gewinn in der Einnahmenüberschussrechnung</a>"#
+    );
+    assert_eq!(body.matches(&link).count(), 1, "{body}");
+}
