@@ -35,6 +35,11 @@ h3 {
   margin-block: 0 var(--sw-space-12);
   font-weight: var(--sw-font-weight-bold);
   text-wrap: balance;
+  /* German compounds such as „Einnahmenüberschussrechnung“ are wider
+     than a narrow screen at heading size: hyphenate them, and break
+     where the browser has no German dictionary. */
+  hyphens: auto;
+  overflow-wrap: break-word;
 }
 
 h1 {
