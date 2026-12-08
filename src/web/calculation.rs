@@ -16,7 +16,8 @@ use super::interview::{interview_url, question_url};
 use super::interview_text::text;
 use super::knowledge;
 use super::{AppState, Nav, Shell, Theme, database_error, render};
-use crate::domain::eligibility::{self, Issue};
+use crate::domain::eligibility::{self, Eligibility, Issue};
+use crate::domain::entry::Entry;
 use crate::domain::entry::EntryKind;
 use crate::domain::money::Eur;
 use crate::domain::period::TaxYear;
@@ -30,18 +31,18 @@ pub(super) fn url(case: CaseId) -> String {
 }
 
 /// One reason there is no profit, with where to resolve it.
-struct Reason {
-    text: String,
-    link: Option<(String, &'static str)>,
+pub(super) struct Reason {
+    pub(super) text: String,
+    pub(super) link: Option<(String, &'static str)>,
 }
 
 /// A bar picturing an amount against the largest one on the page, both
 /// in whole cents. Rendered as a `meter`, so no style or script is needed.
-struct Bar {
-    value: i64,
-    max: i64,
+pub(super) struct Bar {
+    pub(super) value: i64,
+    pub(super) max: i64,
     /// `receipts`, `expenses`, `profit` or `loss`.
-    series: &'static str,
+    pub(super) series: &'static str,
 }
 
 /// One line of the result table.
@@ -158,20 +159,7 @@ pub(super) async fn show(
     };
     let counted = super::entries::counted(&current);
     let eligibility = eligibility::check(case.tax_year, |q| answers.get(q));
-    let rules = case.tax_year.and_then(Rules::for_year);
-    let outcome = match rules {
-        Some(rules) => eur::calculate(rules, &eligibility, &counted),
-        // Without rules for the year the interview reports why: the year
-        // is missing or unsupported.
-        None => Outcome::Blocked(
-            eligibility
-                .issues
-                .iter()
-                .copied()
-                .map(Blocker::Interview)
-                .collect(),
-        ),
-    };
+    let outcome = outcome(case.tax_year, &eligibility, &counted);
     let entries_url = super::entries::list_url(case.id);
     let (unsupported, reasons, result) = match outcome {
         Outcome::Calculated(calculation) => (
@@ -195,14 +183,37 @@ pub(super) async fn show(
     })
 }
 
-fn rules_out(blocker: &Blocker) -> bool {
+/// The engine's result for a case: its profit, or why there is none.
+pub(super) fn outcome(
+    year: Option<TaxYear>,
+    eligibility: &Eligibility,
+    counted: &[Entry],
+) -> Outcome {
+    match year.and_then(Rules::for_year) {
+        Some(rules) => eur::calculate(rules, eligibility, counted),
+        // Without rules for the year the interview reports why: the year
+        // is missing or unsupported.
+        None => Outcome::Blocked(
+            eligibility
+                .issues
+                .iter()
+                .copied()
+                .map(Blocker::Interview)
+                .collect(),
+        ),
+    }
+}
+
+/// Whether a blocker rules the case out, rather than being something
+/// still to do.
+pub(super) fn rules_out(blocker: &Blocker) -> bool {
     matches!(
         blocker,
         Blocker::Interview(Issue::YearMissing | Issue::YearUnsupported(_) | Issue::OutOfScope(_))
     )
 }
 
-fn reasons(
+pub(super) fn reasons(
     case: CaseId,
     year: Option<TaxYear>,
     entries_url: &str,
@@ -485,7 +496,7 @@ fn breakdown(case: CaseId, calculation: &Calculation, current: &[entries::Curren
     }
 }
 
-fn profit_label(profit: Eur) -> &'static str {
+pub(super) fn profit_label(profit: Eur) -> &'static str {
     if profit.is_negative() {
         "Verlust"
     } else {
