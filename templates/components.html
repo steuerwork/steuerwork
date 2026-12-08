@@ -794,6 +794,78 @@
   </ol>
 </section>
 
+<section class="specimen" id="next-step" aria-labelledby="next-step-name">
+  <h2 class="specimen-name" id="next-step-name" lang="en">Next step</h2>
+  <section class="card next-step" aria-labelledby="next-step-title">
+    <h2 id="next-step-title">Nächster Schritt</h2>
+    <p>Das Steuerinterview ist abgeschlossen. Jetzt die Zahlungen des Jahres eintragen.</p>
+    <a class="button" href="#next-step">Einnahmen und Ausgaben erfassen</a>
+  </section>
+</section>
+
+<section class="specimen" id="metric-card" aria-labelledby="metric-card-name">
+  <h2 class="specimen-name" id="metric-card-name" lang="en">Metric card</h2>
+  <dl class="metrics">
+    <div class="metric">
+      <dt>Einnahmen</dt>
+      <dd>
+        <span class="amount">{{ receipts }}</span>
+        {% call figures::bar(3000000, 3000000, "receipts") %}{% endcall %}
+        <span class="muted metric-note">erfasst, aus 4 Einnahmen</span>
+      </dd>
+    </div>
+    <div class="metric">
+      <dt>Ausgaben</dt>
+      <dd>
+        <span class="amount">{{ expenses }}</span>
+        {% call figures::bar(600000, 3000000, "expenses") %}{% endcall %}
+        <span class="muted metric-note">erfasst, aus 3 Ausgaben</span>
+      </dd>
+    </div>
+    <div class="metric">
+      <dt>Gewinn</dt>
+      <dd>
+        <span class="amount amount-unknown">Nicht ermittelt</span>
+        <span class="muted metric-note">erst nach der Berechnung</span>
+      </dd>
+    </div>
+  </dl>
+</section>
+
+<section class="specimen" id="progress" aria-labelledby="progress-name">
+  <h2 class="specimen-name" id="progress-name" lang="en">Progress</h2>
+  <p class="progress-label">
+    <label for="progress-specimen">1 von 3 Schritten erledigt</label>
+    <progress id="progress-specimen" class="progress" max="3" value="1"></progress>
+  </p>
+</section>
+
+<section class="specimen" id="task-list" aria-labelledby="task-list-name">
+  <h2 class="specimen-name" id="task-list-name" lang="en">Task list</h2>
+  <ol class="task-list">
+    <li class="task task-success">
+      <span class="task-title"><a href="#task-list">Steuerinterview</a></span>
+      <span class="muted">16 von 16 Fragen beantwortet</span>
+      <span class="status tone-success">{% let tone = "success" %}{% include "status_icon.html" %} Erledigt</span>
+    </li>
+    <li class="task task-warning">
+      <span class="task-title"><a href="#task-list">Einnahmen und Ausgaben</a></span>
+      <span class="muted">4 Zahlungen erfasst</span>
+      <span class="status tone-warning">{% let tone = "warning" %}{% include "status_icon.html" %} Prüfen</span>
+    </li>
+    <li class="task task-neutral">
+      <span class="task-title"><a href="#task-list">Berechnung</a></span>
+      <span class="muted">Noch nicht möglich</span>
+      <span class="status tone-neutral">{% let tone = "neutral" %}{% include "status_icon.html" %} Offen</span>
+    </li>
+    <li class="task task-neutral">
+      <span class="task-title">An das Finanzamt übermitteln</span>
+      <span class="muted">In dieser Version nicht möglich</span>
+      <span class="status tone-neutral">{% let tone = "neutral" %}{% include "status_icon.html" %} Noch nicht verfügbar</span>
+    </li>
+  </ol>
+</section>
+
 <section class="specimen" id="disclosure" aria-labelledby="disclosure-name">
   <h2 class="specimen-name" id="disclosure-name" lang="en">Disclosure</h2>
   <p>

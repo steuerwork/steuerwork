@@ -7,6 +7,7 @@ mod columns;
 #[cfg(debug_assertions)]
 mod components;
 mod corrections;
+mod dashboard;
 mod entries;
 mod entry_table;
 mod import;
@@ -128,6 +129,7 @@ pub fn router(origins: Origins, state: AppState) -> Router {
     let routes = Router::new()
         .route("/", get(cases::overview))
         .route("/cases", post(cases::create))
+        .route("/cases/{case}", get(dashboard::show))
         .route("/cases/{case}/interview", get(interview::summary))
         .route(
             "/cases/{case}/interview/{question}",
@@ -191,6 +193,7 @@ struct Shell {
 struct CaseContext {
     label: String,
     tax_year: Option<TaxYear>,
+    overview_url: String,
     interview_url: String,
     entries_url: String,
     calculation_url: String,
@@ -212,6 +215,7 @@ impl Shell {
         self.case = Some(CaseContext {
             label: case.label.as_str().to_owned(),
             tax_year: case.tax_year,
+            overview_url: dashboard::url(case.id),
             interview_url: format!("/cases/{}/interview", case.id),
             entries_url: format!("/cases/{}/entries", case.id),
             calculation_url: calculation::url(case.id),

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% import "messages.html" as messages %}
+{% import "figures.html" as figures %}
+{% import "sources.html" as sources %}
+
+{% block title %}Übersicht{% endblock %}
+
+{% block content %}
+<h1>Übersicht</h1>
+<p class="lead">
+  Wo dieser Steuerfall steht und was als Nächstes zu tun ist: auf dem Weg zu einer
+  Einnahmenüberschussrechnung (<abbr title="Einnahmenüberschussrechnung">EÜR</abbr>){% if let Some(year) = year %}
+  für das Steuerjahr {{ year }}{% endif %}.
+</p>
+
+{% if !unsupported.is_empty() %}
+{% call messages::status_panel("danger", "Nicht unterstützt") %}
+  <p>Dieser Steuerfall liegt außerhalb dessen, was diese Version unterstützt:</p>
+  <ul class="reasons">
+    {% for reason in unsupported %}
+    <li>
+      {{ reason.text }}
+      {% if let Some((url, label)) = reason.link %}<a href="{{ url }}">{{ label }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <p>
+    Die Erklärung lässt sich zum Beispiel direkt in Mein ELSTER oder mit
+    steuerlicher Beratung erstellen.
+  </p>
+{% endcall %}
+{% endif %}
+
+{% if let Some(next) = next %}
+<section class="card next-step" aria-labelledby="next-title">
+  <h2 id="next-title">Nächster Schritt</h2>
+  <p>{{ next.why }}</p>
+  <a class="button" href="{{ next.url }}">{{ next.label }}</a>
+</section>
+{% endif %}
+
+<section class="card" aria-labelledby="figures-title">
+  <h2 id="figures-title">Zahlen{% if let Some(year) = year %} {{ year }}{% endif %}</h2>
+  <dl class="metrics">
+    {% for metric in metrics %}
+    <div class="metric">
+      <dt>{{ metric.label }}</dt>
+      <dd>
+        {% match metric.amount %}
+        {% when Some(amount) %}<span class="amount">{{ amount }}</span>
+        {% when None %}<span class="amount amount-unknown">Nicht ermittelt</span>
+        {% endmatch %}
+        {% if let Some(bar) = metric.bar %}{% call figures::bar(bar.value, bar.max, bar.series) %}{% endcall %}{% endif %}
+        <span class="muted metric-note">{{ metric.note }}</span>
+      </dd>
+    </div>
+    {% endfor %}
+  </dl>
+  <p class="muted">
+    Stornierte Einträge zählen nicht mit. Der Gewinn ist weder das zu versteuernde
+    Einkommen noch eine Steuer.
+  </p>
+  {% if let Some(url) = months_url %}<p><a href="{{ url }}">Einnahmen und Ausgaben je Monat ansehen</a></p>{% endif %}
+</section>
+
+<section class="card" aria-labelledby="steps-title">
+  <h2 id="steps-title">Fortschritt</h2>
+  <p class="progress-label">
+    <label for="steps-progress">{{ done }} von {{ doable }} Schritten erledigt</label>
+    <progress id="steps-progress" class="progress" max="{{ doable }}" value="{{ done }}"></progress>
+  </p>
+  <ol class="task-list">
+    {% for step in steps %}
+    {% let tone = step.state.tone() %}
+    <li class="task task-{{ tone }}">
+      <span class="task-title">
+        {% if let Some(url) = step.url %}<a href="{{ url }}">{{ step.title }}</a>{% else %}{{ step.title }}{% endif %}
+      </span>
+      <span class="muted">{{ step.detail }}</span>
+      <span class="status tone-{{ tone }}">{% include "status_icon.html" %} {{ step.state.label() }}</span>
+      {% if loop.index == 1 && step.state != StepState::Done && step.state != StepState::Blocked && answered > 0 %}
+      <progress class="progress" max="{{ questions }}" value="{{ answered }}" aria-label="Beantwortete Fragen"></progress>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  <p class="muted">
+    Fertig heißt hier: in SteuerWork vorbereitet. Übermittelt wird in dieser Version nichts.
+  </p>
+</section>
+
+{% if let Some((url, title)) = article %}
+{% call sources::knowledge_link(url, "Erklärung im Steuerwissen: " ~ title) %}{% endcall %}
+{% endif %}
+{% endblock %}

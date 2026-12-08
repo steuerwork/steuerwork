@@ -1206,6 +1206,186 @@ meter.bar::-moz-meter-bar {
   );
 }
 
+/* Progress (progress.progress): how many applicable steps are done, as a
+   native progress element styled like a bar. The count stands next to it
+   in text. Each engine's pseudo-element needs a rule of its own. */
+progress.progress {
+  --progress-size: var(--sw-space-12);
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: var(--progress-size);
+  margin-block-start: var(--sw-space-8);
+  border: 0 solid;
+  border-radius: var(--sw-radius-pill);
+  overflow: clip;
+  background: var(--sw-surface-muted);
+  print-color-adjust: exact;
+}
+
+progress.progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.progress::-webkit-progress-value {
+  border-radius: var(--sw-radius-pill);
+  background: var(--sw-primary);
+}
+
+progress.progress::-moz-progress-bar {
+  border-radius: var(--sw-radius-pill);
+  background: var(--sw-primary);
+}
+
+.progress-label {
+  max-inline-size: 32rem;
+}
+
+/* Next step: the one thing to do now, on top of a case's overview. */
+.next-step {
+  border-inline-start: var(--sw-space-8) solid var(--sw-primary);
+}
+
+.next-step p {
+  margin-block-start: 0;
+}
+
+/* Metric cards: headline figures as tiles, each with its amount, a bar
+   to the shared scale and what the figure is. */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--sw-space-16);
+  margin: 0 0 var(--sw-space-16);
+}
+
+.metric {
+  padding: var(--sw-space-16);
+  border-radius: var(--sw-radius-control);
+  background: var(--sw-surface-muted);
+}
+
+.metric dt {
+  color: var(--sw-text-muted);
+}
+
+.metric dd {
+  margin: 0;
+}
+
+.metric .amount {
+  display: block;
+  font-size: var(--sw-font-size-subsection);
+  line-height: var(--sw-line-height-subsection);
+  font-weight: var(--sw-font-weight-bold);
+}
+
+.metric meter.bar {
+  background: var(--sw-surface);
+}
+
+.metric .amount-unknown {
+  color: var(--sw-text-muted);
+}
+
+.metric-note {
+  display: block;
+  margin-block-start: var(--sw-space-8);
+  font-size: var(--sw-font-size-compact);
+  line-height: var(--sw-line-height-compact);
+}
+
+/* Task list: the steps of a case in order, each with a number, its
+   title as a link, a detail and its state in words. A line joins the
+   numbers, so the list reads as one way from start to finish. */
+.task-list {
+  container-type: inline-size;
+  counter-reset: task;
+  margin: var(--sw-space-16) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  --task-badge: 2rem;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sw-space-4) var(--sw-space-16);
+  padding-block-end: var(--sw-space-20);
+  padding-inline-start: calc(var(--task-badge) + var(--sw-space-12));
+  min-block-size: var(--task-badge);
+  counter-increment: task;
+}
+
+.task::before {
+  content: counter(task);
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  inline-size: var(--task-badge);
+  block-size: var(--task-badge);
+  border: 2px solid currentcolor;
+  border-radius: 50%;
+  background: var(--sw-surface);
+  color: var(--sw-text-muted);
+  font-weight: var(--sw-font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The line to the next number. */
+.task:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-block: var(--task-badge) 0;
+  inset-inline-start: calc(var(--task-badge) / 2 - 1px);
+  border-inline-start: 2px solid var(--sw-border);
+}
+
+.task-success::before {
+  background: var(--sw-success-bg);
+  color: var(--sw-success);
+}
+
+.task-warning::before {
+  color: var(--sw-warning);
+}
+
+.task-danger::before {
+  color: var(--sw-danger);
+}
+
+.task-title {
+  flex: 1 1 100%;
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+.task .muted {
+  flex: 1 1 100%;
+}
+
+.task progress.progress {
+  flex-basis: 100%;
+  max-inline-size: 20rem;
+  margin-block-start: 0;
+}
+
+/* Wide enough: title, detail and state each in a column of their own. */
+@container (min-width: 36rem) {
+  .task {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 4fr) minmax(0, 3fr);
+    align-items: center;
+  }
+
+  .task progress.progress {
+    grid-column: 1 / -1;
+  }
+}
+
 /* A small square in a series' chart colour before a column heading, the
    key to the bars below it. The heading's text names the series. */
 .swatch {
@@ -2056,6 +2236,19 @@ html:has(.entry-table) {
   meter.bar::-moz-meter-bar {
     background: CanvasText;
   }
+
+  progress.progress {
+    border: 1px solid CanvasText;
+  }
+
+  progress.progress::-webkit-progress-value {
+    background: CanvasText;
+  }
+
+  progress.progress::-moz-progress-bar {
+    background: CanvasText;
+  }
+
 }
 
 @media print {

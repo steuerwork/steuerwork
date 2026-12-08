@@ -14,7 +14,7 @@ async function openImport(page: Page) {
   await page.getByRole("textbox", { name: "Steuerjahr" }).fill("2026");
   await page.getByRole("button", { name: "Steuerfall anlegen" }).click();
   await page.getByRole("link", { name: label }).click();
-  await page.getByRole("link", { name: "Einnahmen und Ausgaben" }).click();
+  await page.getByRole("navigation", { name: "Hauptnavigation" }).getByRole("link", { name: "Einnahmen und Ausgaben" }).click();
   await page.getByRole("link", { name: "Aus Tabelle einfügen" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Aus Tabelle einfügen");
 }

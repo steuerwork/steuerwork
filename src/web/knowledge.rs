@@ -428,20 +428,27 @@ impl Back {
     }
 }
 
-/// The case and back link for an article opened from `path`. Only a
-/// question of the interview and the calculation of a case are returned
-/// to, named by what they are.
+/// The case and back link for an article opened from `path`. Only the
+/// overview of a case, a question of its interview and its calculation
+/// are returned to, named by what they are.
 fn back(path: &str) -> Option<(CaseId, Back)> {
-    let (case, page) = path.strip_prefix("/cases/")?.split_once('/')?;
+    let rest = path.strip_prefix("/cases/")?;
+    let (case, page) = match rest.split_once('/') {
+        None => (rest, None),
+        Some((_, "")) => return None,
+        Some((case, page)) => (case, Some(page)),
+    };
     let case = CaseId::parse(case)?;
-    let label = if page == "calculation" {
-        "Zurück zur Berechnung"
-    } else {
-        let slug = page.strip_prefix("interview/")?;
-        Question::ALL
-            .into_iter()
-            .any(|question| interview_text::text(question).slug == slug)
-            .then_some("Zurück zur Frage")?
+    let label = match page {
+        None => "Zurück zur Übersicht",
+        Some("calculation") => "Zurück zur Berechnung",
+        Some(page) => {
+            let slug = page.strip_prefix("interview/")?;
+            Question::ALL
+                .into_iter()
+                .any(|question| interview_text::text(question).slug == slug)
+                .then_some("Zurück zur Frage")?
+        }
     };
     let back = Back {
         url: path.to_owned(),
@@ -644,12 +651,15 @@ mod tests {
         assert_eq!(back_link.label, "Zurück zur Frage");
         let calculation = format!("/cases/{CASE}/calculation");
         assert_eq!(back(&calculation).unwrap().1.label, "Zurück zur Berechnung");
+        let overview = format!("/cases/{CASE}");
+        assert_eq!(back(&overview).unwrap().1.label, "Zurück zur Übersicht");
         for other in [
             "https://example.org/".to_owned(),
             "//example.org/cases/x/calculation".to_owned(),
             "/cases/kein-fall/calculation".to_owned(),
             format!("/cases/{CASE}/interview/unbekannt"),
             format!("/cases/{CASE}/entries"),
+            format!("/cases/{CASE}/"),
             format!("/cases/{CASE}/calculation?x=1"),
         ] {
             assert!(back(&other).is_none(), "{other}");

@@ -88,6 +88,9 @@ Never use toasts, messages that disappear on their own, modal alerts or `role="a
 | What | Use | Not |
 |---|---|---|
 | One or a few headline sums | [Totals](#totals) | a table with one row |
+| The key figures of a case at a glance, each with what it is or why it is missing | [Metric card](#metric-card) | totals without a note, a figure without its source |
+| The one thing to do next on a case | [Next step](#next-step) | several equal buttons, a list of everything open |
+| The steps of a case in order, each with its state | [Task list](#task-list) with a [progress](#progress) bar above | a status list (that is for answers) |
 | The facts of one object, as label and value | [Value list](#value-list) | a two-column table |
 | Rows and columns to read or compare | [Data table](#data-table) in a [scroll region](#table-scroll-region) | a list of cards, a grid of `div`s |
 | A calculation's lines and its total | [Calculation table](#calculation-table) | totals |
@@ -159,6 +162,7 @@ Three icon buttons (System, Hell, Dunkel) in a form that posts to `/theme`. Each
 Links to the sections of the current case. The current section has `aria-current="page"` and the `primary-soft` background.
 
 - „Übersicht“ first and „Steuerwissen“ last are on every page; the sections of a case come between them on the pages of a case, including an article opened from one.
+- On a case's pages „Übersicht“ leads to that case's own overview (`/cases/{id}`), elsewhere to the list of cases (`/`). The [case context](#case-context) leads to the list from a case.
 - Add a link only for a page that exists and works; never a disabled or „bald verfügbar“ entry.
 - A sub-page (an entry, a question) marks its section as current.
 
@@ -173,7 +177,7 @@ The way from a sub-page one level up, at the top of the page: after the case con
 ```
 
 - One level up, named by where it leads: „Zurück zu Einnahmen und Ausgaben“ from an entry or the import, „Zurück zum Eintrag“ from its correction or cancellation. Not „Zurück“ alone, and not the browser's history.
-- An [article](#article) is the exception: opened from a question or the calculation of a case, it leads back there („Zurück zur Frage“, „Zurück zur Berechnung“), otherwise to „Steuerwissen“. The page it came from passes its own path as `?back=`; only those two kinds of page of one of the tenant's cases are accepted.
+- An [article](#article) is the exception: opened from the overview, a question or the calculation of a case, it leads back there („Zurück zur Übersicht“, „Zurück zur Frage“, „Zurück zur Berechnung“), otherwise to „Steuerwissen“. The page it came from passes its own path as `?back=`; only those three kinds of page of one of the tenant's cases are accepted.
 - Every sub-page has one, except outcome pages (the import result leads on with its own buttons) and interview questions (they have the [step navigation](#step-navigation)). Top-level pages, which the main navigation reaches, have none.
 - A form that can be abandoned also has „Abbrechen“ in its [action row](#action-row); other back links don't go there.
 
@@ -181,7 +185,7 @@ The way from a sub-page one level up, at the top of the page: after the case con
 
 **Partial** · `.case-context` · `base.html`
 
-„Steuerfall: *Name* · Steuerjahr 2026“ at the top of every page that belongs to a case. Pages get it by setting the shell's case; they never print it themselves. A missing year reads „Steuerjahr fehlt“.
+„Steuerfall: *Name* · Steuerjahr 2026 · Alle Steuerfälle“ at the top of every page that belongs to a case, the last part a link to the list of cases. Pages get it by setting the shell's case; they never print it themselves. A missing year reads „Steuerjahr fehlt“.
 
 ### Footer
 
@@ -488,7 +492,7 @@ The message at the control, in `--sw-danger`, with hidden „Fehler:“ before i
 
 ### Status panel
 
-**Partial** · `messages::status_panel` in `templates/messages.html`, `.status-panel.status-{tone}` · `interview.html`, `question.html`, `entries.html`, `entry.html`, `calculation.html`, `entries_import.html`, `import_batch.html`
+**Partial** · `messages::status_panel` in `templates/messages.html`, `.status-panel.status-{tone}` · `interview.html`, `question.html`, `entries.html`, `entry.html`, `calculation.html`, `entries_import.html`, `import_batch.html`, `dashboard.html`
 
 A coloured panel whose `h2` carries a status icon and a statement. It reports a state the user needs to act on or know about. The macro writes the panel, its tone, the icon and the heading; the page writes only the body.
 
@@ -517,7 +521,7 @@ A heading with a count or a choice in it is built first with `{% let title %}…
 
 ### Status tag
 
-**Pattern** · `span.status.tone-{tone}` with `status_icon.html` · `interview.html`
+**Pattern** · `span.status.tone-{tone}` with `status_icon.html` · `interview.html`, `dashboard.html`
 
 The state of one item in a list, as icon and coloured word: „Passt“, „Offen“, „Ungeklärt“, „Nicht unterstützt“. Same tones and rules as the status panel. Use it in lists and tables, never alone as a page's message.
 
@@ -590,7 +594,7 @@ renders, for the receipts:
 - Use it for two to four headline figures. More belong in a table.
 - Always say what the figure counts (the muted note); never colour a sum as good or bad.
 - A single figure without a count, such as the calculation's „Nicht ermittelt“, is written out as one `div` with `dt` and `dd` in the same `dl.totals`. Give it a macro in `figures.html` once a second page needs it.
-- This is the current form of the planned metric card.
+- On a case's overview the same figures are [metric cards](#metric-card), which add a bar and what each figure is.
 
 ### Bar
 
@@ -704,9 +708,9 @@ renders:
 
 ### Knowledge link
 
-**Partial** · `sources::knowledge_link(url, text)` in `templates/sources.html`, `p.knowledge-link` · `question.html` (help panel), `calculation.html` (trace)
+**Partial** · `sources::knowledge_link(url, text)` in `templates/sources.html`, `p.knowledge-link` · `question.html` (help panel), `calculation.html` (trace), `dashboard.html`
 
-A link to an [article](#article) of SteuerWork's own, behind the help icon: „Mehr dazu im Steuerwissen: *Titel*“ from a question, „Erklärung im Steuerwissen: *Titel*“ from the calculation.
+A link to an [article](#article) of SteuerWork's own, behind the help icon: „Mehr dazu im Steuerwissen: *Titel*“ from a question, „Erklärung im Steuerwissen: *Titel*“ from the calculation and the overview.
 
 ```askama
 {% call sources::knowledge_link(article_url, "Mehr dazu im Steuerwissen: " ~ article_title) %}{% endcall %}
@@ -726,13 +730,53 @@ The reasons something is blocked, inside the status panel that says so: one reas
 
 **Page-specific** · `ol.answer-list`, the value in `span.muted` · `interview.html`
 
-An ordered list of items that each have a link, a value and a [status tag](#status-tag): the interview's questions with their answers. Use it where order matters and each item leads to its own page. It is the closest thing to the planned task list row.
+An ordered list of items that each have a link, a value and a [status tag](#status-tag): the interview's questions with their answers. Use it where order matters and each item leads to its own page. For the steps of a whole case use the [task list](#task-list).
 
 ### Step navigation
 
 **Page-specific** · `nav.question-nav` · `question.html`
 
 Previous, overview and next links below a step of a sequence, in a labelled `nav` („Steuerinterview“). Steps are links, so the user can move freely and come back; nothing is lost by leaving.
+
+### Next step
+
+**Page-specific** · `section.card.next-step` · `dashboard.html`
+
+The first card of a case's overview: „Nächster Schritt“, one sentence on why, and one [primary button](#primary-button) link to where it is done. The server picks the first thing that holds the case up, in this order: an open or „Weiß nicht“ question, no payments yet, payments outside the tax year, otherwise checking the calculation. A coloured edge on the inline start marks it.
+
+- Exactly one link; it is the page's primary action. The label names the action („Nächste Frage beantworten“), the sentence the reason („Als Nächstes im Steuerinterview: …“).
+- No card when nothing in SteuerWork can move the case on (outside the supported scope); a `danger` [status panel](#status-panel) with a [reasons list](#reasons-list) says why instead.
+- Never a step the server can't check, such as „Abgeben“; completion is not submission.
+
+### Metric card
+
+**Page-specific** · `dl.metrics` of `div.metric` · `dashboard.html`
+
+The key figures of a case as tiles: label (`dt`), the [amount](#amount) large, a [bar](#bar) to the scale shared by all tiles, and a compact muted note (`.metric-note`) on what the figure is („berechnet, aus 2 Einnahmen“, „erfasst, aus 3 Ausgaben“) or why it is missing („erst nach der Berechnung“).
+
+- A figure that isn't known reads „Nicht ermittelt“ (`.amount-unknown`) and has no bar; never `0,00 €`.
+- Say where the figure comes from: the engine's result („berechnet“) or the sum of what was recorded („erfasst“). Don't mix the two in one row of tiles.
+- Two to four tiles; more is a table. Never colour a figure as good or bad.
+
+### Progress
+
+**Page-specific** · `progress.progress` with a `label` · `dashboard.html`
+
+A native `progress` styled as a rounded bar in the primary colour, for how many of the steps that can actually be done are done („1 von 3 Schritten erledigt“), or how many questions are answered. The count stands in its label as text.
+
+- Count only real, applicable tasks the server knows to be done. Never a percentage of a declaration or a probability of anything.
+- A step this version can't do (transmission) doesn't count towards the total.
+- Each engine's fill needs its own rule (`::-webkit-progress-value`, `::-moz-progress-bar`), never grouped in one selector. Forced colours draw the fill in the text colour with a border.
+
+### Task list
+
+**Page-specific** · `ol.task-list` of `li.task.task-{tone}` · `dashboard.html`
+
+The steps of a case in order: a numbered circle, the title as a link to where the step is done, a muted detail („5 von 16 Fragen beantwortet“) and a [status tag](#status-tag) in words („Erledigt“, „Offen“, „Prüfen“, „Nicht möglich“, „Noch nicht verfügbar“). A line joins the circles, so the list reads as one way; a done step's circle is filled in the success colours. From 36 rem of its own width title, detail and state stand in columns.
+
+- A step this version lacks („An das Finanzamt übermitteln“) is listed without a link and marked „Noch nicht verfügbar“, so nobody takes the last done step for a filed return.
+- The state comes from stored data only; visiting a page never marks a step done.
+- A step may carry its own [progress](#progress) bar under it (the interview while answers are open).
 
 ### Disclosure
 
@@ -833,9 +877,6 @@ These are part of the design system but have no page yet. Build one only when a 
 
 - **Confirmation dialog.** Prefer a confirmation page (like „Eintrag stornieren?“): it works without a script and survives reloads. If a dialog is ever needed, use a native `<dialog>` opened as modal, named by its heading, with the safe action (Abbrechen) focused, no custom focus trap, and the same confirmation page as fallback without JavaScript.
 - **Tooltip and toggletip.** Today: `title` on icon-only buttons, plus `aria-label`. A richer tooltip (`popover="hint"` with `interestfor`) only once browsers support it widely, and never for information needed to act; that belongs in the text or a help panel.
-- **Progress.** The count of actually completed applicable tasks („Frage 3 von 16“ is muted text today). Never a filing probability or a percentage of the declaration.
-- **Metric card.** Today's [totals](#totals). Adds a period, a scope note and a status, and shows unknown values as „Nicht ermittelt“.
-- **Task list row.** For the dashboard's next steps: title, status in words, detail, link. Built on the [status list](#status-list).
 - **Empty state.** Today a sentence in the card („Noch kein Steuerfall angelegt …“). A title, the cause and one next step; never sample records.
 - **Filing review.** The final review before any transmission. Shows exactly the server's frozen state; disabled by default.
 

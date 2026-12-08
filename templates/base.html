@@ -38,7 +38,8 @@
     </header>
     <nav class="mainnav" aria-label="Hauptnavigation">
       <ul>
-        <li><a href="/"{% if shell.nav == Nav::Overview %} aria-current="page"{% endif %}>Übersicht</a></li>
+        {#- On a case's pages „Übersicht“ is the case's own overview. -#}
+        <li><a href="{% if let Some(case) = shell.case %}{{ case.overview_url }}{% else %}/{% endif %}"{% if shell.nav == Nav::Overview %} aria-current="page"{% endif %}>Übersicht</a></li>
         {% if let Some(case) = shell.case %}
         <li><a href="{{ case.interview_url }}"{% if shell.nav == Nav::Interview %} aria-current="page"{% endif %}>Steuerinterview</a></li>
         <li><a href="{{ case.entries_url }}"{% if shell.nav == Nav::Entries %} aria-current="page"{% endif %}>Einnahmen und Ausgaben</a></li>
@@ -51,7 +52,8 @@
       {% if let Some(case) = shell.case %}
       <p class="case-context">
         Steuerfall: <strong>{{ case.label }}</strong> ·
-        {% if let Some(year) = case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %}
+        {% if let Some(year) = case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %} ·
+        <a href="/">Alle Steuerfälle</a>
       </p>
       {% endif %}
       {#- A sub-page's link one level up, in the same place on every page. -#}
