@@ -1,0 +1,39 @@
+{#- The calculation's result table: receipts, expenses and the profit,
+    each with a bar to one scale, each label linking to its step in the
+    calculation trace. See "Calculation table" in docs/ui-components.md.
+    Needs `result`, a calculation::Breakdown. -#}
+{% import "figures.html" as figures %}
+<section class="card" aria-labelledby="result-title">
+  <h2 id="result-title">Ergebnis</h2>
+  <div class="table-scroll" role="region" aria-labelledby="result-title" tabindex="0">
+    <table class="calculation">
+      <caption class="visually-hidden">Berechnung des Gewinns</caption>
+      <thead>
+        <tr>
+          <th scope="col">Posten</th>
+          <th scope="col" class="numeric">Betrag</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in result.lines %}
+        <tr>
+          <th scope="row">
+            <a href="#{{ line.step }}">{{ line.label }}</a> <span class="muted">({{ line.detail }})</span>
+            {% call figures::bar(line.bar.value, line.bar.max, line.bar.series) %}{% endcall %}
+          </th>
+          <td class="numeric amount">{{ line.amount }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">
+            <a href="#profit">{{ result.total_label }}</a>
+            {% call figures::bar(result.total_bar.value, result.total_bar.max, result.total_bar.series) %}{% endcall %}
+          </th>
+          <td class="numeric amount">{{ result.total }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>

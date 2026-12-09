@@ -1,0 +1,44 @@
+{#- The year's receipts and expenses per month, if there were any. See
+    "Month chart" in docs/ui-components.md. Needs `result`, a
+    calculation::Breakdown. -#}
+{% import "figures.html" as figures %}
+{% if let Some(months) = result.months %}
+<section class="card" aria-labelledby="months-title">
+  <h2 id="months-title">Einnahmen und Ausgaben je Monat</h2>
+  <p>Wann im Jahr Geld eingegangen und gezahlt worden ist, nach dem Zahlungsdatum. Alle Balken haben denselben Maßstab.</p>
+  <div class="table-scroll months-region" role="region" aria-labelledby="months-title" tabindex="0">
+    <table class="months">
+      <caption class="visually-hidden">Einnahmen und Ausgaben je Monat</caption>
+      <thead>
+        <tr>
+          <th scope="col">Monat</th>
+          <th scope="col" class="numeric"><span class="swatch swatch-receipts" aria-hidden="true"></span> Einnahmen</th>
+          <th scope="col" class="numeric"><span class="swatch swatch-expenses" aria-hidden="true"></span> Ausgaben</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for month in months %}
+        <tr>
+          <th scope="row"><span class="month-name">{{ month.name }}</span><span class="month-short" aria-hidden="true">{{ month.short }}</span></th>
+          <td class="numeric">
+            {% if let Some(amount) = month.receipts %}<span class="amount">{{ amount }}</span>{% else %}<span class="muted">keine</span>{% endif %}
+            {% call figures::bar(month.receipts_bar.value, month.receipts_bar.max, month.receipts_bar.series) %}{% endcall %}
+          </td>
+          <td class="numeric">
+            {% if let Some(amount) = month.expenses %}<span class="amount">{{ amount }}</span>{% else %}<span class="muted">keine</span>{% endif %}
+            {% call figures::bar(month.expenses_bar.value, month.expenses_bar.max, month.expenses_bar.series) %}{% endcall %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Jahr</th>
+          <td class="numeric amount">{{ result.receipts_total }}</td>
+          <td class="numeric amount">{{ result.expenses_total }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+{% endif %}
