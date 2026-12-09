@@ -45,7 +45,7 @@ fn parse_form_value(value: &str) -> Option<Fact<bool>> {
     }
 }
 
-fn answer_label(fact: Fact<bool>) -> &'static str {
+pub(super) fn answer_label(fact: Fact<bool>) -> &'static str {
     match fact {
         Fact::Known(true) => "Ja",
         Fact::Known(false) => "Nein",
@@ -56,7 +56,7 @@ fn answer_label(fact: Fact<bool>) -> &'static str {
 
 /// How one stored answer relates to the supported scope.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum AnswerState {
+pub(super) enum AnswerState {
     Fits,
     OutOfScope,
     Unresolved,
@@ -64,7 +64,7 @@ enum AnswerState {
 }
 
 impl AnswerState {
-    fn of(question: Question, fact: Fact<bool>) -> Self {
+    pub(super) fn of(question: Question, fact: Fact<bool>) -> Self {
         match fact {
             Fact::Known(value) if value == question.supported_answer() => Self::Fits,
             Fact::Known(_) => Self::OutOfScope,
@@ -73,7 +73,7 @@ impl AnswerState {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Fits => "Passt",
             Self::OutOfScope => "Nicht unterstützt",
@@ -83,7 +83,7 @@ impl AnswerState {
     }
 
     /// The status style: success, danger, warning or neutral.
-    fn tone(self) -> &'static str {
+    pub(super) fn tone(self) -> &'static str {
         match self {
             Self::Fits => "success",
             Self::OutOfScope => "danger",

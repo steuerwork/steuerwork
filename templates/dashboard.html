@@ -2,6 +2,7 @@
 {% import "messages.html" as messages %}
 {% import "figures.html" as figures %}
 {% import "sources.html" as sources %}
+{% import "links.html" as links %}
 
 {% block title %}Übersicht{% endblock %}
 
@@ -61,6 +62,7 @@
     Einkommen noch eine Steuer.
   </p>
   {% if let Some(url) = months_url %}<p><a href="{{ url }}">Einnahmen und Ausgaben je Monat ansehen</a></p>{% endif %}
+  {% call links::summary_link(summary_url) %}{% endcall %}
 </section>
 
 <section class="card" aria-labelledby="steps-title">

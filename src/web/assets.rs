@@ -35,6 +35,7 @@ const ICONS: &[Asset] = icons![
     "help",
     "history",
     "keyboard",
+    "print",
     "redo",
     "row-insert",
     "row-remove",
@@ -72,6 +73,11 @@ const ASSETS: &[Asset] = &[
         path: "js/entry-table.js",
         content_type: JS,
         body: include_bytes!("../../static/js/entry-table.js"),
+    },
+    Asset {
+        path: "js/print-button.js",
+        content_type: JS,
+        body: include_bytes!("../../static/js/print-button.js"),
     },
     // The logo, in the primary colour of each theme. Also the favicon.
     Asset {

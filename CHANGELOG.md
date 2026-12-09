@@ -76,6 +76,9 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - The Berechnung shows Einnahmen and Ausgaben per month as a table with bars, so it is easy to see when in the year money came in and went out.
 - Each tax case has its own Übersicht: the one next step as a button, the steps done so far with a progress bar, and Einnahmen, Ausgaben and Gewinn as figures with bars.
 - The list of tax cases now opens a case's Übersicht. On every page of a case, „Alle Steuerfälle“ leads back to the list.
+- „Zusammenfassung zum Ausdrucken“ on a case's Übersicht and Berechnung: the result, the monthly chart, every counted payment, the interview's answers and the rules with their sources.
+- The Zusammenfassung prints black on white without navigation or buttons, or saves as a PDF through the browser. It is no tax return and names no form lines.
+- A Prüfcode on the Zusammenfassung changes with every saved change, so two printouts can be told apart.
 - New section „Steuerwissen“: explanations written for SteuerWork, served by the instance itself and readable offline. The first explains the Gewinn in the EÜR, with an example.
 - Questions of the Steuerinterview and the Rechenweg of the Berechnung link to the matching explanation, which leads back to where it was opened.
 - Each line of the Berechnung links to its step. The steps are always shown, and each sum lists the payments it adds up, with a link to each.

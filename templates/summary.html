@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% import "messages.html" as messages %}
+
+{% block title %}Zusammenfassung{% endblock %}
+
+{% block back %}<a class="back-link" href="{{ overview_url }}">Zurück zur Übersicht</a>{% endblock %}
+
+{% block content %}
+<h1>Zusammenfassung</h1>
+<p class="lead">
+  Alles Wichtige zu diesem Steuerfall auf einen Blick: zum Ausdrucken, als PDF
+  zum Aufbewahren oder für die Steuerberatung.
+</p>
+
+<div class="print-actions">
+  <button class="button" type="button" data-print hidden>
+    <span class="icon icon-print" aria-hidden="true"></span>
+    Drucken oder als PDF speichern
+  </button>
+  <p class="muted">Drucken geht auch mit Strg+P (am Mac ⌘+P). Als Drucker „Als PDF speichern“ wählen, um eine Datei zu erhalten.</p>
+</div>
+
+<section class="card" aria-labelledby="facts-title">
+  <h2 id="facts-title">Steuerfall</h2>
+  <dl class="entry-values">
+    <div>
+      <dt>Bezeichnung</dt>
+      <dd>{{ label }}</dd>
+    </div>
+    <div>
+      <dt>Steuerjahr</dt>
+      <dd>{% if let Some(year) = year %}{{ year }}{% else %}fehlt{% endif %}</dd>
+    </div>
+    <div>
+      <dt>Verfahren</dt>
+      <dd>Einnahmenüberschussrechnung (<abbr title="Einnahmenüberschussrechnung">EÜR</abbr>), Vorschau</dd>
+    </div>
+    <div>
+      <dt>Erstellt mit</dt>
+      <dd>SteuerWork {{ version }}</dd>
+    </div>
+    <div>
+      <dt>Prüfcode</dt>
+      <dd><span class="data-code">{{ code }}</span>
+        <span class="muted">Ändert sich bei jeder gespeicherten Änderung. Zwei Ausdrucke mit demselben Prüfcode beruhen auf denselben Angaben.</span></dd>
+    </div>
+  </dl>
+</section>
+
+<section class="card notice" aria-labelledby="scope-title">
+  <h2 id="scope-title">Keine Steuererklärung</h2>
+  <p>
+    Diese Zusammenfassung ist weder eine Steuererklärung noch ein amtlicher Vordruck.
+    Sie nennt keine Zeilen der Anlage EÜR, weil deren Zuordnung noch nicht amtlich
+    geprüft ist. Der Gewinn ist weder das zu versteuernde Einkommen noch eine Steuer.
+    Regeln und Erklärungen sind noch nicht fachlich geprüft.
+  </p>
+</section>
+
+{% match result %}
+{% when None %}
+{% let tone %}{% if unsupported %}danger{% else %}warning{% endif %}{% endlet %}
+{% let title %}{% if unsupported %}Kein Gewinn ermittelt: nicht unterstützt{% else %}Noch kein Gewinn ermittelt{% endif %}{% endlet %}
+{% call messages::status_panel(tone, title) %}
+  <p>Der Gewinn lässt sich {% if unsupported %}für diesen Steuerfall nicht{% else %}noch nicht{% endif %} berechnen:</p>
+  <ul class="reasons">
+    {% for reason in reasons %}
+    <li>
+      {{ reason.text }}
+      {% if let Some((url, label)) = reason.link %}<a href="{{ url }}">{{ label }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <p>Die Summen unten sind nur die der erfassten Einträge.</p>
+{% endcall %}
+{% when Some(result) %}
+{% include "result_table.html" %}
+{% include "month_chart.html" %}
+{% endmatch %}
+
+{% for list in lists %}
+<section class="card summary-list" aria-labelledby="{{ list.id }}">
+  <h2 id="{{ list.id }}">{{ list.title }} <span class="muted">({{ list.count }})</span></h2>
+  {% if list.payments.is_empty() %}
+  <p>Keine {{ list.title }} erfasst.</p>
+  {% else %}
+  <div class="table-scroll" role="region" aria-labelledby="{{ list.id }}" tabindex="0">
+    <table>
+      <caption class="visually-hidden">{{ list.title }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Datum</th>
+          <th scope="col">Zahlung</th>
+          <th scope="col" class="numeric">Betrag</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for payment in list.payments %}
+        <tr>
+          <td class="date">{{ payment.date }}</td>
+          <th scope="row">
+            <a href="{{ payment.url }}">{{ payment.title }}</a>
+            {% if let Some(reference) = payment.reference %}<span class="muted payment-meta">Beleg-Nr. {{ reference }}</span>{% endif %}
+          </th>
+          <td class="numeric amount">{{ payment.amount }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row" colspan="2">Summe{% if !calculated %} der erfassten Einträge{% endif %}</th>
+          <td class="numeric amount">{{ list.total }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endfor %}
+{% if cancelled > 0 %}
+<p class="muted">
+  {% if cancelled == 1 %}1 stornierter Eintrag ist nicht aufgeführt; er zählt nicht mit.{% else %}{{ cancelled }} stornierte Einträge sind nicht aufgeführt; sie zählen nicht mit.{% endif %}
+</p>
+{% endif %}
+
+<section class="card" aria-labelledby="answers-title">
+  <h2 id="answers-title">Angaben im Steuerinterview</h2>
+  <ol class="answer-list">
+    {% for row in answers %}
+    {% let tone = row.state.tone() %}
+    <li>
+      <span>{{ row.title }}</span>
+      <span class="muted">Antwort: {{ row.answer }}</span>
+      <span class="status tone-{{ tone }}">{% include "status_icon.html" %} {{ row.state.label() }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+{% if let Some(result) = result %}
+<section class="card" aria-labelledby="assumptions-title">
+  <h2 id="assumptions-title">Annahmen</h2>
+  <p>Das Ergebnis stimmt nur, wenn diese Annahmen zutreffen:</p>
+  <ul>
+    {% for assumption in result.assumptions %}
+    <li>{{ assumption }}</li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="card" aria-labelledby="trace-title">
+  <h2 id="trace-title">Rechenweg und Quellen</h2>
+  <p>Ausführlich mit allen Zahlungen auf der Seite <a href="{{ calculation_url }}">Berechnung</a>.</p>
+  <ol class="trace">
+    {% for step in result.trace %}
+    <li id="{{ step.id }}">
+      <p><strong>{{ step.title }}: <span class="amount">{{ step.amount }}</span></strong></p>
+      <p>{{ step.explanation }}</p>
+      <dl class="entry-values source-values">
+        <div>
+          <dt>Rechtsgrundlage</dt>
+          <dd>{{ step.citation }}</dd>
+        </div>
+        <div>
+          <dt>Regel</dt>
+          <dd><code>{{ step.rule_id }}</code>, Version {{ step.rule_version }}</dd>
+        </div>
+        <div>
+          <dt>Quelle</dt>
+          <dd><a href="{{ step.source_url }}" rel="noopener noreferrer">{{ step.source_url }}</a>
+            <span class="muted">({{ step.source_publisher }}, externer Link, abgerufen am {{ step.retrieved }})</span></dd>
+        </div>
+        <div>
+          <dt>Prüfsumme der Quelle</dt>
+          <dd><code class="hash">{{ step.snapshot_sha256 }}</code> <span class="muted">(SHA-256)</span></dd>
+        </div>
+      </dl>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+<script type="module" src="/static/js/print-button.js"></script>
+{% endblock %}

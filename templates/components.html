@@ -4,6 +4,7 @@
 {% import "messages.html" as messages %}
 {% import "fields.html" as fields %}
 {% import "articles.html" as articles %}
+{% import "links.html" as links %}
 
 {#- The component guide (development builds only). Every section's id is
     the anchor of its entry in docs/ui-components.md; a test keeps the two
@@ -769,6 +770,33 @@
   {% call sources::knowledge_link("#knowledge-link", "Mehr dazu im Steuerwissen: Gewinn in der Einnahmenüberschussrechnung") %}{% endcall %}
 </section>
 
+<section class="specimen" id="summary-link" aria-labelledby="summary-link-name">
+  <h2 class="specimen-name" id="summary-link-name" lang="en">Summary link</h2>
+  {% call links::summary_link("#summary-link") %}{% endcall %}
+</section>
+
+<section class="specimen" id="print-actions" aria-labelledby="print-actions-name">
+  <h2 class="specimen-name" id="print-actions-name" lang="en">Print actions</h2>
+  <div class="print-actions">
+    <button class="button" type="button" data-print hidden>
+      <span class="icon icon-print" aria-hidden="true"></span>
+      Drucken oder als PDF speichern
+    </button>
+    <p class="muted">Drucken geht auch mit Strg+P (am Mac ⌘+P). Als Drucker „Als PDF speichern“ wählen, um eine Datei zu erhalten.</p>
+  </div>
+</section>
+
+<section class="specimen" id="data-code" aria-labelledby="data-code-name">
+  <h2 class="specimen-name" id="data-code-name" lang="en">Data code</h2>
+  <dl class="entry-values">
+    <div>
+      <dt>Prüfcode</dt>
+      <dd><span class="data-code">3F9A 07C2</span>
+        <span class="muted">Ändert sich bei jeder gespeicherten Änderung. Zwei Ausdrucke mit demselben Prüfcode beruhen auf denselben Angaben.</span></dd>
+    </div>
+  </dl>
+</section>
+
 <section class="specimen" id="reasons-list" aria-labelledby="reasons-list-name">
   <h2 class="specimen-name" id="reasons-list-name" lang="en">Reasons list</h2>
   {% call messages::status_panel("warning", "Noch keine Berechnung möglich", id = "reasons") %}
@@ -911,7 +939,7 @@
         </tr>
       </thead>
       <tbody>
-        {% for (name, meaning) in [("calendar", "Kalender öffnen"), ("help", "zur Erklärung"), ("history", "zum Verlauf"), ("keyboard", "Tastenübersicht"), ("row-insert", "Zeile einfügen"), ("row-remove", "Zeile entfernen"), ("undo", "rückgängig"), ("redo", "wiederholen"), ("status-success", "Ton success"), ("status-warning", "Ton warning"), ("status-danger", "Ton danger"), ("status-neutral", "Ton neutral"), ("theme-system", "Darstellung wie das System"), ("theme-light", "helle Darstellung"), ("theme-dark", "dunkle Darstellung")] %}
+        {% for (name, meaning) in [("calendar", "Kalender öffnen"), ("help", "zur Erklärung"), ("history", "zum Verlauf"), ("keyboard", "Tastenübersicht"), ("print", "drucken"), ("row-insert", "Zeile einfügen"), ("row-remove", "Zeile entfernen"), ("undo", "rückgängig"), ("redo", "wiederholen"), ("status-success", "Ton success"), ("status-warning", "Ton warning"), ("status-danger", "Ton danger"), ("status-neutral", "Ton neutral"), ("theme-system", "Darstellung wie das System"), ("theme-light", "helle Darstellung"), ("theme-dark", "dunkle Darstellung")] %}
         <tr>
           <td><span class="icon icon-{{ name }}" aria-hidden="true"></span></td>
           <td><code>icon-{{ name }}</code></td>
@@ -922,4 +950,5 @@
     </table>
   </div>
 </section>
+<script type="module" src="/static/js/print-button.js"></script>
 {% endblock %}

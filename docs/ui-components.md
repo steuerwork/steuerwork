@@ -96,6 +96,7 @@ Never use toasts, messages that disappear on their own, modal alerts or `role="a
 | A calculation's lines and its total | [Calculation table](#calculation-table) | totals |
 | How large amounts are next to each other | [Bar](#bar) beside each amount | a chart without the numbers, colour as good or bad |
 | Many like values to enter or change (payments, later assets, trips) | [Editable table](#editable-table) | one form per value |
+| Which version of a case's data a printout shows | [Data code](#data-code) | a print date alone, a version number |
 | How a result was reached, step by step with sources | [Calculation trace](#calculation-trace) | prose |
 | A link to a law or other official text | [Legal reference](#legal-reference) | a bare link |
 | Items that each have a state and a link (questions and answers) | [Status list](#status-list) | a table |
@@ -290,6 +291,16 @@ For an action that destroys or cancels data and can't simply be undone: „Eintr
 **Pattern** · a plain `<a>` · `entry.html`, `entry_correct.html`, `entries_import.html`
 
 Cancel and secondary destinations („Abbrechen“, „Stornieren“ on the entry page, which leads to the confirmation). In an [action row](#action-row) it comes after the buttons. The way back one level is a [back link](#back-link) at the top instead.
+
+### Print actions
+
+**Page-specific** · `div.print-actions`, `button[data-print]`, `ui/src/print-button.ts` · `summary.html`
+
+The summary's print button with the way to print without it. The button („Drucken oder als PDF speichern“, with the print icon) is `hidden` in the HTML; `static/js/print-button.js` shows it and opens the browser's print dialog, where the page can also be saved as a PDF. The muted sentence under it says how to print with the keyboard, so the page is usable without the script.
+
+- A primary-styled button, since printing is what the page is for; it is not a form submit.
+- Hidden in print, like the navigation, the theme switch, the back link, the [summary link](#summary-link) and the link in the [case context](#case-context).
+- Print itself: always the light tokens on white, `@page` margins of 15 mm, table headers repeat on each page, totals print once at the end, rows and short cards are not split (long lists may run on), icons and bars keep their colour.
 
 ### Icon button
 
@@ -621,7 +632,7 @@ renders:
 
 ### Month chart
 
-**Page-specific** · `table.months` in `div.table-scroll.months-region`, `.swatch` · `calculation.html`
+**Partial** · `templates/month_chart.html`, `table.months` in `div.table-scroll.months-region`, `.swatch` · `calculation.html`, `summary.html`
 
 The year's receipts and expenses per month, so a layman sees at a glance when money came in and went out: a [data table](#data-table) with one row per month, January to December, the month as row header and one column per series. Each cell holds the amount (or „keine“) and a [bar](#bar) below it; all bars share one scale, the largest monthly sum of either series. The footer row „Jahr“ repeats the engine's sums.
 
@@ -635,11 +646,11 @@ The year's receipts and expenses per month, so a layman sees at a glance when mo
 
 **Partial** · `templates/entry_values.html`, `dl.entry-values` · `entry.html`, `entry_cancel.html`, `entry_correct.html`
 
-The fields of one object as label–value pairs, label above the value on narrow screens and beside it from 40 rem. Empty optional values read „keine“. Use it to show one record (before correcting, cancelling or confirming). For several records use a table; for one or two values, a sentence.
+The fields of one object as label–value pairs, label above the value on narrow screens and beside it from 40 rem. Empty optional values read „keine“. The partial shows an entry; the case facts and the source of each rule on the summary write out `dl.entry-values` with their own pairs (`dl.source-values` adds the spacing inside a trace step). Use it to show one record (before correcting, cancelling or confirming). For several records use a table; for one or two values, a sentence.
 
 ### Data table
 
-**Pattern** · `table` with `th scope`, `.numeric`, inside a [scroll region](#table-scroll-region) · `entry.html` (`.history`), `entries_import.html` (`.import-preview`)
+**Pattern** · `table` with `th scope`, `.numeric`, inside a [scroll region](#table-scroll-region) · `entry.html` (`.history`), `entries_import.html` (`.import-preview`), `summary.html` (`.summary-list`)
 
 A native table for reading and comparing rows.
 
@@ -659,9 +670,9 @@ Lets a table wider than the screen scroll on its own instead of the page. The re
 
 ### Calculation table
 
-**Page-specific** · `table.calculation` · `calculation.html`
+**Partial** · `templates/result_table.html`, `table.calculation` · `calculation.html`, `summary.html`
 
-A data table of result lines with a `tfoot` total row, set apart by weight and a strong rule, not by colour. Each line's label links to its step in the [calculation trace](#calculation-trace); line details sit in a `span.muted` after the label, and a [bar](#bar) under them pictures the amount. Use it for every engine result; its numbers come only from the server's calculation.
+A data table of result lines with a `tfoot` total row, set apart by weight and a strong rule, not by colour. Each line's label links to its step in the [calculation trace](#calculation-trace); line details sit in a `span.muted` after the label, and a [bar](#bar) under them pictures the amount. Use it for every engine result; its numbers come only from the server's calculation. Include the partial where a page has `result`, the calculation's breakdown; a page that includes it also lists the trace steps under the same ids, so the links land.
 
 ### Editable table
 
@@ -679,9 +690,11 @@ Parts that belong to it and are not used elsewhere: column headings with [icon l
 
 ### Calculation trace
 
-**Page-specific** · `ol.trace`, `.trace-source`, `details.payments`, `.payment-meta` · `calculation.html`
+**Pattern** · `ol.trace`, `.trace-source`, `details.payments`, `.payment-meta` · `calculation.html`, `summary.html`
 
 How a result came about, always visible: an ordered list of steps, each with an id the result table links to (the step reached that way is marked), its amount, an explanation and its source line: citation, rule id and version, and a [legal reference](#legal-reference) to the snapshot the rule rests on. A step that adds up payments has a [disclosure](#disclosure) („2 Einnahmen anzeigen“) with a table of exactly those payments, by payment date: the description linking to the entry, date and Beleg-Nr. on a muted line under it, the amount, and the step's sum as the footer. Use it for every calculated result. The steps and sums come from the engine; the page never writes steps of its own.
+
+On the [summary](#print-actions) the same list shows, per step, the citation, rule, the source's full address as link text and the SHA-256 of its snapshot as a `dl.source-values`, without the payments (the summary lists them in tables of their own).
 
 ### Legal reference
 
@@ -720,6 +733,29 @@ A link to an [article](#article) of SteuerWork's own, behind the help icon: „M
 - Link an article only where it explains the item; one link per article on a page, not one per step.
 - It stays on this server, so it needs no „externer Link“. Legal texts are [legal references](#legal-reference) instead.
 
+### Summary link
+
+**Partial** · `links::summary_link(url)` in `templates/links.html`, `p.summary-link` · `dashboard.html`, `calculation.html`
+
+The way to a case's summary for printing, behind the print icon: „Zusammenfassung zum Ausdrucken“.
+
+```askama
+{% import "links.html" as links %}
+{% call links::summary_link(summary_url) %}{% endcall %}
+```
+
+- On pages that show the case's figures: its overview (under the figures) and the calculation (under the lead). Not in the main navigation.
+- Hidden in print.
+
+### Data code
+
+**Page-specific** · `span.data-code` in a [value list](#value-list) · `summary.html`
+
+A short code („3F9A 07C2“) that tells versions of a case's data apart on paper: it changes with every saved answer, entry, correction or cancellation and with the rules of the year, so two printouts with the same code rest on the same data. Bold monospace, never broken across lines, followed by a muted sentence that says exactly that.
+
+- It is the first 32 bits of a SHA-256 over what the page rests on. It identifies; it is no signature and proves nothing about who made the printout.
+- Don't call it a version number: it doesn't count up.
+
 ### Reasons list
 
 **Pattern** · `ul.reasons` · `calculation.html`, `entries_import.html`
@@ -730,7 +766,7 @@ The reasons something is blocked, inside the status panel that says so: one reas
 
 **Page-specific** · `ol.answer-list`, the value in `span.muted` · `interview.html`
 
-An ordered list of items that each have a link, a value and a [status tag](#status-tag): the interview's questions with their answers. Use it where order matters and each item leads to its own page. For the steps of a whole case use the [task list](#task-list).
+An ordered list of items that each have a link, a value and a [status tag](#status-tag): the interview's questions with their answers. On the summary the items have no link, since it is made for paper. Use it where order matters and each item leads to its own page. For the steps of a whole case use the [task list](#task-list).
 
 ### Step navigation
 
@@ -832,6 +868,7 @@ Icons are SVG files of their own in `static/icons/`, never inline SVG (a test fa
 | help | `help.svg` | `icon-help` | go to the explanation of this item | column headings of the editable table, knowledge links |
 | history | `history.svg` | `icon-history` | go to the versions of a record | row headers of saved payments |
 | keyboard | `keyboard.svg` | `icon-keyboard` | keyboard reference | „Tastatur“ summary of the editable table |
+| print | `print.svg` | `icon-print` | print or save as PDF | print button, summary link |
 | row-insert | `row-insert.svg` | `icon-row-insert` | insert an empty row | toolbar „Zeilen“ |
 | row-remove | `row-remove.svg` | `icon-row-remove` | remove an unsaved row | toolbar „Zeilen“ |
 | undo | `undo.svg` | `icon-undo` | undo the last change | toolbar „Zeilen“ |

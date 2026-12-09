@@ -153,6 +153,10 @@ main:focus {
   --icon: url("/static/icons/keyboard.svg");
 }
 
+.icon-print {
+  --icon: url("/static/icons/print.svg");
+}
+
 .icon-status-success {
   --icon: url("/static/icons/status-success.svg");
 }
@@ -908,7 +912,8 @@ input[aria-invalid="true"] {
 }
 
 /* A link to an article from another page, behind the help icon. */
-.knowledge-link {
+.knowledge-link,
+.summary-link {
   display: flex;
   align-items: baseline;
   gap: var(--sw-space-8);
@@ -1523,6 +1528,53 @@ table.months thead th {
 
 .trace-source {
   color: var(--sw-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The summary of a case: its print button, its payment lists, and the
+   code that tells printouts apart. */
+.print-actions {
+  margin-block-end: var(--sw-space-24);
+}
+
+.print-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sw-space-8);
+}
+
+.print-actions p {
+  margin-block: var(--sw-space-8) 0;
+}
+
+.summary-list tbody th {
+  font-weight: var(--sw-font-weight-regular);
+}
+
+.summary-list .date {
+  white-space: nowrap;
+}
+
+.summary-list tfoot th,
+.summary-list tfoot td {
+  font-weight: var(--sw-font-weight-bold);
+}
+
+.data-code {
+  font-family: var(--sw-font-mono);
+  font-weight: var(--sw-font-weight-bold);
+  white-space: nowrap;
+}
+
+.data-code + .muted {
+  display: block;
+}
+
+.source-values {
+  margin-block: var(--sw-space-8) 0;
+}
+
+.source-values .hash {
   overflow-wrap: anywhere;
 }
 
@@ -2252,16 +2304,67 @@ html:has(.entry-table) {
 }
 
 @media print {
+  @page {
+    margin: 15mm;
+  }
+
   .skip-link,
   .mainnav,
   .theme-switch,
-  .question-nav {
+  .question-nav,
+  .back-link,
+  .print-actions,
+  .summary-link,
+  .case-context a {
     display: none;
+  }
+
+  /* Dark text on white, whatever the theme on screen: print always
+     uses the light tokens. */
+  body {
+    background: var(--sw-surface);
   }
 
   .card {
     box-shadow: none;
     border: 1px solid var(--sw-border);
+  }
+
+  /* Tables print whole instead of in their scroll region; their header
+     repeats on every page, and a row or a total is never split. */
+  .table-scroll {
+    overflow: visible;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  /* A total belongs once, at the end, not at the foot of every page. */
+  tfoot {
+    display: table-row-group;
+  }
+
+  /* Short cards stay on one page; long lists may run on. */
+  .card:not(.summary-list, :has(.trace, .answer-list)),
+  tr,
+  .totals,
+  .notice,
+  .status-panel,
+  .trace > li,
+  .answer-list > li {
+    break-inside: avoid;
+  }
+
+  h1,
+  h2 {
+    break-after: avoid;
+  }
+
+  /* Icons are masks over a background, which browsers leave out of
+     print unless told otherwise. */
+  .icon {
+    print-color-adjust: exact;
   }
 
   .article-period {

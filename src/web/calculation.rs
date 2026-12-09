@@ -46,13 +46,13 @@ pub(super) struct Bar {
 }
 
 /// One line of the result table.
-struct Line {
-    label: &'static str,
+pub(super) struct Line {
+    pub(super) label: &'static str,
     /// The id of the line's step in the trace.
-    step: &'static str,
-    detail: String,
-    amount: String,
-    bar: Bar,
+    pub(super) step: &'static str,
+    pub(super) detail: String,
+    pub(super) amount: String,
+    pub(super) bar: Bar,
 }
 
 /// German month names, January first, with the abbreviations shown on
@@ -74,61 +74,64 @@ const MONTHS: [(&str, &str); 12] = [
 
 /// One month of the chart: what came in and what went out, `None` for
 /// nothing, with bars to the scale of the largest month.
-struct Month {
-    name: &'static str,
-    short: &'static str,
-    receipts: Option<String>,
-    expenses: Option<String>,
-    receipts_bar: Bar,
-    expenses_bar: Bar,
+pub(super) struct Month {
+    pub(super) name: &'static str,
+    pub(super) short: &'static str,
+    pub(super) receipts: Option<String>,
+    pub(super) expenses: Option<String>,
+    pub(super) receipts_bar: Bar,
+    pub(super) expenses_bar: Bar,
 }
 
 /// One payment a step counted, as listed under the step.
-struct Payment {
-    date: String,
-    title: String,
+pub(super) struct Payment {
+    pub(super) date: String,
+    pub(super) title: String,
     /// The document number, when there is also a description to show.
-    reference: Option<String>,
-    url: String,
-    amount: String,
+    pub(super) reference: Option<String>,
+    pub(super) url: String,
+    pub(super) amount: String,
 }
 
 /// One step of the trace.
-struct TraceStep {
+pub(super) struct TraceStep {
     /// The anchor the result table links to.
-    id: &'static str,
-    title: &'static str,
-    amount: String,
-    explanation: String,
-    citation: &'static str,
-    rule_id: &'static str,
-    rule_version: u32,
-    source_title: &'static str,
-    source_url: &'static str,
-    source_publisher: &'static str,
-    retrieved: String,
+    pub(super) id: &'static str,
+    pub(super) title: &'static str,
+    pub(super) amount: String,
+    pub(super) explanation: String,
+    pub(super) citation: &'static str,
+    pub(super) rule_id: &'static str,
+    pub(super) rule_version: u32,
+    pub(super) source_title: &'static str,
+    pub(super) source_url: &'static str,
+    pub(super) source_publisher: &'static str,
+    pub(super) retrieved: String,
+    /// SHA-256 of the source text the rule rests on, as recorded.
+    pub(super) snapshot_sha256: &'static str,
     /// The payments the step adds up, by payment date; empty for the
     /// profit and when there were none.
-    payments: Vec<Payment>,
+    pub(super) payments: Vec<Payment>,
     /// What opens the list: „2 Einnahmen anzeigen“.
-    payments_summary: String,
+    pub(super) payments_summary: String,
 }
 
-struct Breakdown {
-    lines: [Line; 2],
-    total_label: &'static str,
-    total: String,
-    total_bar: Bar,
-    trace: Vec<TraceStep>,
+/// The engine's result as the calculation page and the summary show it.
+pub(super) struct Breakdown {
+    pub(super) lines: [Line; 2],
+    pub(super) total_label: &'static str,
+    pub(super) total: String,
+    pub(super) total_bar: Bar,
+    pub(super) trace: Vec<TraceStep>,
     /// The help articles that explain the trace's rules, each once: link
     /// and title.
-    articles: Vec<(String, &'static str)>,
+    pub(super) articles: Vec<(String, &'static str)>,
     /// Receipts and expenses per month; `None` without any payment.
-    months: Option<Vec<Month>>,
+    pub(super) months: Option<Vec<Month>>,
     /// The year's sums, under the months.
-    receipts_total: String,
-    expenses_total: String,
-    assumptions: Vec<&'static str>,
+    pub(super) receipts_total: String,
+    pub(super) expenses_total: String,
+    pub(super) assumptions: Vec<&'static str>,
 }
 
 #[derive(Template)]
@@ -137,6 +140,7 @@ struct Page {
     shell: Shell,
     year: Option<TaxYear>,
     entries_url: String,
+    summary_url: String,
     /// Some reason rules the case out, not just something still to do.
     unsupported: bool,
     reasons: Vec<Reason>,
@@ -177,6 +181,7 @@ pub(super) async fn show(
         shell: Shell::new(Nav::Calculation, theme, &uri).with_case(&case),
         year: case.tax_year,
         entries_url,
+        summary_url: super::summary::url(case.id),
         unsupported,
         reasons,
         result,
@@ -293,7 +298,11 @@ fn entries_detail(count: usize, kind: &str) -> String {
 /// them. These are the engine's inputs for that step: it sums the
 /// uncancelled entries of the kind, and calculates only when all of them
 /// were paid in the tax year.
-fn payments(case: CaseId, current: &[entries::Current], kind: EntryKind) -> Vec<Payment> {
+pub(super) fn payments(
+    case: CaseId,
+    current: &[entries::Current],
+    kind: EntryKind,
+) -> Vec<Payment> {
     current
         .iter()
         .filter(|current| !current.version.cancelled && current.version.entry.kind == kind)
@@ -373,7 +382,11 @@ fn months(
     )
 }
 
-fn breakdown(case: CaseId, calculation: &Calculation, current: &[entries::Current]) -> Breakdown {
+pub(super) fn breakdown(
+    case: CaseId,
+    calculation: &Calculation,
+    current: &[entries::Current],
+) -> Breakdown {
     let year = calculation.year;
     let receipts = calculation.receipts;
     let expenses = calculation.expenses;
@@ -435,6 +448,7 @@ fn breakdown(case: CaseId, calculation: &Calculation, current: &[entries::Curren
                 source_publisher: super::publisher(step.rule.source.url)
                     .unwrap_or("externe Seite"),
                 retrieved: german::format_date(step.rule.source.retrieved),
+                snapshot_sha256: step.rule.source.snapshot_sha256,
                 payments,
                 payments_summary,
             }

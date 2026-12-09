@@ -80,7 +80,7 @@ fn the_catalogue_is_read_as_expected() {
     assert!(!components.contains(&"inventory".to_owned()));
 
     let icons = inventory_icons();
-    assert_eq!(icons.len(), 15, "{icons:?}");
+    assert_eq!(icons.len(), 16, "{icons:?}");
     assert!(icons.contains(&"theme-dark"));
 }
 

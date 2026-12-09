@@ -108,6 +108,7 @@ struct Page {
     metrics: [Metric; 3],
     /// The calculation's month chart, when there is one.
     months_url: Option<String>,
+    summary_url: String,
     /// The article that explains the EÜR: link and title.
     article: Option<(String, &'static str)>,
 }
@@ -181,6 +182,7 @@ pub(super) async fn show(
         metrics: metrics(&outcome, &counted, recorded),
         months_url: matches!(outcome, Outcome::Calculated(_))
             .then(|| format!("{}#months-title", calculation::url(case.id))),
+        summary_url: super::summary::url(case.id),
         article,
     })
 }

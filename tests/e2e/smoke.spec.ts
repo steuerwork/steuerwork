@@ -96,7 +96,9 @@ test("print is always light", async ({ page }) => {
   await page.goto("/");
   await chooseTheme(page, "Dunkel");
   await page.emulateMedia({ media: "print" });
-  expect(await canvas(page)).toBe(CANVAS.light);
+  // White paper with the light theme's text, not the tinted canvas.
+  expect(await canvas(page)).toBe("rgb(255, 255, 255)");
+  expect(await page.locator("body").evaluate((body) => getComputedStyle(body).color)).toBe("rgb(23, 33, 58)");
 });
 
 test("keyboard reaches content and the theme switcher", async ({ page }) => {

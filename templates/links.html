@@ -1,0 +1,12 @@
+{#- Links to other views of a case. See "Summary link" in
+    docs/ui-components.md.
+
+    Import with `{% import "links.html" as links %}`. -#}
+
+{#- The way to the case's summary for printing, behind the print icon. -#}
+{% macro summary_link(url) -%}
+<p class="summary-link">
+  <span class="icon icon-print" aria-hidden="true"></span>
+  <a href="{{ url }}">Zusammenfassung zum Ausdrucken</a>
+</p>
+{%- endmacro %}

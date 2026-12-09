@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "sources.html" as sources %}
 {% import "messages.html" as messages %}
+{% import "links.html" as links %}
 
 {% block title %}Berechnung{% endblock %}
 
@@ -11,6 +12,7 @@
   für das Steuerjahr {{ year }}{% endif %}, berechnet aus den erfassten
   <a href="{{ entries_url }}">Einnahmen und Ausgaben</a>.
 </p>
+{% call links::summary_link(summary_url) %}{% endcall %}
 
 <section class="card notice" aria-labelledby="scope-title">
   <h2 id="scope-title">Vorschau: nur der Gewinn</h2>

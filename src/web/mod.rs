@@ -15,6 +15,7 @@ mod interview;
 mod interview_text;
 mod knowledge;
 mod security;
+mod summary;
 mod theme;
 
 pub use security::Origins;
@@ -156,6 +157,7 @@ pub fn router(origins: Origins, state: AppState) -> Router {
             get(corrections::cancel_form).post(corrections::cancel),
         )
         .route("/cases/{case}/calculation", get(calculation::show))
+        .route("/cases/{case}/summary", get(summary::show))
         .route(knowledge::INDEX_PATH, get(knowledge::index))
         .route("/knowledge/{article}", get(knowledge::show))
         .route("/theme", post(theme::choose))
