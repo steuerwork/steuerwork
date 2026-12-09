@@ -786,6 +786,11 @@
   </div>
 </section>
 
+<section class="specimen" id="download-link" aria-labelledby="download-link-name">
+  <h2 class="specimen-name" id="download-link-name" lang="en">Download link</h2>
+  {% call links::download_link("#download-link", "Zahlungen als Tabelle herunterladen (CSV)", "Zum Öffnen in Excel oder LibreOffice Calc und für die Steuerberatung.") %}{% endcall %}
+</section>
+
 <section class="specimen" id="data-code" aria-labelledby="data-code-name">
   <h2 class="specimen-name" id="data-code-name" lang="en">Data code</h2>
   <dl class="entry-values">
@@ -939,7 +944,7 @@
         </tr>
       </thead>
       <tbody>
-        {% for (name, meaning) in [("calendar", "Kalender öffnen"), ("help", "zur Erklärung"), ("history", "zum Verlauf"), ("keyboard", "Tastenübersicht"), ("print", "drucken"), ("row-insert", "Zeile einfügen"), ("row-remove", "Zeile entfernen"), ("undo", "rückgängig"), ("redo", "wiederholen"), ("status-success", "Ton success"), ("status-warning", "Ton warning"), ("status-danger", "Ton danger"), ("status-neutral", "Ton neutral"), ("theme-system", "Darstellung wie das System"), ("theme-light", "helle Darstellung"), ("theme-dark", "dunkle Darstellung")] %}
+        {% for (name, meaning) in [("calendar", "Kalender öffnen"), ("download", "Datei herunterladen"), ("help", "zur Erklärung"), ("history", "zum Verlauf"), ("keyboard", "Tastenübersicht"), ("print", "drucken"), ("row-insert", "Zeile einfügen"), ("row-remove", "Zeile entfernen"), ("undo", "rückgängig"), ("redo", "wiederholen"), ("status-success", "Ton success"), ("status-warning", "Ton warning"), ("status-danger", "Ton danger"), ("status-neutral", "Ton neutral"), ("theme-system", "Darstellung wie das System"), ("theme-light", "helle Darstellung"), ("theme-dark", "dunkle Darstellung")] %}
         <tr>
           <td><span class="icon icon-{{ name }}" aria-hidden="true"></span></td>
           <td><code>icon-{{ name }}</code></td>

@@ -10,6 +10,7 @@ mod corrections;
 mod dashboard;
 mod entries;
 mod entry_table;
+mod export;
 mod import;
 mod interview;
 mod interview_text;
@@ -158,6 +159,7 @@ pub fn router(origins: Origins, state: AppState) -> Router {
         )
         .route("/cases/{case}/calculation", get(calculation::show))
         .route("/cases/{case}/summary", get(summary::show))
+        .route("/cases/{case}/payments.csv", get(export::payments))
         .route(knowledge::INDEX_PATH, get(knowledge::index))
         .route("/knowledge/{article}", get(knowledge::show))
         .route("/theme", post(theme::choose))

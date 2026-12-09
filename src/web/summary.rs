@@ -60,6 +60,8 @@ struct Page {
     code: String,
     overview_url: String,
     calculation_url: String,
+    /// The CSV file of the payments, when there is any.
+    payments_csv_url: Option<String>,
     /// Some reason rules the case out, not just something still to do.
     unsupported: bool,
     reasons: Vec<Reason>,
@@ -133,9 +135,13 @@ pub(super) async fn show(
         label: case.label.as_str().to_owned(),
         year: case.tax_year,
         version: crate::VERSION,
-        code: data_code(case.tax_year, &answers, &current),
+        code: {
+            let code = data_code(case.tax_year, &answers, &current);
+            format!("{} {}", &code[..4], &code[4..])
+        },
         overview_url: super::dashboard::url(case.id),
         calculation_url: calculation::url(case.id),
+        payments_csv_url: (!counted.is_empty()).then(|| super::export::payments_url(case.id)),
         unsupported,
         reasons,
         calculated: result.is_some(),
@@ -167,9 +173,10 @@ pub(super) async fn show(
 /// cancellation is a new version) or a rule of the year. Two printouts
 /// with the same code rest on the same data.
 ///
-/// The first 32 bits of a SHA-256, shown as two groups of four hex
-/// digits. It tells versions of one case apart; it is no signature.
-fn data_code(year: Option<TaxYear>, answers: &Answers, current: &[Current]) -> String {
+/// The first 32 bits of a SHA-256 as eight hex digits, which the page
+/// shows as two groups of four. It tells versions of one case apart; it
+/// is no signature.
+pub(super) fn data_code(year: Option<TaxYear>, answers: &Answers, current: &[Current]) -> String {
     let mut hasher = Sha256::new();
     let mut line = |text: &str| {
         hasher.update(text.as_bytes());
@@ -206,10 +213,9 @@ fn data_code(year: Option<TaxYear>, answers: &Answers, current: &[Current]) -> S
         line(&format!("entry {id} {number}"));
     }
     let digest = hasher.finalize();
-    let hex: String = digest
+    digest
         .iter()
         .take(4)
         .map(|byte| format!("{byte:02X}"))
-        .collect();
-    format!("{} {}", &hex[..4], &hex[4..])
+        .collect()
 }

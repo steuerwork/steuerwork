@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "links.html" as links %}
 {% import "messages.html" as messages %}
 
 {% block title %}Zusammenfassung{% endblock %}
@@ -19,6 +20,10 @@
   </button>
   <p class="muted">Drucken geht auch mit Strg+P (am Mac ⌘+P). Als Drucker „Als PDF speichern“ wählen, um eine Datei zu erhalten.</p>
 </div>
+
+{% if let Some(url) = payments_csv_url %}
+{% call links::download_link(url, "Zahlungen als Tabelle herunterladen (CSV)", "Zum Öffnen in Excel oder LibreOffice Calc und für die Steuerberatung. Ausgaben stehen mit Minuszeichen, so ergibt die Summe der Spalte Betrag Einnahmen minus Ausgaben.") %}{% endcall %}
+{% endif %}
 
 <section class="card" aria-labelledby="facts-title">
   <h2 id="facts-title">Steuerfall</h2>

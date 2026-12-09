@@ -113,6 +113,26 @@ test("the code changes with every saved change", async ({ page }) => {
   await expect(page.getByRole("table", { name: "Ausgaben", exact: true }).getByRole("row", { name: "Summe" })).toContainText("1.020,00 €");
 });
 
+test("the payments download as a CSV file named after the code", async ({ page }) => {
+  await calculatedCase(page);
+  await openSummary(page);
+  const shown = (await code(page))?.replace(" ", "");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Zahlungen als Tabelle herunterladen (CSV)" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe(`zahlungen-2026-${shown}.csv`);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk as Buffer);
+  expect(Buffer.concat(chunks).toString("utf8")).toBe(
+    "\uFEFFZahlungsdatum;Einnahme/Ausgabe;Beschreibung;Beleg-Nr.;Betrag\r\n" +
+      "03.02.2026;Einnahme;Honorar Februar;;3000,00\r\n" +
+      "10.05.2026;Ausgabe;Laptop;;-1000,00\r\n" +
+      "20.11.2026;Einnahme;Honorar November;;500,00\r\n",
+  );
+});
+
 test("a case without a result says why and lists what is recorded", async ({ page }) => {
   await newCase(page);
   await enter(page, [["03.02.2026", "100", "Honorar"]]);
@@ -133,6 +153,7 @@ test("print leaves out navigation and controls but keeps the case", async ({ pag
     page.getByRole("navigation", { name: "Hauptnavigation" }),
     page.getByRole("link", { name: "Zurück zur Übersicht" }),
     page.getByRole("button", { name: "Drucken oder als PDF speichern" }),
+    page.getByRole("link", { name: "Zahlungen als Tabelle herunterladen (CSV)" }),
     page.getByRole("link", { name: "Alle Steuerfälle" }),
   ]) {
     await expect(hidden).toBeHidden();

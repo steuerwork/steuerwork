@@ -141,6 +141,10 @@ main:focus {
   --icon: url("/static/icons/calendar.svg");
 }
 
+.icon-download {
+  --icon: url("/static/icons/download.svg");
+}
+
 .icon-help {
   --icon: url("/static/icons/help.svg");
 }
@@ -913,7 +917,8 @@ input[aria-invalid="true"] {
 
 /* A link to an article from another page, behind the help icon. */
 .knowledge-link,
-.summary-link {
+.summary-link,
+.download-link p:first-child {
   display: flex;
   align-items: baseline;
   gap: var(--sw-space-8);
@@ -1545,6 +1550,14 @@ table.months thead th {
 
 .print-actions p {
   margin-block: var(--sw-space-8) 0;
+}
+
+.download-link {
+  margin-block-end: var(--sw-space-24);
+}
+
+.download-link p {
+  margin-block: 0 var(--sw-space-8);
 }
 
 .summary-list tbody th {
@@ -2315,6 +2328,7 @@ html:has(.entry-table) {
   .back-link,
   .print-actions,
   .summary-link,
+  .download-link,
   .case-context a {
     display: none;
   }

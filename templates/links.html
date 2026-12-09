@@ -1,7 +1,19 @@
-{#- Links to other views of a case. See "Summary link" in
+{#- Links to other views of a case. See "Summary link" and "Download link" in
     docs/ui-components.md.
 
     Import with `{% import "links.html" as links %}`. -#}
+
+{#- A file to download, behind the download icon: the link, and one
+    sentence on what the file is for. -#}
+{% macro download_link(url, label, hint) -%}
+<div class="download-link">
+  <p>
+    <span class="icon icon-download" aria-hidden="true"></span>
+    <a href="{{ url }}" download>{{ label }}</a>
+  </p>
+  <p class="muted">{{ hint }}</p>
+</div>
+{%- endmacro %}
 
 {#- The way to the case's summary for printing, behind the print icon. -#}
 {% macro summary_link(url) -%}

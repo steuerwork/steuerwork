@@ -32,6 +32,7 @@ macro_rules! icons {
 
 const ICONS: &[Asset] = icons![
     "calendar",
+    "download",
     "help",
     "history",
     "keyboard",

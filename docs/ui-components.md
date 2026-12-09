@@ -747,6 +747,21 @@ The way to a case's summary for printing, behind the print icon: „Zusammenfass
 - On pages that show the case's figures: its overview (under the figures) and the calculation (under the lead). Not in the main navigation.
 - Hidden in print.
 
+### Download link
+
+**Partial** · `links::download_link(url, label, hint)` in `templates/links.html`, `div.download-link` · `summary.html`
+
+A file to take away, behind the download icon: the link names what is in the file and its format („Zahlungen als Tabelle herunterladen (CSV)“), and a muted sentence under it says what the file is for.
+
+```askama
+{% import "links.html" as links %}
+{% call links::download_link(payments_csv_url, "Zahlungen als Tabelle herunterladen (CSV)", "Zum Öffnen in Excel oder LibreOffice Calc …") %}{% endcall %}
+```
+
+- A link with the `download` attribute, not a button: it fetches a file and changes nothing. The server sends the file as an attachment as well, so it works the same without the attribute.
+- Only when the file has content; the summary leaves it out for a case without payments.
+- Hidden in print.
+
 ### Data code
 
 **Page-specific** · `span.data-code` in a [value list](#value-list) · `summary.html`
@@ -865,6 +880,7 @@ Icons are SVG files of their own in `static/icons/`, never inline SVG (a test fa
 | Icon | File | Class | Meaning | Used in |
 |---|---|---|---|---|
 | calendar | `calendar.svg` | `icon-calendar` | open the calendar for a date | date cells of the editable table (script) |
+| download | `download.svg` | `icon-download` | download a file | download link |
 | help | `help.svg` | `icon-help` | go to the explanation of this item | column headings of the editable table, knowledge links |
 | history | `history.svg` | `icon-history` | go to the versions of a record | row headers of saved payments |
 | keyboard | `keyboard.svg` | `icon-keyboard` | keyboard reference | „Tastatur“ summary of the editable table |
