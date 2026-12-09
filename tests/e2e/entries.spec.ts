@@ -43,8 +43,12 @@ const historyLink = (page: Page, description: string) =>
 
 /** Saves one payment through the first empty row of the table. */
 async function addEntry(page: Page, kind: Kind, date: string, amount: string, description: string) {
-  await fillEntry(page, kind, date, amount, description, await firstNewRow(page));
+  const row = await firstNewRow(page);
+  await fillEntry(page, kind, date, amount, description, row);
   await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+  // Only the page after this save has one more saved row; the heading
+  // alone may still be the previous save's.
+  await expect(savedRows(page)).toHaveCount(row);
   await expect(page.getByRole("heading", { name: "1 neue Zahlung gespeichert" })).toBeVisible();
 }
 

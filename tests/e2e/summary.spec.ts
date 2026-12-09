@@ -34,8 +34,10 @@ async function answerFitting(page: Page) {
 /** Enters payments as [date, amount, description] on the entries page. */
 async function enter(page: Page, rows: [string, string, string][]) {
   await page.getByRole("navigation", { name: "Hauptnavigation" }).getByRole("link", { name: "Einnahmen und Ausgaben" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Einnahmen und Ausgaben");
   // The first empty row comes after the saved payments.
-  const saved = await page.locator("table.entry-table tbody tr:has(th a)").count();
+  const savedRows = page.locator("table.entry-table tbody tr:has(th a)");
+  const saved = await savedRows.count();
   for (const [index, [date, amount, description]] of rows.entries()) {
     const row = saved + index + 1;
     await page.getByRole("textbox", { name: `Zahlungsdatum, Zeile ${row}`, exact: true }).fill(date);
@@ -43,6 +45,7 @@ async function enter(page: Page, rows: [string, string, string][]) {
     await page.getByRole("textbox", { name: `Beschreibung, Zeile ${row}`, exact: true }).fill(description);
   }
   await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+  await expect(savedRows).toHaveCount(saved + rows.length);
   await expect(page.getByRole("heading", { name: rows.length === 1 ? "1 neue Zahlung gespeichert" : `${rows.length} neue Zahlungen gespeichert` })).toBeVisible();
 }
 

@@ -32,12 +32,17 @@ async function answerFitting(page: Page) {
 }
 
 async function addEntry(page: Page, kind: "Einnahme" | "Ausgabe", date: string, amount: string, description: string) {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Einnahmen und Ausgaben");
   // The first empty row comes after the saved payments.
-  const row = (await page.locator("table.entry-table tbody tr:has(th a)").count()) + 1;
+  const saved = page.locator("table.entry-table tbody tr:has(th a)");
+  const row = (await saved.count()) + 1;
   await page.getByRole("textbox", { name: `Zahlungsdatum, Zeile ${row}`, exact: true }).fill(date);
   await page.getByRole("textbox", { name: `Betrag in Euro, Zeile ${row}`, exact: true }).fill(kind === "Ausgabe" ? `-${amount}` : amount);
   await page.getByRole("textbox", { name: `Beschreibung, Zeile ${row}`, exact: true }).fill(description);
   await page.getByRole("button", { name: "Zahlungen speichern" }).click();
+  // Only the page after this save has one more saved row; the heading
+  // alone may still be the previous save's.
+  await expect(saved).toHaveCount(row);
   await expect(page.getByRole("heading", { name: "1 neue Zahlung gespeichert" })).toBeVisible();
 }
 
