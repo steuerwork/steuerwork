@@ -133,6 +133,20 @@ async fn a_correction_replaces_the_counted_values_and_keeps_the_old(pool: PgPool
     assert_eq!(numbers, [1, 2]);
     assert_eq!(history[0].entry, receipt());
     assert_eq!(history[1].entry, corrected);
+
+    // All entries of the case at once give the same versions, each with
+    // the time it was stored, in order.
+    let histories = entries::histories(&pool, tenant, case).await.unwrap();
+    assert_eq!(histories.len(), 1);
+    assert_eq!(histories[0].id, id);
+    let versions: Vec<_> = histories[0]
+        .versions
+        .iter()
+        .map(|recorded| recorded.version.clone())
+        .collect();
+    assert_eq!(versions, history);
+    assert!(histories[0].versions[0].recorded_at <= histories[0].versions[1].recorded_at);
+    assert_eq!(histories[0].current().as_ref(), list.first());
 }
 
 #[sqlx::test]
@@ -211,6 +225,8 @@ async fn entries_belong_to_their_case(pool: PgPool) {
         .unwrap();
 
     assert_eq!(entries::list(&pool, tenant, other_case).await.unwrap(), []);
+    let histories = entries::histories(&pool, tenant, other_case).await;
+    assert_eq!(histories.unwrap(), []);
     let history = entries::history(&pool, tenant, other_case, id).await;
     assert_eq!(history.unwrap(), None);
     let saved = entries::correct(&pool, tenant, other_case, id, 1, &expense()).await;
@@ -234,6 +250,7 @@ async fn entries_never_cross_tenants(pool: PgPool) {
         .unwrap();
 
     assert_eq!(entries::list(&pool, other, case).await.unwrap(), []);
+    assert_eq!(entries::histories(&pool, other, case).await.unwrap(), []);
     assert_eq!(
         entries::history(&pool, other, case, id).await.unwrap(),
         None

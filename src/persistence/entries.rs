@@ -5,6 +5,7 @@
 //! version it was based on, and is refused if that is no longer the
 //! latest, so two tabs cannot silently undo each other's corrections.
 
+use jiff::Timestamp;
 use jiff::civil::Date;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -147,6 +148,88 @@ pub async fn history(
         .map(decode)
         .collect::<Result<_, _>>()
         .map(Some)
+}
+
+/// One version of an entry with the time it was stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recorded {
+    pub version: Version,
+    pub recorded_at: Timestamp,
+}
+
+/// An entry with every version, oldest first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct History {
+    pub id: EntryId,
+    /// Never empty.
+    pub versions: Vec<Recorded>,
+}
+
+impl History {
+    /// The entry in its latest version, the one that counts.
+    pub fn current(&self) -> Option<Current> {
+        self.versions.last().map(|latest| Current {
+            id: self.id,
+            version: latest.version.clone(),
+        })
+    }
+}
+
+/// Every entry of a case with all its versions, in the order of [`list`]:
+/// by the payment date of the latest version. Read in one query, so the
+/// versions and the latest state always agree. Entries of another
+/// tenant's case are never included.
+pub async fn histories(
+    pool: &PgPool,
+    tenant: TenantId,
+    case: CaseId,
+) -> Result<Vec<History>, sqlx::Error> {
+    let rows: Vec<RecordedRow> = sqlx::query_as(
+        "SELECT v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
+             v.amount_cents, v.description, v.cancelled, v.reference, \
+             to_char(v.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+         FROM entry e JOIN entry_version v \
+             ON v.tenant_id = e.tenant_id AND v.entry_id = e.id \
+         WHERE e.tenant_id = $1 AND e.case_id = $2 \
+         ORDER BY v.entry_id, v.version",
+    )
+    .bind(tenant.0)
+    .bind(case.uuid())
+    .fetch_all(pool)
+    .await?;
+    let mut histories: Vec<History> = Vec::new();
+    for (id, number, kind, paid_on, cents, description, cancelled, reference, recorded_at) in rows {
+        let recorded = Recorded {
+            version: decode((
+                id,
+                number,
+                kind,
+                paid_on,
+                cents,
+                description,
+                cancelled,
+                reference,
+            ))?,
+            recorded_at: recorded_at
+                .parse()
+                .map_err(|err| invalid(format!("stored time is invalid: {err}")))?,
+        };
+        match histories.last_mut() {
+            Some(history) if history.id.0 == id => history.versions.push(recorded),
+            _ => histories.push(History {
+                id: EntryId(id),
+                versions: vec![recorded],
+            }),
+        }
+    }
+    histories.sort_by_cached_key(|history| {
+        let paid_on = history
+            .versions
+            .last()
+            .map(|latest| latest.version.entry.paid_on);
+        (paid_on, history.id.0)
+    });
+    Ok(histories)
 }
 
 /// Stores a new entry under `id`, which must come from [`new_id`]. If an
@@ -505,6 +588,19 @@ pub(super) type Row = (
     Option<String>,
     bool,
     Option<String>,
+);
+
+/// A [`Row`] with the time the version was stored, as ISO 8601 in UTC.
+type RecordedRow = (
+    Uuid,
+    i32,
+    String,
+    String,
+    i64,
+    Option<String>,
+    bool,
+    Option<String>,
+    String,
 );
 
 pub(super) fn decode(
