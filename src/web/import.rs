@@ -34,7 +34,9 @@ use super::{
     AppState, Nav, Shell, Theme, database_error, internal_error, not_found, render,
     render_with_status,
 };
-use crate::domain::entry::{Description, DescriptionError, Entry, EntryKind, Totals};
+use crate::domain::entry::{
+    Description, DescriptionError, Entry, EntryKind, Reference, ReferenceError, Totals,
+};
 use crate::domain::period::TaxYear;
 use crate::german::{self, DateError};
 use crate::import::amount;
@@ -110,6 +112,7 @@ pub(super) struct ImportForm {
     description1: Option<String>,
     description2: Option<String>,
     description3: Option<String>,
+    reference: Option<String>,
     currency: Option<String>,
 }
 
@@ -184,6 +187,7 @@ impl ImportForm {
                 "description1" => &mut form.description1,
                 "description2" => &mut form.description2,
                 "description3" => &mut form.description3,
+                "reference" => &mut form.reference,
                 "currency" => &mut form.currency,
                 _ => continue,
             };
@@ -353,6 +357,7 @@ struct Choices {
     debit: Option<Column>,
     credit: Option<Column>,
     description: [Option<Column>; DescriptionColumns::MAX],
+    reference: Option<Column>,
     currency: Option<Column>,
 }
 
@@ -385,6 +390,7 @@ impl Choices {
             debit: suggestion.debit_credit.map(|(debit, _)| debit),
             credit: suggestion.debit_credit.map(|(_, credit)| credit),
             description,
+            reference: suggestion.reference,
             currency: suggestion.currency,
         }
     }
@@ -438,6 +444,7 @@ impl Choices {
                 column(&form.description2),
                 column(&form.description3),
             ],
+            reference: column(&form.reference),
             currency: column(&form.currency),
         }
     }
@@ -509,6 +516,7 @@ impl Choices {
                 date,
                 amounts,
                 description,
+                reference: self.reference,
                 currency: self.currency,
                 format: self.format,
             }),
@@ -614,6 +622,7 @@ struct Settings {
     debit: SelectField,
     credit: SelectField,
     descriptions: Vec<SelectField>,
+    reference: SelectField,
     currency: SelectField,
 }
 
@@ -822,6 +831,13 @@ fn settings(
             errors.credit,
         ),
         descriptions,
+        reference: select(
+            "reference",
+            "Beleg-Nr.",
+            Some("Die Nummer der Rechnung oder Quittung, falls die Tabelle eine solche Spalte hat. Sie hilft, den Beleg später wiederzufinden.".to_owned()),
+            column_options(&labels, choices.reference, "Keine Spalte mit Beleg-Nr."),
+            None,
+        ),
         currency: select(
             "currency",
             "Währung",
@@ -838,6 +854,8 @@ struct PreviewRow {
     date: String,
     kind: &'static str,
     description: String,
+    /// The document number, when the mapping has a column for it.
+    reference: Option<String>,
     amount: String,
     /// Empty if the row reads as a payment of the tax year.
     reasons: Vec<String>,
@@ -900,6 +918,11 @@ fn plan(readable: &[Imported], current: &[Current], include: &HashSet<usize>) ->
                 .description
                 .as_ref()
                 .map_or("", |description| description.as_str())
+                .to_owned(),
+            entry
+                .reference
+                .as_ref()
+                .map_or("", |reference| reference.as_str())
                 .to_owned(),
             state_text,
             included.to_string(),
@@ -989,6 +1012,7 @@ fn preview(
                     date: german::format_date(entry.paid_on),
                     kind: kind_label(entry.kind),
                     description: entry_title(&entry),
+                    reference: entry.reference.as_ref().map(|r| r.as_str().to_owned()),
                     amount: german::format_amount(entry.amount.get()),
                     reasons,
                     notes,
@@ -1008,6 +1032,10 @@ fn preview(
                 date: cell(row, mapping.date).to_owned(),
                 kind: "",
                 description: mapping.description.text(row),
+                reference: mapping
+                    .reference
+                    .map(|column| cell(row, column).to_owned())
+                    .filter(|text| !text.is_empty()),
                 amount: match mapping.amounts {
                     Amounts::Single { amount, .. } => cell(row, amount).to_owned(),
                     Amounts::DebitCredit { debit, credit } => [cell(row, debit), cell(row, credit)]
@@ -1132,6 +1160,14 @@ fn problem_message(problem: Problem) -> String {
                 Description::MAX_CHARS
             );
         }
+        Problem::Reference(ReferenceError::TooLong) => {
+            return format!(
+                "Beleg-Nr. länger als {} Zeichen. Die Spalte für die Beleg-Nr. prüfen.",
+                Reference::MAX_CHARS
+            );
+        }
+        // Whitespace is made spaces when the cell is read.
+        Problem::Reference(ReferenceError::Control) => "Beleg-Nr. enthält Steuerzeichen.",
     }
     .to_owned()
 }
@@ -2076,6 +2112,8 @@ mod tests {
             Problem::NotEuro,
             Problem::Description(DescriptionError::Empty),
             Problem::Description(DescriptionError::TooLong),
+            Problem::Reference(ReferenceError::TooLong),
+            Problem::Reference(ReferenceError::Control),
         ];
         for problem in problems {
             let message = problem_message(problem);

@@ -96,6 +96,14 @@ test.describe("without JavaScript", () => {
     await expect(page.getByText("Noch keine Zahlung gespeichert.")).toBeVisible();
   });
 
+  test("a Beleg-Nr. column is recognised and shown in the preview", async ({ page }) => {
+    await openImport(page);
+    await table(page).fill("Datum\tBeleg-Nr.\tWofür\tBetrag\n15.01.2026\tQ-17\tBüromaterial\t-12,50\n");
+    await page.getByRole("button", { name: "Vorschau anzeigen" }).click();
+    await expect(page.getByRole("combobox", { name: "Beleg-Nr." })).toHaveValue("1");
+    await expect(preview(page).first()).toContainText("Büromaterial · Beleg-Nr. Q-17");
+  });
+
   test("previewed payments are taken over, and a second paste only when ticked", async ({ page }) => {
     await openImport(page);
     await takeOverExpenses(page);

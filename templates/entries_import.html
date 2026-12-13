@@ -180,6 +180,8 @@
     {% for field in settings.descriptions %}
     {% include "select_field.html" %}
     {% endfor %}
+    {% let field = settings.reference.clone() %}
+    {% include "select_field.html" %}
     {% let field = settings.currency.clone() %}
     {% include "select_field.html" %}
   </fieldset>
@@ -241,7 +243,7 @@
           <th scope="row">{{ row.line }}</th>
           <td>{{ row.date }}</td>
           <td>{{ row.kind }}</td>
-          <td class="description">{{ row.description }}</td>
+          <td class="description">{{ row.description }}{% if let Some(reference) = row.reference %} <span class="muted">· Beleg-Nr. {{ reference }}</span>{% endif %}</td>
           <td class="numeric amount">{{ row.amount }}</td>
           <td>
             {% if let Some(note) = row.duplicate %}

@@ -191,15 +191,18 @@ mod tests {
     }
 
     /// The file read back through the import gives the same payments,
-    /// with its own mapping suggestion and no choice made by hand.
+    /// document numbers and formula-like text included, with its own
+    /// mapping suggestion and no choice made by hand.
     #[test]
     fn the_import_reads_the_file_back() {
-        let entries = [
+        let mut entries = [
             entry(EntryKind::Receipt, 1, 250_000, Some("Honorar Projekt A")),
             entry(EntryKind::Expense, 1, 1_999, Some("Bürobedarf; Papier")),
-            entry(EntryKind::Expense, 6, 120_000, Some("Laptop")),
+            entry(EntryKind::Expense, 6, 120_000, Some("=Laptop")),
             entry(EntryKind::Receipt, 12, 1, Some("Zinsen \"Tagesgeld\"")),
         ];
+        entries[0].reference = Reference::parse_optional("RE-2026-01").unwrap();
+        entries[2].reference = Reference::parse_optional("-17").unwrap();
         let file = csv(&entries.clone().map(|entry| current(entry, false)));
         let text = table::decode(file.as_bytes(), Encoding::Utf8, Limits::FILE).unwrap();
         let table = table::parse(&text, Limits::FILE).unwrap();

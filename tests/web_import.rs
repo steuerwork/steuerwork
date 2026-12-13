@@ -1215,3 +1215,37 @@ async fn a_sheet_that_does_not_exist_counts_as_not_chosen(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(selected(&reply.body, "sheet"), Some("1"));
 }
+
+#[sqlx::test]
+async fn a_document_number_column_is_suggested_shown_and_stored(pool: PgPool) {
+    let import = new_case(&pool).await;
+    let text = "Datum\tBeleg-Nr.\tBeschreibung\tBetrag\n\
+                15.01.2026\tRE-2026-01\tHonorar Projekt A\t1.200,00\n\
+                20.01.2026\t\tSoftware-Abonnement\t-49,90\n";
+    let preview = previewed(&pool, &import, text).await;
+    assert_eq!(selected(&preview.body, "reference"), Some("1"));
+    assert!(
+        preview
+            .body
+            .contains(r#"Honorar Projekt A <span class="muted">· Beleg-Nr. RE-2026-01</span>"#)
+    );
+    assert!(preview.body.contains("2 Zahlungen übernehmen"));
+
+    let reply = resend(&pool, &import, &preview.body, text, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = cases::list(&pool, tenant).await.unwrap()[0].id;
+    let references: Vec<Option<String>> = entries::list(&pool, tenant, case)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|current| {
+            current
+                .version
+                .entry
+                .reference
+                .map(|r| r.as_str().to_owned())
+        })
+        .collect();
+    assert_eq!(references, [Some("RE-2026-01".to_owned()), None]);
+}

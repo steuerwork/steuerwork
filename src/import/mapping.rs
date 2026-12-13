@@ -14,7 +14,8 @@ use jiff::civil::Date;
 use super::amount::{self, AmountError, NumberFormat};
 use super::table::{Delimiter, Row, Table, Value};
 use crate::domain::entry::{
-    Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError,
+    Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError, Reference,
+    ReferenceError,
 };
 use crate::domain::money::Eur;
 use crate::german::{self, DateError};
@@ -64,17 +65,12 @@ impl DescriptionColumns {
         &self.0
     }
 
-    /// The cells of a row joined by " – ", with empty cells left out and
-    /// every run of whitespace, line breaks included, made one space.
+    /// The cells of a row joined by " – ", each read by [`text_in`], with
+    /// empty cells left out.
     pub fn text(&self, row: &Row) -> String {
         self.0
             .iter()
-            .map(|&column| {
-                cell(row, column)
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
+            .map(|&column| text_in(row, column))
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" – ")
@@ -91,6 +87,8 @@ pub struct Mapping {
     pub date: Column,
     pub amounts: Amounts,
     pub description: DescriptionColumns,
+    /// A column with the document number (Beleg-Nr.), if there is one.
+    pub reference: Option<Column>,
     /// A column naming the currency of each row, if there is one.
     pub currency: Option<Column>,
     pub format: NumberFormat,
@@ -161,6 +159,9 @@ impl Mapping {
                 .collect::<Vec<_>>()
                 .join(","),
         ));
+        if let Some(reference) = self.reference {
+            record.push(("reference", column(reference)));
+        }
         if let Some(currency) = self.currency {
             record.push(("currency", column(currency)));
         }
@@ -184,6 +185,7 @@ pub struct Suggestion {
     pub kind: Option<KindSource>,
     /// The counterparty, if a header names one, then the purpose.
     pub description: Vec<Column>,
+    pub reference: Option<Column>,
     pub currency: Option<Column>,
     /// German unless the amounts read only as English.
     pub format: NumberFormat,
@@ -212,6 +214,7 @@ impl Suggestion {
             date: self.date?,
             amounts,
             description: DescriptionColumns::new(self.description.clone())?,
+            reference: self.reference,
             currency: self.currency,
             format: self.format,
         })
@@ -228,6 +231,7 @@ enum Role {
     Kind,
     Counterparty,
     Description,
+    Reference,
     Currency,
 }
 
@@ -310,6 +314,16 @@ const HEADERS: &[(&str, Role, u8)] = &[
     ("memo", Role::Description, 0),
     ("buchungstext", Role::Description, 1),
     ("bookingtext", Role::Description, 1),
+    ("belegnr", Role::Reference, 0),
+    ("belegnummer", Role::Reference, 0),
+    ("beleg", Role::Reference, 0),
+    ("rechnungsnr", Role::Reference, 0),
+    ("rechnungsnummer", Role::Reference, 0),
+    ("invoice", Role::Reference, 0),
+    ("invoiceno", Role::Reference, 0),
+    ("invoicenumber", Role::Reference, 0),
+    ("receiptno", Role::Reference, 0),
+    ("receiptnumber", Role::Reference, 0),
     ("waehrung", Role::Currency, 0),
     ("whrg", Role::Currency, 0),
     ("currency", Role::Currency, 0),
@@ -398,6 +412,21 @@ fn cell(row: &Row, column: Column) -> &str {
     row.cells.get(column).map_or("", |cell| cell.trim())
 }
 
+/// The text of a cell with every run of whitespace, line breaks
+/// included, made one space. A leading apostrophe before `=`, `+`, `-` or
+/// `@` is dropped: spreadsheet exports, SteuerWork's own included, write
+/// it so the text isn't run as a formula, and it isn't part of the text.
+fn text_in(row: &Row, column: Column) -> String {
+    let text = cell(row, column)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    match text.strip_prefix('\'') {
+        Some(rest) if rest.starts_with(['=', '+', '-', '@']) => rest.to_owned(),
+        _ => text,
+    }
+}
+
 /// Reads the amount in a cell: the number a spreadsheet document stores
 /// behind it, if there is one, else its text in `format`.
 fn amount_in(row: &Row, column: Column, format: NumberFormat) -> Result<Eur, AmountError> {
@@ -433,7 +462,7 @@ pub fn suggest(table: &Table) -> Suggestion {
         .iter()
         .take(HEADER_SEARCH_ROWS)
         .position(is_header);
-    let mut best: [Option<(u8, Column)>; 8] = [None; 8];
+    let mut best: [Option<(u8, Column)>; 9] = [None; 9];
     // Columns whose header names them are never guessed from their cells,
     // even when another column took their role.
     let mut taken = HashSet::new();
@@ -459,6 +488,7 @@ pub fn suggest(table: &Table) -> Suggestion {
             reversed: false,
         }),
         description: Vec::new(),
+        reference: found(Role::Reference),
         currency: found(Role::Currency),
         format: NumberFormat::German,
         reversed_by_sign: false,
@@ -661,6 +691,8 @@ pub enum Problem {
     NotEuro,
     /// The description cells, put together.
     Description(DescriptionError),
+    /// The document number cell.
+    Reference(ReferenceError),
 }
 
 /// One row read with a mapping.
@@ -669,7 +701,7 @@ pub struct RowReading {
     /// The source line of the row.
     pub line: usize,
     /// The payment, or every reason it couldn't be read, in column order
-    /// of date, amount and kind, currency, description.
+    /// of date, amount and kind, currency, description, document number.
     pub result: Result<Entry, Vec<Problem>>,
     /// What is worth knowing about where the date and amount came from.
     pub notes: Vec<Note>,
@@ -791,10 +823,19 @@ fn read_row(row: &Row, mapping: &Mapping, signed: &HashSet<Column>) -> Result<En
     let description = Description::parse(&mapping.description.text(row))
         .map_err(|error| problems.push(Problem::Description(error)))
         .ok();
-    match (date, payment, description) {
-        (Some(paid_on), Some((kind, amount)), Some(description)) if problems.is_empty() => {
+    let reference = mapping
+        .reference
+        .map_or(Ok(None), |column| {
+            Reference::parse_optional(&text_in(row, column))
+        })
+        .map_err(|error| problems.push(Problem::Reference(error)))
+        .ok();
+    match (date, payment, description, reference) {
+        (Some(paid_on), Some((kind, amount)), Some(description), Some(reference))
+            if problems.is_empty() =>
+        {
             Ok(Entry {
-                reference: None,
+                reference,
                 kind,
                 paid_on,
                 amount,
@@ -942,6 +983,7 @@ mod tests {
                 },
             },
             description: DescriptionColumns::new(vec![1, 2]).unwrap(),
+            reference: None,
             currency: Some(5),
             format: NumberFormat::German,
         };
@@ -1000,6 +1042,7 @@ mod tests {
                 debit_credit: None,
                 kind: Some(KindSource::Sign),
                 description: vec![1],
+                reference: None,
                 currency: None,
                 format: NumberFormat::German,
                 reversed_by_sign: false,
@@ -1074,6 +1117,7 @@ mod tests {
                     reversed: false
                 }),
                 description: vec![2, 4],
+                reference: None,
                 currency: Some(5),
                 format: NumberFormat::German,
                 reversed_by_sign: false,
@@ -1124,6 +1168,59 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_document_number_from_its_column() {
+        let table = table(
+            "Datum;Beleg-Nr.;Beschreibung;Betrag\n\
+             02.01.2026;RE-2026-01;Honorar;1.000,00\n\
+             03.01.2026;;Porto;-4,90\n\
+             04.01.2026;'=7;'=SUMME(A1);-1,00\n",
+        );
+        let suggestion = suggest(&table);
+        assert_eq!(suggestion.reference, Some(1));
+        assert_eq!(suggestion.description, [2], "not taken for the description");
+        let mapping = suggestion.mapping().unwrap();
+        assert!(
+            mapping
+                .record(&table)
+                .contains(&("reference", "2".to_owned()))
+        );
+        let read: Vec<(Option<String>, String)> = read(&table, &mapping)
+            .unwrap()
+            .into_iter()
+            .map(|row| {
+                let entry = row.result.unwrap();
+                (
+                    entry.reference.map(|r| r.as_str().to_owned()),
+                    entry.description.unwrap().as_str().to_owned(),
+                )
+            })
+            .collect();
+        // An empty cell is no document number; the apostrophe an export
+        // writes before a formula sign is dropped.
+        assert_eq!(
+            read,
+            [
+                (Some("RE-2026-01".to_owned()), "Honorar".to_owned()),
+                (None, "Porto".to_owned()),
+                (Some("=7".to_owned()), "=SUMME(A1)".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn refuses_a_document_number_longer_than_an_entry_allows() {
+        let long = "x".repeat(Reference::MAX_CHARS + 1);
+        let table = table(&format!(
+            "Datum;Beleg;Text;Betrag\n01.02.2026;{long};Papier;-5,00\n"
+        ));
+        let mapping = suggest(&table).mapping().unwrap();
+        assert_eq!(
+            problems(&read(&table, &mapping).unwrap()),
+            [(2, vec![Problem::Reference(ReferenceError::TooLong)])]
+        );
+    }
+
+    #[test]
     fn reads_an_english_export() {
         let table = table(
             "Date,Description,Amount (EUR),Currency\n\
@@ -1156,6 +1253,9 @@ mod tests {
             ("S/H", Role::Kind),
             ("Währung", Role::Currency),
             ("Waehrung", Role::Currency),
+            ("Beleg-Nr.", Role::Reference),
+            ("Rechnungsnummer", Role::Reference),
+            ("Invoice No.", Role::Reference),
             ("Verwendungszweck", Role::Description),
             (" Beschreibung ", Role::Description),
             ("Auftraggeber/Zahlungsempfänger", Role::Counterparty),
@@ -1209,6 +1309,7 @@ mod tests {
             date: 0,
             amounts: Amounts::Single { amount: 2, kind },
             description: DescriptionColumns::new(vec![1]).unwrap(),
+            reference: None,
             currency: None,
             format: NumberFormat::German,
         }

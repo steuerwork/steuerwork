@@ -61,6 +61,8 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - „Aus Tabelle einfügen“ also reads CSV files of up to 10 MiB, such as bank exports, through the same preview, also without JavaScript.
 - The character set of a CSV file is chosen, UTF-8 or Windows-1252, never guessed. A file that doesn't fit the choice is refused with the line and what to choose instead.
 - „Aus Tabelle einfügen“ also reads LibreOffice Calc files (ODS) directly. A file with several sheets offers a choice of „Tabellenblatt“.
+- „Aus Tabelle einfügen“ also takes over a column with the Beleg-Nr., such as an invoice number, and shows it in the preview. A column named „Beleg-Nr.“ or „Rechnungsnummer“ is recognised.
+- A CSV file exported by SteuerWork reads back in completely, Beleg-Nr. and text starting with = or - included.
 - Amounts and dates from an ODS file are read exactly as stored, not as shown, so rounded display or two-digit years don't matter.
 - Formulas count with the result the file stored, and the preview says so. An amount with more than two decimal places is rounded to cents and marked.
 - Hidden or filtered rows of an ODS file are read too, as a CSV export would; the preview says how many there are.
