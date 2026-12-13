@@ -759,7 +759,8 @@ A file to take away, behind the download icon: the link names what is in the fil
 ```
 
 - A link with the `download` attribute, not a button: it fetches a file and changes nothing. The server sends the file as an attachment as well, so it works the same without the attribute.
-- Only when the file has content; the summary leaves it out for a case without payments.
+- Only when the file has content: the summary leaves the CSV of the payments out for a case without payments, but always offers the case file, which holds at least the case and its answers.
+- Several downloads stack, the more everyday one first (the summary: payments as CSV, then the whole case as JSON).
 - Hidden in print.
 
 ### Data code

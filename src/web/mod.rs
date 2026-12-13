@@ -2,6 +2,7 @@
 
 mod assets;
 mod calculation;
+mod case_file;
 mod cases;
 mod columns;
 #[cfg(debug_assertions)]
@@ -160,6 +161,7 @@ pub fn router(origins: Origins, state: AppState) -> Router {
         .route("/cases/{case}/calculation", get(calculation::show))
         .route("/cases/{case}/summary", get(summary::show))
         .route("/cases/{case}/payments.csv", get(export::payments))
+        .route("/cases/{case}/case.json", get(case_file::download))
         .route(knowledge::INDEX_PATH, get(knowledge::index))
         .route("/knowledge/{article}", get(knowledge::show))
         .route("/theme", post(theme::choose))

@@ -62,6 +62,8 @@ struct Page {
     calculation_url: String,
     /// The CSV file of the payments, when there is any.
     payments_csv_url: Option<String>,
+    /// The JSON file of the whole case.
+    case_file_url: String,
     /// Some reason rules the case out, not just something still to do.
     unsupported: bool,
     reasons: Vec<Reason>,
@@ -142,6 +144,7 @@ pub(super) async fn show(
         overview_url: super::dashboard::url(case.id),
         calculation_url: calculation::url(case.id),
         payments_csv_url: (!counted.is_empty()).then(|| super::export::payments_url(case.id)),
+        case_file_url: super::case_file::url(case.id),
         unsupported,
         reasons,
         calculated: result.is_some(),

@@ -24,6 +24,7 @@
 {% if let Some(url) = payments_csv_url %}
 {% call links::download_link(url, "Zahlungen als Tabelle herunterladen (CSV)", "Zum Öffnen in Excel oder LibreOffice Calc und für die Steuerberatung. Ausgaben stehen mit Minuszeichen, so ergibt die Summe der Spalte Betrag Einnahmen minus Ausgaben.") %}{% endcall %}
 {% endif %}
+{% call links::download_link(case_file_url, "Ganzen Steuerfall als Datei speichern (JSON)", "Alle Angaben samt jeder Korrektur, das Ergebnis und seine Quellen in einem offenen Format: zum Aufbewahren und für andere Programme. Wieder einlesen kann SteuerWork die Datei noch nicht.") %}{% endcall %}
 
 <section class="card" aria-labelledby="facts-title">
   <h2 id="facts-title">Steuerfall</h2>

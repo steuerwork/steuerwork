@@ -133,6 +133,31 @@ test("the payments download as a CSV file named after the code", async ({ page }
   );
 });
 
+test("the whole case downloads as a JSON file with the same sums", async ({ page }) => {
+  await calculatedCase(page);
+  await openSummary(page);
+  const shown = (await code(page))?.replace(" ", "");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Ganzen Steuerfall als Datei speichern (JSON)" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe(`steuerfall-2026-${shown}.json`);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk as Buffer);
+  const file = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  expect(file.format).toBe("steuerwork-case");
+  expect(file.data_code).toBe(shown);
+  expect(file.entries).toHaveLength(3);
+  // 3,000 + 500 − 1,000 = 2,500.
+  expect(file.result).toMatchObject({
+    status: "calculated",
+    receipts: { amount: "3500.00", count: 2 },
+    expenses: { amount: "1000.00", count: 1 },
+    profit: "2500.00",
+  });
+});
+
 test("a case without a result says why and lists what is recorded", async ({ page }) => {
   await newCase(page);
   await enter(page, [["03.02.2026", "100", "Honorar"]]);
@@ -154,6 +179,7 @@ test("print leaves out navigation and controls but keeps the case", async ({ pag
     page.getByRole("link", { name: "Zurück zur Übersicht" }),
     page.getByRole("button", { name: "Drucken oder als PDF speichern" }),
     page.getByRole("link", { name: "Zahlungen als Tabelle herunterladen (CSV)" }),
+    page.getByRole("link", { name: "Ganzen Steuerfall als Datei speichern (JSON)" }),
     page.getByRole("link", { name: "Alle Steuerfälle" }),
   ]) {
     await expect(hidden).toBeHidden();

@@ -80,6 +80,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - The Zusammenfassung prints black on white without navigation or buttons, or saves as a PDF through the browser. It is no tax return and names no form lines.
 - A Prüfcode on the Zusammenfassung changes with every saved change, so two printouts can be told apart.
 - The Zusammenfassung offers every counted payment as a CSV file for Excel, LibreOffice Calc or a tax adviser. Expenses carry a minus sign, so the Betrag column adds up to receipts minus expenses.
+- The Zusammenfassung also saves the whole case as one JSON file: every answer, every payment with each correction, and the result with its rules and sources. `docs/case-file.md` describes the format.
 - New section „Steuerwissen“: explanations written for SteuerWork, served by the instance itself and readable offline. The first explains the Gewinn in the EÜR, with an example.
 - Questions of the Steuerinterview and the Rechenweg of the Berechnung link to the matching explanation, which leads back to where it was opened.
 - Each line of the Berechnung links to its step. The steps are always shown, and each sum lists the payments it adds up, with a link to each.
