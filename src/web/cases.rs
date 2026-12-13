@@ -1,4 +1,5 @@
-//! The overview with the tenant's tax cases, and creating a case.
+//! The start page: how SteuerWork works, the tenant's tax cases with
+//! where each stands, and creating a case.
 
 use askama::Template;
 use axum::Form;
@@ -7,8 +8,10 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
+use super::dashboard::{self, Standing};
 use super::{AppState, Nav, Shell, Theme, database_error, render, render_with_status};
 use crate::domain::case::{CaseLabel, CaseLabelError};
+use crate::domain::eligibility::SUPPORTED_YEARS;
 use crate::domain::period::TaxYear;
 use crate::persistence::cases::{self, Case};
 
@@ -16,11 +19,41 @@ use crate::persistence::cases::{self, Case};
 #[template(path = "overview.html")]
 struct Overview {
     shell: Shell,
-    cases: Vec<Case>,
+    cases: Vec<CaseRow>,
+    /// The tax years SteuerWork has rules for, as text: „2026“.
+    supported_years: String,
     /// What was entered in the form, kept after an error.
     form: NewCase,
     label_error: Option<&'static str>,
     year_error: Option<&'static str>,
+}
+
+/// A case in the list, with where it stands.
+struct CaseRow {
+    case: Case,
+    url: String,
+    standing: Standing,
+}
+
+/// The cases of the tenant with where each stands, oldest first.
+async fn rows(state: &AppState) -> Result<Vec<CaseRow>, sqlx::Error> {
+    let mut rows = Vec::new();
+    for case in cases::list(&state.pool, state.tenant).await? {
+        rows.push(CaseRow {
+            url: dashboard::url(case.id),
+            standing: dashboard::standing(state, &case).await?,
+            case,
+        });
+    }
+    Ok(rows)
+}
+
+fn supported_years() -> String {
+    SUPPORTED_YEARS
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Overview {
@@ -30,11 +63,19 @@ impl Overview {
 }
 
 pub(super) async fn overview(State(state): State<AppState>, theme: Theme, uri: Uri) -> Response {
-    match cases::list(&state.pool, state.tenant).await {
+    match rows(&state).await {
         Ok(cases) => render(&Overview {
             shell: Shell::new(Nav::Overview, theme, &uri),
             cases,
-            form: NewCase::default(),
+            supported_years: supported_years(),
+            // The latest year with rules, which most new cases are for.
+            form: NewCase {
+                label: String::new(),
+                year: SUPPORTED_YEARS
+                    .last()
+                    .map(u16::to_string)
+                    .unwrap_or_default(),
+            },
             label_error: None,
             year_error: None,
         }),
@@ -59,13 +100,14 @@ pub(super) async fn create(
     let label = CaseLabel::parse(&form.label);
     let year = parse_year(&form.year);
     let (Ok(label), Ok(year)) = (&label, year) else {
-        let cases = match cases::list(&state.pool, state.tenant).await {
+        let cases = match rows(&state).await {
             Ok(cases) => cases,
             Err(err) => return database_error(&err),
         };
         let page = Overview {
             shell: Shell::new(Nav::Overview, theme, &Uri::from_static("/")),
             cases,
+            supported_years: supported_years(),
             label_error: label.err().map(label_message),
             year_error: year.err(),
             form,

@@ -4,6 +4,47 @@
 
 {% block title %}{% if has_errors() %}Fehler: {% endif %}Übersicht{% endblock %}
 
+{% macro how_it_works() %}
+<section class="card how-it-works" aria-labelledby="how-title">
+  <h2 id="how-title">So geht es</h2>
+  <ol class="how-steps">
+    <li>
+      <strong>Steuerfall anlegen</strong>
+      <span class="muted">Ein Name und das Steuerjahr genügen.</span>
+    </li>
+    <li>
+      <strong>Steuerinterview</strong>
+      <span class="muted">16 kurze Fragen mit Ja oder Nein klären, ob der Fall in den Umfang passt.</span>
+    </li>
+    <li>
+      <strong>Einnahmen und Ausgaben</strong>
+      <span class="muted">Eintippen oder aus einer Tabelle oder dem Online-Banking übernehmen.</span>
+    </li>
+    <li>
+      <strong>Gewinn ansehen</strong>
+      <span class="muted">Mit Rechenweg und Quellen, zum Ausdrucken oder als Datei.</span>
+    </li>
+  </ol>
+</section>
+{%- endmacro %}
+
+{% macro new_case_form(title) %}
+<section class="card" aria-labelledby="new-case-title">
+  <h2 id="new-case-title">{{ title }}</h2>
+  <form class="stack" method="post" action="/cases" novalidate>
+    {% call fields::text("label", "Bezeichnung", form.label, label_error,
+      requirement = "Pflichtangabe", required = true,
+      help = "Ein Name zum Wiederfinden, zum Beispiel „Freiberuflich 2026“. Höchstens 100 Zeichen.") %}{% endcall %}
+    {% call fields::text("year", "Steuerjahr", form.year, year_error,
+      requirement = "Pflichtangabe", required = true, inputmode = "numeric", width = "short",
+      help = "Das Kalenderjahr, um das es geht. Es lässt sich später nicht ändern.") %}{% endcall %}
+    <div class="actions">
+      <button type="submit">Steuerfall anlegen</button>
+    </div>
+  </form>
+</section>
+{%- endmacro %}
+
 {% block content %}
 {% if has_errors() %}
 {% call messages::error_summary("Steuerfall nicht angelegt") %}
@@ -16,53 +57,57 @@
 
 <h1>Übersicht</h1>
 <p class="lead">
-  SteuerWork führt Schritt für Schritt durch eine deutsche Steuererklärung.
-  Jede Berechnung bleibt nachvollziehbar, und die Daten bleiben auf diesem Server.
+  SteuerWork bereitet die Einnahmenüberschussrechnung
+  (<abbr title="Einnahmenüberschussrechnung">EÜR</abbr>) einer freiberuflichen
+  Tätigkeit vor: Schritt für Schritt, mit nachvollziehbarem Rechenweg. Die Daten
+  bleiben auf diesem Server.
 </p>
 
-<section class="card notice" aria-labelledby="status-title">
-  <h2 id="status-title">Frühe Entwicklungsversion</h2>
+<section class="card notice" aria-labelledby="scope-title">
+  <h2 id="scope-title">Vorschau mit kleinem Umfang</h2>
   <p>
-    Diese Version berechnet noch keine Steuern und übermittelt nichts an die
-    Finanzverwaltung. Sie ist keine zertifizierte Steuersoftware und ersetzt
-    keine steuerliche Beratung.
+    Berechnet wird der Gewinn der EÜR für das Steuerjahr {{ supported_years }}, zunächst
+    für einen einfachen freiberuflichen Fall mit Kleinunternehmerregelung. Ob ein Fall
+    dazu passt, klärt das Steuerinterview. Eine Steuererklärung entsteht hier noch nicht,
+    nichts wird an das Finanzamt übermittelt, und steuerliche Beratung ersetzt SteuerWork nicht.
   </p>
 </section>
 
+{% if cases.is_empty() %}
+{% call how_it_works() %}{% endcall %}
+{% call new_case_form("Ersten Steuerfall anlegen") %}{% endcall %}
+{% else %}
 <section class="card" aria-labelledby="cases-title">
   <h2 id="cases-title">Steuerfälle</h2>
-  {% if cases.is_empty() %}
-  <p>
-    Noch kein Steuerfall angelegt. Ein Steuerfall sammelt die Angaben für
-    eine Erklärung, zum Beispiel die Einnahmenüberschussrechnung eines Jahres.
-  </p>
-  {% else %}
   <ul class="case-list">
-    {% for case in cases %}
-    <li><a href="/cases/{{ case.id }}">{{ case.label.as_str() }}</a> · {% if let Some(year) = case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %}</li>
+    {% for row in cases %}
+    <li class="case-item">
+      <p class="case-item-title">
+        <a href="{{ row.url }}">{{ row.case.label.as_str() }}</a>
+        <span class="muted">{% if let Some(year) = row.case.tax_year %}Steuerjahr {{ year }}{% else %}Steuerjahr fehlt{% endif %}</span>
+      </p>
+      {% let standing = row.standing %}
+      {% if standing.unsupported %}
+      {% let tone = "danger" %}
+      <p class="case-item-state"><span class="status tone-danger">{% include "status_icon.html" %} Nicht unterstützt</span></p>
+      {% else %}
+      <p class="case-item-progress">
+        <label for="case-progress-{{ loop.index }}" class="muted">{{ standing.done }} von {{ standing.doable }} Schritten erledigt</label>
+        <progress id="case-progress-{{ loop.index }}" class="progress" max="{{ standing.doable }}" value="{{ standing.done }}"></progress>
+      </p>
+      <p class="case-item-state">
+        {% if let Some((label, amount)) = standing.result %}
+        {{ label }}: <strong class="amount">{{ amount }}</strong> (Vorschau)
+        {% else if let Some((label, url)) = standing.next %}
+        Als Nächstes: <a href="{{ url }}">{{ label }}</a>
+        {% endif %}
+      </p>
+      {% endif %}
+    </li>
     {% endfor %}
   </ul>
-  {% endif %}
-
-  <form class="stack" method="post" action="/cases" novalidate>
-    <h3>Steuerfall anlegen</h3>
-    {% call fields::text("label", "Bezeichnung", form.label, label_error,
-      requirement = "Pflichtangabe", required = true,
-      help = "Ein Name zum Wiederfinden, höchstens 100 Zeichen.") %}{% endcall %}
-    {% call fields::text("year", "Steuerjahr", form.year, year_error,
-      requirement = "Pflichtangabe", required = true, inputmode = "numeric", width = "short",
-      help = "Das Kalenderjahr, um das es geht, zum Beispiel 2026. Es lässt sich später nicht ändern.") %}{% endcall %}
-    <button type="submit">Steuerfall anlegen</button>
-  </form>
 </section>
-
-<section class="card" aria-labelledby="plan-title">
-  <h2 id="plan-title">Als Erstes geplant</h2>
-  <p>
-    Eine deutlich als Vorschau gekennzeichnete Einnahmenüberschussrechnung
-    (<abbr title="Einnahmenüberschussrechnung">EÜR</abbr>) für das Steuerjahr
-    2026, zunächst nur für einen einfachen freiberuflichen Fall mit
-    Kleinunternehmerregelung.
-  </p>
-</section>
+{% call new_case_form("Neuen Steuerfall anlegen") %}{% endcall %}
+{% call how_it_works() %}{% endcall %}
+{% endif %}
 {% endblock %}

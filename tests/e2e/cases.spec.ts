@@ -27,9 +27,11 @@ test.describe("without JavaScript", () => {
 
     await page.getByRole("link", { name: "Alle Steuerfälle" }).click();
     const entry = page.locator(".case-list li", { hasText: label });
-    await expect(entry).toHaveText(`${label} · Steuerjahr 2026`);
+    await expect(entry).toContainText("Steuerjahr 2026");
+    await expect(entry).toContainText("0 von 3 Schritten erledigt");
+    await expect(entry.getByRole("link", { name: "Steuerinterview beginnen" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Bezeichnung" })).toHaveValue("");
-    await expect(page.getByRole("textbox", { name: "Steuerjahr" })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Steuerjahr" })).toHaveValue("2026");
 
     await page.reload();
     await expect(entry).toHaveCount(1);
@@ -37,9 +39,11 @@ test.describe("without JavaScript", () => {
 });
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`a missing label is explained next to the field (${scheme})`, async ({ page }) => {
+  test(`a missing label and year are explained next to their fields (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/");
+    // The year comes filled in; empty it to see both errors.
+    await page.getByRole("textbox", { name: "Steuerjahr" }).fill("");
     await page.getByRole("button", { name: "Steuerfall anlegen" }).click();
 
     await expect(page).toHaveTitle(/^Fehler: /);

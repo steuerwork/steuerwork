@@ -20,7 +20,8 @@ use crate::domain::entry::{Entry, EntryKind, Totals};
 use crate::domain::money::Eur;
 use crate::domain::period::TaxYear;
 use crate::german;
-use crate::persistence::cases::CaseId;
+use crate::persistence::cases::{Case, CaseId};
+use crate::persistence::eligibility as answers;
 use crate::persistence::entries;
 use crate::tax::eur::{Blocker, Outcome, Rules};
 
@@ -194,6 +195,58 @@ pub(super) async fn show(
             .then(|| format!("{}#months-title", calculation::url(case.id))),
         summary_url: super::summary::url(case.id),
         article,
+    })
+}
+
+/// Where a case stands, as the list of cases shows it: the same steps,
+/// next step and result as its overview, in brief.
+pub(super) struct Standing {
+    pub(super) done: usize,
+    pub(super) doable: usize,
+    /// The next step's label and where it is done; `None` outside the
+    /// supported scope.
+    pub(super) next: Option<(String, String)>,
+    /// The case is outside the supported scope.
+    pub(super) unsupported: bool,
+    /// „Gewinn“ or „Verlust“ and the amount, once calculated.
+    pub(super) result: Option<(&'static str, String)>,
+}
+
+pub(super) async fn standing(state: &AppState, case: &Case) -> Result<Standing, sqlx::Error> {
+    let answers = answers::answers(&state.pool, state.tenant, case.id).await?;
+    let current = entries::list(&state.pool, state.tenant, case.id).await?;
+    let counted = super::entries::counted(&current);
+    let eligibility = eligibility::check(case.tax_year, |q| answers.get(q));
+    let outcome = calculation::outcome(case.tax_year, &eligibility, &counted);
+    let case_state = CaseState {
+        case: case.id,
+        eligibility: &eligibility,
+        outcome: &outcome,
+        answered: Question::ALL
+            .into_iter()
+            .filter(|question| answers.get(*question).is_answered())
+            .count(),
+        payments: counted.len(),
+    };
+    let steps = case_state.steps();
+    Ok(Standing {
+        done: steps
+            .iter()
+            .filter(|step| step.state == StepState::Done)
+            .count(),
+        doable: steps
+            .iter()
+            .filter(|step| step.state != StepState::Unavailable)
+            .count(),
+        next: case_state.next().map(|next| (next.label, next.url)),
+        unsupported: case_state.rules_out(),
+        result: match &outcome {
+            Outcome::Calculated(calculation) if !counted.is_empty() => Some((
+                calculation::profit_label(calculation.profit),
+                german::format_amount(calculation.profit),
+            )),
+            _ => None,
+        },
     })
 }
 

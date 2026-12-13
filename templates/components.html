@@ -899,6 +899,42 @@
   </ol>
 </section>
 
+<section class="specimen" id="case-list" aria-labelledby="case-list-name">
+  <h2 class="specimen-name" id="case-list-name" lang="en">Case list</h2>
+  <ul class="case-list">
+    <li class="case-item">
+      <p class="case-item-title"><a href="#case-list">Freiberuflich 2026</a> <span class="muted">Steuerjahr 2026</span></p>
+      <p class="case-item-progress">
+        <label for="case-progress-specimen-1" class="muted">1 von 3 Schritten erledigt</label>
+        <progress id="case-progress-specimen-1" class="progress" max="3" value="1"></progress>
+      </p>
+      <p class="case-item-state">Als Nächstes: <a href="#case-list">Einnahmen und Ausgaben erfassen</a></p>
+    </li>
+    <li class="case-item">
+      <p class="case-item-title"><a href="#case-list">Vorjahr</a> <span class="muted">Steuerjahr 2026</span></p>
+      <p class="case-item-progress">
+        <label for="case-progress-specimen-2" class="muted">3 von 3 Schritten erledigt</label>
+        <progress id="case-progress-specimen-2" class="progress" max="3" value="3"></progress>
+      </p>
+      <p class="case-item-state">Gewinn: <strong class="amount">{{ receipts }}</strong> (Vorschau)</p>
+    </li>
+    <li class="case-item">
+      <p class="case-item-title"><a href="#case-list">Mit Darlehen</a> <span class="muted">Steuerjahr 2026</span></p>
+      <p class="case-item-state"><span class="status tone-danger">{% let tone = "danger" %}{% include "status_icon.html" %} Nicht unterstützt</span></p>
+    </li>
+  </ul>
+</section>
+
+<section class="specimen how-it-works" id="step-overview" aria-labelledby="step-overview-name">
+  <h2 class="specimen-name" id="step-overview-name" lang="en">Step overview</h2>
+  <ol class="how-steps">
+    <li><strong>Steuerfall anlegen</strong> <span class="muted">Ein Name und das Steuerjahr genügen.</span></li>
+    <li><strong>Steuerinterview</strong> <span class="muted">16 kurze Fragen mit Ja oder Nein.</span></li>
+    <li><strong>Einnahmen und Ausgaben</strong> <span class="muted">Eintippen oder übernehmen.</span></li>
+    <li><strong>Gewinn ansehen</strong> <span class="muted">Mit Rechenweg und Quellen.</span></li>
+  </ol>
+</section>
+
 <section class="specimen" id="disclosure" aria-labelledby="disclosure-name">
   <h2 class="specimen-name" id="disclosure-name" lang="en">Disclosure</h2>
   <p>

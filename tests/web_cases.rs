@@ -46,8 +46,11 @@ async fn create(pool: &PgPool, form: &str) -> (StatusCode, Option<String>, Strin
 #[sqlx::test]
 async fn without_cases_the_overview_offers_to_create_one(pool: PgPool) {
     let body = overview(&pool).await;
-    assert!(body.contains("Noch kein Steuerfall angelegt."));
+    assert!(body.contains("Ersten Steuerfall anlegen"));
+    assert!(body.contains("So geht es"));
     assert!(body.contains(r#"<form class="stack" method="post" action="/cases""#));
+    // The year is filled in with the latest year that has rules.
+    assert!(body.contains(r#"name="year" value="2026""#), "{body}");
     assert!(body.contains(r#"<label for="label">"#));
     assert!(!body.contains("aria-invalid"));
     assert!(!body.contains("error-summary"));
@@ -79,15 +82,20 @@ async fn a_created_case_opens_and_appears_in_the_list(pool: PgPool) {
     assert!(!page.contains("Steuerfall angelegt"));
 
     let body = overview(&pool).await;
-    assert!(body.contains(">Freiberuflich 2026</a> · Steuerjahr 2026</li>"));
-    assert!(!body.contains("Noch kein Steuerfall angelegt."));
+    assert!(body.contains(">Freiberuflich 2026</a>"));
+    assert!(body.contains(r#"<span class="muted">Steuerjahr 2026</span>"#));
+    assert!(!body.contains("Ersten Steuerfall anlegen"));
+    assert!(body.contains("Neuen Steuerfall anlegen"));
+    // Where it stands: nothing done yet, the interview comes next.
+    assert!(body.contains("0 von 3 Schritten erledigt"));
+    assert!(body.contains(">Steuerinterview beginnen</a>"));
 }
 
 #[sqlx::test]
 async fn labels_are_escaped(pool: PgPool) {
     create(&pool, "label=%3Cscript%3Ex%3C%2Fscript%3E&year=2026").await;
     let body = overview(&pool).await;
-    assert!(body.contains(">&#60;script&#62;x&#60;/script&#62;</a> ·"));
+    assert!(body.contains(">&#60;script&#62;x&#60;/script&#62;</a>"));
     assert!(!body.contains("<script>"));
 }
 
@@ -106,11 +114,7 @@ async fn an_empty_label_is_explained_and_nothing_is_stored(pool: PgPool) {
     // The valid year is not marked as an error.
     assert!(!body.contains("year-error"));
 
-    assert!(
-        overview(&pool)
-            .await
-            .contains("Noch kein Steuerfall angelegt.")
-    );
+    assert!(overview(&pool).await.contains("Ersten Steuerfall anlegen"));
 }
 
 #[sqlx::test]
@@ -143,11 +147,7 @@ async fn an_invalid_year_is_refused_and_kept_for_correction(pool: PgPool) {
         );
         assert!(body.contains(&format!(r#"value="{year}""#)), "{year}");
     }
-    assert!(
-        overview(&pool)
-            .await
-            .contains("Noch kein Steuerfall angelegt.")
-    );
+    assert!(overview(&pool).await.contains("Ersten Steuerfall anlegen"));
 }
 
 #[sqlx::test]
@@ -174,7 +174,7 @@ async fn a_case_from_before_years_were_asked_shows_the_gap(pool: PgPool) {
     assert!(
         overview(&pool)
             .await
-            .contains(">Alt</a> · Steuerjahr fehlt</li>")
+            .contains(r#"<span class="muted">Steuerjahr fehlt</span>"#)
     );
 }
 
@@ -182,9 +182,73 @@ async fn a_case_from_before_years_were_asked_shows_the_gap(pool: PgPool) {
 async fn a_post_without_the_field_is_rejected(pool: PgPool) {
     let (status, _, _) = create(&pool, "").await;
     assert!(status.is_client_error(), "{status}");
-    assert!(
-        overview(&pool)
+    assert!(overview(&pool).await.contains("Ersten Steuerfall anlegen"));
+}
+
+/// The list shows each case's profit once calculated, and which cases
+/// are outside the supported scope.
+#[sqlx::test]
+async fn each_case_shows_its_result_or_that_it_is_unsupported(pool: PgPool) {
+    use jiff::civil::Date;
+    use steuerwork::domain::case::CaseLabel;
+    use steuerwork::domain::eligibility::Question;
+    use steuerwork::domain::entry::{Description, Entry, EntryKind, PaymentAmount};
+    use steuerwork::domain::fact::Fact;
+    use steuerwork::domain::money::Eur;
+    use steuerwork::domain::period::TaxYear;
+    use steuerwork::persistence::eligibility::{self, Answer};
+    use steuerwork::persistence::{self, cases, entries};
+
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let year = TaxYear::new(2026).unwrap();
+    let calculated = cases::create(&pool, tenant, &CaseLabel::parse("Berechnet").unwrap(), year)
+        .await
+        .unwrap();
+    let unsupported = cases::create(
+        &pool,
+        tenant,
+        &CaseLabel::parse("Mit Darlehen").unwrap(),
+        year,
+    )
+    .await
+    .unwrap();
+    for question in Question::ALL {
+        let fitting = if question.supported_answer() {
+            Answer::Yes
+        } else {
+            Answer::No
+        };
+        eligibility::save(&pool, tenant, calculated, question, Fact::Missing, fitting)
             .await
-            .contains("Noch kein Steuerfall angelegt.")
-    );
+            .unwrap();
+    }
+    eligibility::save(
+        &pool,
+        tenant,
+        unsupported,
+        Question::Loans,
+        Fact::Missing,
+        Answer::Yes,
+    )
+    .await
+    .unwrap();
+    // 1,500.00 − 250.50 = 1,249.50.
+    for (kind, cents) in [(EntryKind::Receipt, 150_000), (EntryKind::Expense, 25_050)] {
+        let entry = Entry {
+            reference: None,
+            kind,
+            paid_on: Date::new(2026, 3, 1).unwrap(),
+            amount: PaymentAmount::new(Eur::from_cents(cents)).unwrap(),
+            description: Some(Description::parse("Zahlung").unwrap()),
+        };
+        let id = entries::new_id(&pool).await.unwrap();
+        entries::create(&pool, tenant, calculated, id, &entry)
+            .await
+            .unwrap();
+    }
+
+    let body = overview(&pool).await;
+    assert!(body.contains("3 von 3 Schritten erledigt"), "{body}");
+    assert!(body.contains("Gewinn: <strong class=\"amount\">1.249,50\u{a0}€</strong> (Vorschau)"));
+    assert!(body.contains("Nicht unterstützt"));
 }

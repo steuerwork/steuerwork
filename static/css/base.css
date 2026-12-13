@@ -662,9 +662,127 @@ input[aria-invalid="true"] {
   padding-inline-start: var(--sw-space-20);
 }
 
+/* Case list: each case with its year, how many steps are done and what
+   comes next, or its result. */
 .case-list {
-  margin-block: 0;
-  padding-inline-start: var(--sw-space-20);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.case-item {
+  padding-block: var(--sw-space-16);
+  border-block-start: 1px solid var(--sw-border);
+}
+
+.case-item:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.case-item:last-child {
+  padding-block-end: 0;
+}
+
+.case-item p {
+  margin: 0;
+}
+
+.case-item-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sw-space-12);
+  font-weight: var(--sw-font-weight-semibold);
+}
+
+.case-item-title .muted {
+  font-weight: var(--sw-font-weight-regular);
+}
+
+.case-item .case-item-progress {
+  max-inline-size: 24rem;
+  margin-block-start: var(--sw-space-8);
+  font-size: var(--sw-font-size-compact);
+  line-height: var(--sw-line-height-compact);
+}
+
+.case-item-progress progress.progress {
+  margin-block-start: var(--sw-space-4);
+}
+
+.case-item .case-item-state {
+  margin-block-start: var(--sw-space-8);
+}
+
+/* How it works: the steps from a new case to its result, numbered and
+   joined by a line; side by side once the card is wide enough. */
+.how-it-works {
+  container-type: inline-size;
+}
+
+.how-steps {
+  --how-badge: 2rem;
+  counter-reset: how;
+  display: grid;
+  gap: var(--sw-space-20);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.how-steps li {
+  position: relative;
+  display: grid;
+  gap: var(--sw-space-4);
+  align-content: start;
+  min-block-size: var(--how-badge);
+  padding-inline-start: calc(var(--how-badge) + var(--sw-space-12));
+  counter-increment: how;
+}
+
+.how-steps li::before {
+  content: counter(how);
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  inline-size: var(--how-badge);
+  block-size: var(--how-badge);
+  border-radius: 50%;
+  background: var(--sw-primary);
+  color: var(--sw-on-primary);
+  font-weight: var(--sw-font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The line to the next number, down the side. */
+.how-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-block: var(--how-badge) calc(-1 * var(--sw-space-20));
+  inset-inline-start: calc(var(--how-badge) / 2 - 1px);
+  border-inline-start: 2px solid var(--sw-border);
+}
+
+@container (min-width: 44rem) {
+  .how-steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .how-steps li {
+    padding-inline-start: 0;
+    padding-block-start: calc(var(--how-badge) + var(--sw-space-12));
+  }
+
+  /* The line runs across to the next number instead. */
+  .how-steps li:not(:last-child)::after {
+    inset-block: calc(var(--how-badge) / 2 - 1px) auto;
+    inset-inline: var(--how-badge) calc(-1 * var(--sw-space-20));
+    border-inline-start: 0;
+    border-block-start: 2px solid var(--sw-border);
+  }
 }
 
 /* Back link: a sub-page's way one level up, above its heading. */

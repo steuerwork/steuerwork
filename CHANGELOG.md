@@ -79,6 +79,9 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - Each tax case has its own Übersicht: the one next step as a button, the steps done so far with a progress bar, and Einnahmen, Ausgaben and Gewinn as figures with bars.
 - The list of tax cases now opens a case's Übersicht. On every page of a case, „Alle Steuerfälle“ leads back to the list.
 - A newly created tax case opens straight away in its Übersicht, which confirms it and shows the first step.
+- The start page shows how SteuerWork works in four numbered steps and states what this preview covers, instead of the outdated notes.
+- Each tax case on the start page shows how many steps are done and what comes next, or its Gewinn once calculated.
+- The Steuerjahr of a new case comes filled in with the latest year SteuerWork has rules for.
 - „Zusammenfassung zum Ausdrucken“ on a case's Übersicht and Berechnung: the result, the monthly chart, every counted payment, the interview's answers and the rules with their sources.
 - The Zusammenfassung prints black on white without navigation or buttons, or saves as a PDF through the browser. It is no tax return and names no form lines.
 - A Prüfcode on the Zusammenfassung changes with every saved change, so two printouts can be told apart.

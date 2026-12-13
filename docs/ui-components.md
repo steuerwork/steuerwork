@@ -540,7 +540,7 @@ The state of one item in a list, as icon and coloured word: „Passt“, „Offe
 
 **Pattern** · `section.card.notice` · `overview.html`, `calculation.html`, `entries_import.html`
 
-A card on `--sw-info-bg` with an `h2` in `--sw-info`, for a standing limitation of the page that applies whatever the data: „Frühe Entwicklungsversion“, „Vorschau: nur der Gewinn“, „Noch nichts gespeichert“.
+A card on `--sw-info-bg` with an `h2` in `--sw-info`, for a standing limitation of the page that applies whatever the data: „Vorschau mit kleinem Umfang“, „Vorschau: nur der Gewinn“, „Noch nichts gespeichert“.
 
 - At most one per page, after the lead.
 - Not for a state that changes with the data (use a [status panel](#status-panel)) and not for something that went wrong (use an [error summary](#error-summary)).
@@ -829,6 +829,24 @@ The steps of a case in order: a numbered circle, the title as a link to where th
 - A step this version lacks („An das Finanzamt übermitteln“) is listed without a link and marked „Noch nicht verfügbar“, so nobody takes the last done step for a filed return.
 - The state comes from stored data only; visiting a page never marks a step done.
 - A step may carry its own [progress](#progress) bar under it (the interview while answers are open).
+
+### Case list
+
+**Page-specific** · `ul.case-list` of `li.case-item` · `overview.html`
+
+The tenant's cases on the start page, each with where it stands: the label as a link to its overview and the year muted beside it; a compact [progress](#progress) bar with „1 von 3 Schritten erledigt“ as its label; then one line, the result once calculated („Gewinn: 2.500,00 € (Vorschau)“) or else the next step as a link („Als Nächstes: Nächste Frage beantworten“). A case outside the supported scope shows only a `danger` [status tag](#status-tag) „Nicht unterstützt“.
+
+- Steps, next step and result come from the same rules as the case's overview ([task list](#task-list), [next step](#next-step)), never from a count of its own.
+- The result line says „Vorschau“; no amount when the engine hasn't calculated one.
+
+### Step overview
+
+**Page-specific** · `ol.how-steps` in a `.how-it-works` container · `overview.html`
+
+How SteuerWork works, in four numbered steps from a new case to its result, each a bold title and one muted sentence. The numbers are filled circles in the primary colour, joined by a line: down the side when narrow, across from 44 rem of the card's width (container query on `.how-it-works`).
+
+- It explains the way, it doesn't track it: no links, no states. A case's own progress is its [task list](#task-list).
+- On the start page above the form while there is no case, below the list and form once there is one.
 
 ### Disclosure
 

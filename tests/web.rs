@@ -58,8 +58,9 @@ async fn overview_is_a_german_html_page(pool: PgPool) {
 #[sqlx::test]
 async fn overview_states_preview_limits(pool: PgPool) {
     let (_, _, body) = get(&pool, "/").await;
-    assert!(body.contains("berechnet noch keine Steuern"));
-    assert!(body.contains("übermittelt nichts"));
+    assert!(body.contains("Vorschau mit kleinem Umfang"));
+    assert!(body.contains("Eine Steuererklärung entsteht hier noch nicht"));
+    assert!(body.contains("nichts wird an das Finanzamt übermittelt"));
 }
 
 #[sqlx::test]
