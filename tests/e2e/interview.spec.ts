@@ -15,7 +15,7 @@ async function openNewCase(page: Page, year = "2026") {
   await page.getByRole("textbox", { name: "Bezeichnung" }).fill(label);
   await page.getByRole("textbox", { name: "Steuerjahr" }).fill(year);
   await page.getByRole("button", { name: "Steuerfall anlegen" }).click();
-  await page.getByRole("link", { name: label }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Übersicht");
   await page.getByRole("navigation", { name: "Hauptnavigation" }).getByRole("link", { name: "Steuerinterview" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Steuerinterview");
   await expect(page.locator(".case-context")).toContainText(label);

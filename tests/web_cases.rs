@@ -54,10 +54,29 @@ async fn without_cases_the_overview_offers_to_create_one(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_created_case_appears_in_the_overview(pool: PgPool) {
+async fn a_created_case_opens_and_appears_in_the_list(pool: PgPool) {
     let (status, location, _) = create(&pool, "label=+Freiberuflich+2026+&year=+2026+").await;
     assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(location.as_deref(), Some("/"));
+    let location = location.unwrap();
+    let path = location
+        .strip_suffix("?created=1")
+        .unwrap_or_else(|| panic!("{location}"));
+    assert!(path.starts_with("/cases/"), "{location}");
+
+    // The case's overview says it was created, but only right after.
+    let request = |uri: &str| {
+        Request::get(uri)
+            .header(header::HOST, "localhost:8080")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (status, _, page) = send(&pool, request(&location)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("Steuerfall angelegt"));
+    assert!(page.contains("„Freiberuflich 2026“ ist gespeichert."));
+    assert!(page.contains(r#"role="status""#));
+    let (_, _, page) = send(&pool, request(path)).await;
+    assert!(!page.contains("Steuerfall angelegt"));
 
     let body = overview(&pool).await;
     assert!(body.contains(">Freiberuflich 2026</a> · Steuerjahr 2026</li>"));

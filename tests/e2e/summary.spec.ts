@@ -16,7 +16,6 @@ async function newCase(page: Page) {
   await page.getByRole("textbox", { name: "Bezeichnung" }).fill(label);
   await page.getByRole("textbox", { name: "Steuerjahr" }).fill("2026");
   await page.getByRole("button", { name: "Steuerfall anlegen" }).click();
-  await page.getByRole("link", { name: label }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Übersicht");
   return label;
 }

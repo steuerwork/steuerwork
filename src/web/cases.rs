@@ -48,8 +48,9 @@ pub(super) struct NewCase {
     year: String,
 }
 
-/// Stores a new case and returns to the overview. Invalid input shows the
-/// overview again with every error and the entered text.
+/// Stores a new case and opens its overview, where the first step waits.
+/// Invalid input shows the list again with every error and the entered
+/// text.
 pub(super) async fn create(
     State(state): State<AppState>,
     theme: Theme,
@@ -72,8 +73,8 @@ pub(super) async fn create(
         return render_with_status(StatusCode::UNPROCESSABLE_ENTITY, &page);
     };
     match cases::create(&state.pool, state.tenant, label, year).await {
-        // See other: reloading the overview must not post the form again.
-        Ok(_) => Redirect::to("/").into_response(),
+        // See other: reloading the page must not post the form again.
+        Ok(id) => Redirect::to(&super::dashboard::created_url(id)).into_response(),
         Err(err) => database_error(&err),
     }
 }

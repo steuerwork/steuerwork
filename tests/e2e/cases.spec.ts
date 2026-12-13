@@ -12,14 +12,20 @@ function uniqueLabel(prefix: string): string {
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
-  test("a new case is listed and survives a reload", async ({ page }) => {
+  test("a new case opens, is listed and survives a reload", async ({ page }) => {
     const label = uniqueLabel("Beispielfall");
     await page.goto("/");
     await page.getByRole("textbox", { name: "Bezeichnung" }).fill(label);
     await page.getByRole("textbox", { name: "Steuerjahr" }).fill("2026");
     await page.getByRole("button", { name: "Steuerfall anlegen" }).click();
 
-    await expect(page).toHaveURL("/");
+    // The new case's overview opens and says it was created.
+    await expect(page).toHaveURL(/\/cases\/[0-9a-f-]+\?created=1$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Übersicht");
+    await expect(page.getByRole("status")).toContainText("Steuerfall angelegt");
+    await expect(page.getByRole("link", { name: "Steuerinterview beginnen" })).toBeVisible();
+
+    await page.getByRole("link", { name: "Alle Steuerfälle" }).click();
     const entry = page.locator(".case-list li", { hasText: label });
     await expect(entry).toHaveText(`${label} · Steuerjahr 2026`);
     await expect(page.getByRole("textbox", { name: "Bezeichnung" })).toHaveValue("");

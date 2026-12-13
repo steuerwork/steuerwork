@@ -7,6 +7,11 @@
 {% block title %}Übersicht{% endblock %}
 
 {% block content %}
+{% if created %}
+{% call messages::status_panel("success", "Steuerfall angelegt", id = "created", role = "status") %}
+  <p>„{{ label }}“ ist gespeichert. Von hier aus geht es Schritt für Schritt weiter.</p>
+{% endcall %}
+{% endif %}
 <h1>Übersicht</h1>
 <p class="lead">
   Wo dieser Steuerfall steht und was als Nächstes zu tun ist: auf dem Weg zu einer

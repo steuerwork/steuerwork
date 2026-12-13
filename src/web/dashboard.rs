@@ -24,6 +24,11 @@ use crate::persistence::cases::CaseId;
 use crate::persistence::entries;
 use crate::tax::eur::{Blocker, Outcome, Rules};
 
+/// The overview right after the case was created, which says so.
+pub(super) fn created_url(case: CaseId) -> String {
+    format!("{}?created=1", url(case))
+}
+
 pub(super) fn url(case: CaseId) -> String {
     format!("/cases/{case}")
 }
@@ -94,6 +99,9 @@ struct Metric {
 #[template(path = "dashboard.html")]
 struct Page {
     shell: Shell,
+    /// The case was created just now.
+    created: bool,
+    label: String,
     year: Option<TaxYear>,
     /// Every reason the case is outside the supported scope; empty when
     /// it is not.
@@ -168,6 +176,8 @@ pub(super) async fn show(
         });
     render(&Page {
         shell: Shell::new(Nav::Overview, theme, &uri).with_case(&case),
+        created: uri.query() == Some("created=1"),
+        label: case.label.as_str().to_owned(),
         year: case.tax_year,
         unsupported,
         next: state.next(),
