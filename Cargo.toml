@@ -10,9 +10,11 @@ homepage = "https://steuerwork.de"
 publish = false
 
 [dependencies]
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "getrandom", "password-hash"] }
 askama = "0.16.1"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "form", "query", "multipart"] }
 base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
+getrandom = { version = "0.4.3", default-features = false }
 jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
@@ -36,3 +38,11 @@ unsafe_code = "forbid"
 # Money is exact decimal arithmetic, never floating point. Allow this
 # locally, with a reason, only for code that provably handles no amounts.
 float_arithmetic = "deny"
+
+# Password hashing is deliberately slow; unoptimised it takes seconds in
+# debug builds and tests.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

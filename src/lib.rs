@@ -3,6 +3,7 @@
 //! It works out the EÜR profit of a narrow scope, but no tax, and transmits
 //! nothing.
 
+pub mod auth;
 pub mod domain;
 pub mod german;
 pub mod import;
