@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
 use super::dashboard::{self, Standing};
-use super::{AppState, Nav, Shell, Theme, database_error, render, render_with_status};
+use super::{AppState, Nav, Shell, Theme, Viewer, database_error, render, render_with_status};
 use crate::domain::case::{CaseLabel, CaseLabelError};
 use crate::domain::eligibility::SUPPORTED_YEARS;
 use crate::domain::period::TaxYear;
@@ -20,6 +20,8 @@ use crate::persistence::cases::{self, Case};
 struct Overview {
     shell: Shell,
     cases: Vec<CaseRow>,
+    /// The account was set up just now.
+    welcome: bool,
     /// The tax years SteuerWork has rules for, as text: „2026“.
     supported_years: String,
     /// What was entered in the form, kept after an error.
@@ -62,11 +64,12 @@ impl Overview {
     }
 }
 
-pub(super) async fn overview(State(state): State<AppState>, theme: Theme, uri: Uri) -> Response {
+pub(super) async fn overview(State(state): State<AppState>, viewer: Viewer, uri: Uri) -> Response {
     match rows(&state).await {
         Ok(cases) => render(&Overview {
-            shell: Shell::new(Nav::Overview, theme, &uri),
+            shell: Shell::new(Nav::Overview, &viewer, &uri),
             cases,
+            welcome: uri.query() == Some("welcome=1"),
             supported_years: supported_years(),
             // The latest year with rules, which most new cases are for.
             form: NewCase {
@@ -94,7 +97,7 @@ pub(super) struct NewCase {
 /// text.
 pub(super) async fn create(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     Form(form): Form<NewCase>,
 ) -> Response {
     let label = CaseLabel::parse(&form.label);
@@ -105,8 +108,9 @@ pub(super) async fn create(
             Err(err) => return database_error(&err),
         };
         let page = Overview {
-            shell: Shell::new(Nav::Overview, theme, &Uri::from_static("/")),
+            shell: Shell::new(Nav::Overview, &viewer, &Uri::from_static("/")),
             cases,
+            welcome: false,
             supported_years: supported_years(),
             label_error: label.err().map(label_message),
             year_error: year.err(),

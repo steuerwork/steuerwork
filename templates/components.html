@@ -48,6 +48,7 @@
   <p id="skip-link"><span lang="en">Skip link:</span> die erste Taste Tab auf dieser Seite zeigt „Zum Inhalt springen“.</p>
   <p id="brand"><span lang="en">Brand:</span> Logo und Name oben links, je Darstellung das passende Logo.</p>
   <p id="theme-switch"><span lang="en">Theme switch:</span> die drei Symbole oben rechts; die gewählte Darstellung ist gefüllt.</p>
+  <p id="account-menu"><span lang="en">Account menu:</span> der eigene Name oben rechts; er öffnet Bereich und „Abmelden“.</p>
   <p id="main-navigation"><span lang="en">Main navigation:</span> „Übersicht“ und „Steuerwissen“; auf den Seiten eines Steuerfalls dazwischen auch dessen Bereiche. Diese Seite gehört zu keinem Bereich.</p>
   <p id="footer"><span lang="en">Footer:</span> Version, Lizenz und Quelltext ganz unten.</p>
 </section>
@@ -215,6 +216,15 @@
       help = "Das Kalenderjahr, zum Beispiel 2026.") %}{% endcall %}
     {% call fields::text("text-reference", "Beleg-Nr.", "", no_error,
       requirement = "optional", width = "short") %}{% endcall %}
+  </div>
+</section>
+
+<section class="specimen" id="password-field" aria-labelledby="password-field-name">
+  <h2 class="specimen-name" id="password-field-name" lang="en">Password field</h2>
+  <div class="stack">
+    {% call fields::password("example-password", "Passwort", no_error, "new-password",
+      requirement = "Pflichtangabe",
+      help = "Mindestens 12 Zeichen. Mehrere Wörter lassen sich gut merken; ein Passwort-Manager hilft.") %}{% endcall %}
   </div>
 </section>
 
@@ -992,4 +1002,5 @@
   </div>
 </section>
 <script type="module" src="/static/js/print-button.js"></script>
+<script type="module" src="/static/js/password-reveal.js"></script>
 {% endblock %}

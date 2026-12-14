@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 
 use super::entries::{entry_title, kind_label, list_url};
 use super::{
-    AppState, Nav, Shell, Theme, database_error, internal_error, not_found, render,
+    AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, not_found, render,
     render_with_status,
 };
 use crate::domain::entry::{
@@ -1478,7 +1478,7 @@ fn empty_page(shell: Shell, case: &Case, year: TaxYear, batch: BatchId) -> Impor
 
 pub(super) async fn form(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
 ) -> Response {
@@ -1495,7 +1495,7 @@ pub(super) async fn form(
     };
     render_with_status(
         StatusCode::OK,
-        &empty_page(Shell::new(Nav::Entries, theme, &uri), &case, year, batch),
+        &empty_page(Shell::new(Nav::Entries, &viewer, &uri), &case, year, batch),
     )
 }
 
@@ -1503,7 +1503,7 @@ pub(super) async fn form(
 /// takes the previewed payments over.
 pub(super) async fn submit(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
     multipart: Result<Multipart, MultipartRejection>,
@@ -1515,7 +1515,7 @@ pub(super) async fn submit(
     let Some(year) = case.tax_year else {
         return Redirect::to(&list_url(case.id)).into_response();
     };
-    let shell = Shell::new(Nav::Entries, theme, &uri);
+    let shell = Shell::new(Nav::Entries, &viewer, &uri);
     let Ok(multipart) = multipart else {
         return bad_request();
     };
@@ -1891,7 +1891,7 @@ struct BatchPage {
 /// What a stored batch took over.
 pub(super) async fn batch(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path((case, batch)): Path<(String, String)>,
 ) -> Response {
@@ -1904,7 +1904,7 @@ pub(super) async fn batch(
     };
     show_batch(
         &state,
-        Shell::new(Nav::Entries, theme, &uri),
+        Shell::new(Nav::Entries, &viewer, &uri),
         &case,
         batch,
         false,

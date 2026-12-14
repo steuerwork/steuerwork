@@ -14,7 +14,8 @@ use serde::Deserialize;
 
 use super::entries::{EntryFields, FieldErrors, entry_title, kind_label, list_url};
 use super::{
-    AppState, Nav, Shell, Theme, database_error, load_case, not_found, render, render_with_status,
+    AppState, Nav, Shell, Theme, Viewer, database_error, load_case, not_found, render,
+    render_with_status,
 };
 use crate::domain::entry::{Description, Entry, Reference};
 use crate::domain::period::TaxYear;
@@ -100,7 +101,7 @@ struct EntryPage {
 
 pub(super) async fn show(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
 ) -> Response {
@@ -111,7 +112,7 @@ pub(super) async fn show(
     let current = latest(&versions);
     let url = entry_url(&case, id);
     render(&EntryPage {
-        shell: Shell::new(Nav::Entries, theme, &uri).with_case(&case),
+        shell: Shell::new(Nav::Entries, &viewer, &uri).with_case(&case),
         current: Shown::of(&current.entry),
         number: current.number,
         cancelled: current.cancelled,
@@ -173,7 +174,7 @@ impl CorrectPage {
 
 pub(super) async fn correct_form(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
 ) -> Response {
@@ -187,7 +188,7 @@ pub(super) async fn correct_form(
     let (Some(year), false) = (case.tax_year, current.cancelled) else {
         return Redirect::to(&entry_url(&case, id)).into_response();
     };
-    let shell = Shell::new(Nav::Entries, theme, &uri);
+    let shell = Shell::new(Nav::Entries, &viewer, &uri);
     render(&CorrectPage::new(shell, &case, year, id, current))
 }
 
@@ -204,7 +205,7 @@ pub(super) struct CorrectForm {
 /// again with the entered values.
 pub(super) async fn correct(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
     Form(form): Form<CorrectForm>,
@@ -220,7 +221,7 @@ pub(super) async fn correct(
     let (Some(year), false) = (case.tax_year, current.cancelled) else {
         return Redirect::to(&entry_url(&case, id)).into_response();
     };
-    let shell = Shell::new(Nav::Entries, theme, &uri);
+    let shell = Shell::new(Nav::Entries, &viewer, &uri);
     let page = CorrectPage::new(shell, &case, year, id, current);
     if based_on != current.number {
         return changed_meanwhile(page, form.fields, current);
@@ -290,7 +291,7 @@ struct CancelPage {
 
 pub(super) async fn cancel_form(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
 ) -> Response {
@@ -303,7 +304,7 @@ pub(super) async fn cancel_form(
         return Redirect::to(&entry_url(&case, id)).into_response();
     }
     render(&cancel_page(
-        Shell::new(Nav::Entries, theme, &uri),
+        Shell::new(Nav::Entries, &viewer, &uri),
         &case,
         id,
         current,
@@ -330,7 +331,7 @@ pub(super) struct CancelForm {
 /// Cancels the entry if it is still the version the confirmation showed.
 pub(super) async fn cancel(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
     Form(form): Form<CancelForm>,
@@ -372,7 +373,7 @@ pub(super) async fn cancel(
             if current.cancelled {
                 return Redirect::to(&url).into_response();
             }
-            let shell = Shell::new(Nav::Entries, theme, &uri);
+            let shell = Shell::new(Nav::Entries, &viewer, &uri);
             let page = CancelPage {
                 changed_meanwhile: true,
                 ..cancel_page(shell, &case, id, current)

@@ -14,7 +14,7 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Zum Inhalt springen</a>
-  <div class="shell">
+  <div class="shell{% if shell.account.is_none() %} shell-signed-out{% endif %}">
     <header class="masthead">
       <a class="brand" href="/">
         <img class="brand-logo brand-logo-light" src="/static/icons/logo-light.svg" alt="" width="32" height="32">
@@ -35,7 +35,21 @@
           </div>
         </fieldset>
       </form>
+      {% if let Some(account) = shell.account %}
+      <details class="account-menu">
+        <summary>
+          <span class="visually-hidden">Konto:</span> {{ account.display_name }}
+        </summary>
+        <div class="account-menu-panel">
+          <p><span class="muted">Bereich</span><br>{{ account.tenant_name }}</p>
+          <form method="post" action="/logout">
+            <button class="button button-secondary" type="submit">Abmelden</button>
+          </form>
+        </div>
+      </details>
+      {% endif %}
     </header>
+    {% if shell.account.is_some() %}
     <nav class="mainnav" aria-label="Hauptnavigation">
       <ul>
         {#- On a case's pages „Übersicht“ is the case's own overview. -#}
@@ -48,6 +62,7 @@
         <li><a href="/knowledge"{% if shell.nav == Nav::Knowledge %} aria-current="page"{% endif %}>Steuerwissen</a></li>
       </ul>
     </nav>
+    {% endif %}
     <main id="content" tabindex="-1">
       {% if let Some(case) = shell.case %}
       <p class="case-context">

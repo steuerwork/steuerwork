@@ -15,7 +15,8 @@ use serde::Deserialize;
 use super::interview_text::{QuestionText, question_for_slug, text};
 use super::knowledge;
 use super::{
-    AppState, Nav, Shell, Theme, database_error, load_case, not_found, render, render_with_status,
+    AppState, Nav, Shell, Theme, Viewer, database_error, load_case, not_found, render,
+    render_with_status,
 };
 use crate::domain::eligibility::{self, Issue, Question, Status};
 use crate::domain::fact::Fact;
@@ -141,7 +142,7 @@ struct SummaryPage {
 
 pub(super) async fn summary(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
 ) -> Response {
@@ -173,7 +174,7 @@ pub(super) async fn summary(
         None => result.next_open().map(|q| question_url(case.id, q)),
     };
     render(&SummaryPage {
-        shell: Shell::new(Nav::Interview, theme, &uri).with_case(&case),
+        shell: Shell::new(Nav::Interview, &viewer, &uri).with_case(&case),
         status: result.status(),
         year: case.tax_year,
         year_issue,
@@ -270,7 +271,7 @@ impl QuestionPage {
 
 pub(super) async fn question(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path((case, slug)): Path<(String, String)>,
 ) -> Response {
@@ -284,7 +285,7 @@ pub(super) async fn question(
     let Some(year) = case.tax_year else {
         return Redirect::to(&interview_url(case.id)).into_response();
     };
-    let shell = Shell::new(Nav::Interview, theme, &uri).with_case(&case);
+    let shell = Shell::new(Nav::Interview, &viewer, &uri).with_case(&case);
     render(&QuestionPage::new(shell, &case, year, question, &answers))
 }
 
@@ -301,7 +302,7 @@ pub(super) struct AnswerForm {
 /// what the answer means for the case.
 pub(super) async fn answer(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path((case, slug)): Path<(String, String)>,
     Form(form): Form<AnswerForm>,
@@ -324,7 +325,7 @@ pub(super) async fn answer(
         Some(Some(Fact::Known(false))) => Answer::No,
         Some(Some(Fact::Unknown)) => Answer::Unknown,
         None | Some(Some(Fact::Missing)) => {
-            let shell = Shell::new(Nav::Interview, theme, &uri).with_case(&case);
+            let shell = Shell::new(Nav::Interview, &viewer, &uri).with_case(&case);
             let mut page = QuestionPage::new(shell, &case, year, question, &answers);
             page.choice_missing = true;
             return render_with_status(StatusCode::UNPROCESSABLE_ENTITY, &page);
@@ -348,7 +349,7 @@ pub(super) async fn answer(
                 Ok(answers) => answers,
                 Err(err) => return database_error(&err),
             };
-            let shell = Shell::new(Nav::Interview, theme, &uri).with_case(&case);
+            let shell = Shell::new(Nav::Interview, &viewer, &uri).with_case(&case);
             let mut page = QuestionPage::new(shell, &case, year, question, &answers);
             page.conflict = true;
             return render_with_status(StatusCode::CONFLICT, &page);

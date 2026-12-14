@@ -4,13 +4,15 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use sqlx::PgPool;
-use steuerwork::persistence::{self, SingleTenantError};
+use steuerwork::auth::{self, SetupCode, Username};
+use steuerwork::persistence::{self, SingleTenantError, accounts};
 use steuerwork::web::{self, AppState, Host, ListenError, Origins};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const USAGE: &str = "Aufruf: steuerwork [--version | --help]\n       \
                      steuerwork serve [--listen ADRESSE:PORT]\n       \
-                     steuerwork healthcheck\n\
+                     steuerwork healthcheck\n       \
+                     steuerwork reset-password BENUTZERNAME\n\
                      \n\
                      Umgebungsvariablen:\n  \
                      STEUERWORK_DATABASE_URL    PostgreSQL-Verbindung, zum Beispiel\n                             \
@@ -20,7 +22,12 @@ const USAGE: &str = "Aufruf: steuerwork [--version | --help]\n       \
                      lauschen (0.0.0.0); der Port darf auf dem Host nur an\n                             \
                      Loopback veröffentlicht sein\n  \
                      STEUERWORK_PUBLIC_PORT     Port, unter dem der Browser SteuerWork erreicht,\n                             \
-                     falls er vom Port in STEUERWORK_LISTEN abweicht\n";
+                     falls er vom Port in STEUERWORK_LISTEN abweicht\n  \
+                     STEUERWORK_SETUP_CODE      Einrichtungscode für das erste Konto, statt eines\n                             \
+                     zufälligen (etwa für automatische Installationen)\n";
+
+/// The environment variable with a fixed setup code.
+const SETUP_CODE: &str = "STEUERWORK_SETUP_CODE";
 
 /// The environment variable that names the database.
 const DATABASE_URL: &str = "STEUERWORK_DATABASE_URL";
@@ -33,6 +40,7 @@ fn main() -> ExitCode {
         ["serve"] => with_config(None, serve),
         ["serve", "--listen", listen] => with_config(Some(listen), serve),
         ["healthcheck"] => with_config(None, healthcheck),
+        ["reset-password", username] => reset_password(username),
         _ => print_info(&args),
     }
 }
@@ -157,6 +165,32 @@ fn serve(config: Config) -> ExitCode {
             }
         };
 
+        let state = match accounts::any(state.pool()).await {
+            Ok(true) => state,
+            Ok(false) => match std::env::var(SETUP_CODE) {
+                Ok(text) if !text.trim().is_empty() => {
+                    println!("Noch kein Konto: Einrichtungscode aus {SETUP_CODE}.");
+                    state.with_setup_code(SetupCode::from_text(&text))
+                }
+                _ => match SetupCode::generate() {
+                    Ok((text, code)) => {
+                        println!(
+                            "Noch kein Konto. Im Browser zur Einrichtung diesen Code eingeben:\n\n    {text}\n\nEr gilt bis zum nächsten Neustart."
+                        );
+                        state.with_setup_code(code)
+                    }
+                    Err(err) => {
+                        eprintln!("Zufallsquelle nicht verfügbar: {err}");
+                        return ExitCode::FAILURE;
+                    }
+                },
+            },
+            Err(err) => {
+                eprintln!("Datenbankfehler: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+
         let listener = match tokio::net::TcpListener::bind(config.listen).await {
             Ok(listener) => listener,
             Err(err) => {
@@ -175,6 +209,52 @@ fn serve(config: Config) -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("Server beendet mit Fehler: {err}");
+                ExitCode::FAILURE
+            }
+        }
+    })
+}
+
+/// Gives an account a new random password, prints it, and ends the
+/// account's sessions: the way back in for someone who forgot theirs.
+fn reset_password(username: &str) -> ExitCode {
+    let Ok(username) = Username::parse(username) else {
+        eprintln!("Ungültiger Benutzername: {username}");
+        return ExitCode::from(2);
+    };
+    let Ok(database_url) = std::env::var(DATABASE_URL) else {
+        eprintln!("{DATABASE_URL} fehlt.\n\n{USAGE}");
+        return ExitCode::from(2);
+    };
+    let Some(runtime) = runtime() else {
+        return ExitCode::FAILURE;
+    };
+    runtime.block_on(async {
+        let Some(pool) = connect(&database_url).await else {
+            return ExitCode::FAILURE;
+        };
+        let Ok(password) = auth::generate_password() else {
+            eprintln!("Zufallsquelle nicht verfügbar.");
+            return ExitCode::FAILURE;
+        };
+        let Ok(hash) = auth::hash_password(&password) else {
+            eprintln!("Passwort lässt sich nicht verschlüsseln.");
+            return ExitCode::FAILURE;
+        };
+        match accounts::set_password(&pool, &username, &hash).await {
+            Ok(true) => {
+                println!(
+                    "Neues Passwort für {}:\n\n    {password}\n\nAlle bisherigen Anmeldungen sind beendet.",
+                    username.as_str()
+                );
+                ExitCode::SUCCESS
+            }
+            Ok(false) => {
+                eprintln!("Kein Konto mit dem Benutzernamen {}.", username.as_str());
+                ExitCode::FAILURE
+            }
+            Err(err) => {
+                eprintln!("Datenbankfehler: {err}");
                 ExitCode::FAILURE
             }
         }

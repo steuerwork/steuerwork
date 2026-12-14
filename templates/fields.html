@@ -37,14 +37,32 @@
 {%- endmacro %}
 
 {#- A text field. `width` "short" for a few characters, such as a year or a
-    date; `inputmode` "numeric" for whole numbers. Amounts use `money`. -#}
-{% macro text(id, label, value, error, requirement = "", help = "", required = false, inputmode = "", width = "") %}
+    date; `inputmode` "numeric" for whole numbers. Amounts use `money`.
+    `autocomplete` names what a browser or password manager may fill in,
+    such as "username"; off by default. -#}
+{% macro text(id, label, value, error, requirement = "", help = "", required = false, inputmode = "", width = "", autocomplete = "off") %}
 <div class="field{% if !width.is_empty() %} field-{{ width }}{% endif %}">
   {% call head(id, label, error, requirement, help) %}{% endcall %}
   <input type="text" id="{{ id }}" name="{{ id }}" value="{{ value }}"
-    {%- if required %} required{% endif %} autocomplete="off"
+    {%- if required %} required{% endif %} autocomplete="{{ autocomplete }}"
     {%- if !inputmode.is_empty() %} inputmode="{{ inputmode }}"{% endif %}
     {%- call links(id, error, help) %}{% endcall %}>
+</div>
+{% endmacro %}
+
+{#- A password field. It never shows a value sent before. `autocomplete`
+    is "current-password" to sign in and "new-password" to choose one, so
+    password managers fill in or suggest. With JavaScript a button next to
+    it shows the password (password-reveal.js). -#}
+{% macro password(id, label, error, autocomplete, requirement = "", help = "") %}
+<div class="field">
+  {% call head(id, label, error, requirement, help) %}{% endcall %}
+  <div class="password-input">
+    <input type="password" id="{{ id }}" name="{{ id }}" required autocomplete="{{ autocomplete }}"
+      spellcheck="false" autocapitalize="none"
+      {%- call links(id, error, help) %}{% endcall %}>
+    <button class="button button-secondary password-reveal" type="button" aria-controls="{{ id }}" aria-pressed="false" hidden>Anzeigen</button>
+  </div>
 </div>
 {% endmacro %}
 

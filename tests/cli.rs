@@ -141,3 +141,74 @@ fn a_malformed_database_url_fails_at_once() {
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
+
+/// The URL of the database `pool` is connected to, for the binary.
+async fn url_of(pool: &sqlx::PgPool) -> String {
+    let name: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let base = std::env::var("DATABASE_URL").unwrap();
+    let server = &base[..base.rfind('/').unwrap()];
+    format!("{server}/{name}")
+}
+
+#[sqlx::test]
+async fn reset_password_prints_a_new_one_that_signs_in(pool: sqlx::PgPool) {
+    use steuerwork::auth::{self, DisplayName, Username};
+    use steuerwork::persistence::{self, accounts};
+
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let erika = Username::parse("erika").unwrap();
+    let old = auth::hash_password("das alte passwort").unwrap();
+    accounts::create(
+        &pool,
+        &erika,
+        &DisplayName::parse("Erika").unwrap(),
+        Some(&old),
+        tenant,
+        accounts::Role::Owner,
+    )
+    .await
+    .unwrap();
+    let url = url_of(&pool).await;
+    let out = tokio::task::spawn_blocking(move || {
+        run_with_env(
+            &["reset-password", "Erika"],
+            &[("STEUERWORK_DATABASE_URL", &url)],
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let password = stdout
+        .lines()
+        .map(str::trim)
+        .find(|line| line.len() == 29 && line.matches('-').count() == 5)
+        .unwrap_or_else(|| panic!("{stdout}"));
+    let (_, hash) = accounts::password(&pool, &erika).await.unwrap().unwrap();
+    assert!(auth::verify_password(password, &hash));
+    assert!(!auth::verify_password("das alte passwort", &hash));
+
+    let url = url_of(&pool).await;
+    let out = tokio::task::spawn_blocking(move || {
+        run_with_env(
+            &["reset-password", "niemand"],
+            &[("STEUERWORK_DATABASE_URL", &url)],
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("Kein Konto")
+    );
+}

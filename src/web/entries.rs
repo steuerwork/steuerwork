@@ -14,7 +14,9 @@ use serde::Deserialize;
 
 use super::columns::EntryColumns;
 use super::entry_table::{self, Action, Checked, EntryTable};
-use super::{AppState, Nav, Shell, Theme, database_error, internal_error, render_with_status};
+use super::{
+    AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, render_with_status,
+};
 use crate::domain::eligibility::{self, Status};
 use crate::domain::entry::{
     Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError, Reference,
@@ -79,7 +81,7 @@ pub(super) fn entry_url(case: CaseId, entry: EntryId) -> String {
 
 pub(super) async fn list(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     columns: EntryColumns,
     uri: Uri,
     Path(case): Path<String>,
@@ -104,7 +106,7 @@ pub(super) async fn list(
         },
         None => None,
     };
-    let shell = Shell::new(Nav::Entries, theme, &uri);
+    let shell = Shell::new(Nav::Entries, &viewer, &uri);
     list_page(shell, &case, &answers, &current, table, StatusCode::OK)
 }
 
@@ -341,7 +343,7 @@ pub(super) fn description_message(err: DescriptionError) -> &'static str {
 /// or with completed dates to check.
 pub(super) async fn create(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     columns: EntryColumns,
     uri: Uri,
     Path(case): Path<String>,
@@ -357,7 +359,7 @@ pub(super) async fn create(
     let Some(sent) = entry_table::read(&pairs) else {
         return bad_request();
     };
-    let shell = Shell::new(Nav::Entries, theme, &uri);
+    let shell = Shell::new(Nav::Entries, &viewer, &uri);
     // At most twice: once more if a saved row changed between reading the
     // payments and storing, to show what changed.
     let mut changed_meanwhile = false;

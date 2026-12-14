@@ -15,7 +15,7 @@ use super::cases::YEAR_FORMAT;
 use super::corrections::Shown;
 use super::entry_table::AMOUNT_FORMAT;
 use super::import::{Opt, SelectField};
-use super::{Nav, Shell, Theme, render};
+use super::{Nav, Shell, Theme, Viewer, render};
 use crate::domain::entry::{Description, Entry, EntryKind, PaymentAmount, Reference};
 use crate::domain::money::Eur;
 use crate::german::format_amount;
@@ -87,9 +87,9 @@ const STATUSES: [StatusExample; 4] = [
     },
 ];
 
-pub(super) async fn show(theme: Theme, uri: Uri) -> Response {
+pub(super) async fn show(viewer: Viewer, uri: Uri) -> Response {
     render(&Components {
-        shell: Shell::new(Nav::Components, theme, &uri),
+        shell: Shell::new(Nav::Components, &viewer, &uri),
         statuses: STATUSES,
         shown: Shown::of(&example_entry()),
         select: SelectField {

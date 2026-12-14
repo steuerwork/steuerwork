@@ -230,7 +230,7 @@ async fn without_entries_the_profit_is_zero_with_its_assumption(pool: PgPool) {
     assert!(body.contains(
         r#"<meter class="bar bar-profit" min="0" max="1" value="0" aria-hidden="true"></meter>"#
     ));
-    assert!(!body.contains("<details"));
+    assert!(!body.contains(r#"<details class="payments"#));
     assert!(body.contains("Alle Zahlungen des Jahres sind erfasst"));
 }
 

@@ -114,8 +114,9 @@ async fn the_guide_uses_shared_templates_and_writes_nothing(pool: PgPool) {
     assert!(page.contains(r#"<dl class="entry-values">"#));
     assert!(page.contains("1.200,00\u{a0}€"));
     assert!(page.contains(r#"<select id="example-delimiter" name="example-delimiter""#));
-    // The only form is the theme switch in the header.
-    assert_eq!(page.matches("<form").count(), 1);
+    // The only forms are the theme switch and the logout in the header.
+    assert_eq!(page.matches("<form").count(), 2);
+    assert!(page.contains(r#"<form method="post" action="/logout">"#));
     assert!(!page.contains("/cases/"));
     // No two elements share an id.
     let mut ids: Vec<&str> = page

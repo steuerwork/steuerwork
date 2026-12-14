@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% import "messages.html" as messages %}
+{% import "fields.html" as fields %}
+
+{% block title %}{% if has_errors() %}Fehler: {% endif %}Einrichtung{% endblock %}
+
+{% block content %}
+{% if has_errors() %}
+{% call messages::error_summary("Noch nicht eingerichtet") %}
+  <ul>
+    {% if let Some(error) = errors.code %}<li><a href="#code">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = errors.display_name %}<li><a href="#display_name">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = errors.username %}<li><a href="#username">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = errors.password %}<li><a href="#password">{{ error }}</a></li>{% endif %}
+    {% if let Some(error) = errors.tenant_name %}<li><a href="#tenant_name">{{ error }}</a></li>{% endif %}
+  </ul>
+{% endcall %}
+{% endif %}
+
+<h1>Willkommen bei SteuerWork</h1>
+<p class="lead">
+  Zuerst ein Konto anlegen. Damit sind die Daten geschützt, auch vor anderen
+  Personen, die diesen Computer nutzen.
+</p>
+
+{% if cases > 0 %}
+{% call messages::status_panel("neutral", "Vorhandene Steuerfälle bleiben erhalten") %}
+  <p>
+    {% if cases == 1 %}Der vorhandene Steuerfall gehört{% else %}Die {{ cases }} vorhandenen Steuerfälle gehören{% endif %}
+    danach zu diesem Konto und seinem Bereich.
+  </p>
+{% endcall %}
+{% endif %}
+
+<section class="card" aria-labelledby="setup-title">
+  <h2 id="setup-title">Konto anlegen</h2>
+  <form class="stack" method="post" action="/setup" novalidate>
+    {% call fields::text("code", "Einrichtungscode", form.code, errors.code,
+      requirement = "Pflichtangabe", required = true, autocomplete = "one-time-code",
+      help = "Beim Start zeigt SteuerWork diesen Code im Terminal an, bei Docker oder Podman im Protokoll des Containers (mit „docker compose logs app“ im Ordner von SteuerWork). Er gilt bis zum nächsten Neustart.") %}{% endcall %}
+    {% call fields::text("display_name", "Name", form.display_name, errors.display_name,
+      requirement = "Pflichtangabe", required = true, autocomplete = "name",
+      help = "So erscheint das Konto oben auf jeder Seite, zum Beispiel „Erika“.") %}{% endcall %}
+    {% call fields::text("username", "Benutzername", form.username, errors.username,
+      requirement = "Pflichtangabe", required = true, autocomplete = "username",
+      help = "Zum Anmelden: Kleinbuchstaben, Ziffern, Punkt, Binde- oder Unterstrich, zum Beispiel „erika“.") %}{% endcall %}
+    {% call fields::password("password", "Passwort", errors.password.as_deref(), "new-password",
+      requirement = "Pflichtangabe",
+      help = "Mindestens 12 Zeichen. Mehrere Wörter lassen sich gut merken; ein Passwort-Manager hilft.") %}{% endcall %}
+    {% call fields::text("tenant_name", "Name des Bereichs", form.tenant_name, errors.tenant_name,
+      requirement = "Pflichtangabe", required = true,
+      help = "Ein Bereich sammelt Steuerfälle, etwa eines Haushalts oder Betriebs. Weitere Bereiche lassen sich später anlegen.") %}{% endcall %}
+    <div class="actions">
+      <button type="submit">Einrichten und anmelden</button>
+    </div>
+  </form>
+</section>
+<script type="module" src="/static/js/password-reveal.js"></script>
+{% endblock %}

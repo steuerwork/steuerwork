@@ -54,6 +54,11 @@
   </ul>
 {% endcall %}
 {% endif %}
+{% if welcome %}
+{% call messages::status_panel("success", "SteuerWork ist eingerichtet", id = "welcome", role = "status") %}
+  <p>Das Konto ist angelegt und angemeldet. {% if cases.is_empty() %}Als Nächstes den ersten Steuerfall anlegen.{% else %}Die vorhandenen Steuerfälle stehen unten.{% endif %}</p>
+{% endcall %}
+{% endif %}
 
 <h1>Übersicht</h1>
 <p class="lead">

@@ -20,10 +20,11 @@ use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEn
 use serde::Deserialize;
 
 use super::interview_text;
-use super::{AppState, Nav, Shell, database_error, internal_error, not_found, render};
+use super::{
+    AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, not_found, render,
+};
 use crate::domain::eligibility::Question;
 use crate::persistence::{self, cases::CaseId};
-use crate::web::theme::Theme;
 
 /// The articles' Markdown, in the order the index lists them.
 const SOURCES: [&str; 1] = [include_str!("../../knowledge/de-DE/eur-gewinn.md")];
@@ -477,19 +478,19 @@ pub(super) struct ArticleQuery {
     back: Option<String>,
 }
 
-pub(super) async fn index(theme: Theme, uri: Uri) -> Response {
+pub(super) async fn index(viewer: Viewer, uri: Uri) -> Response {
     let Ok(articles) = articles() else {
         return internal_error();
     };
     render(&IndexPage {
-        shell: Shell::new(Nav::Knowledge, theme, &uri),
+        shell: Shell::new(Nav::Knowledge, &viewer, &uri),
         articles,
     })
 }
 
 pub(super) async fn show(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path(id): Path<String>,
     Query(query): Query<ArticleQuery>,
@@ -497,7 +498,7 @@ pub(super) async fn show(
     let Some(article) = article(&id) else {
         return not_found().await;
     };
-    let mut shell = Shell::new(Nav::Knowledge, theme, &uri);
+    let mut shell = Shell::new(Nav::Knowledge, &viewer, &uri);
     let mut back_link = Back::to_index();
     // Opened from a page of a case: keep the case's context and return
     // there, if the case is one of the tenant's.

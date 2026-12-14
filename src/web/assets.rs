@@ -80,6 +80,11 @@ const ASSETS: &[Asset] = &[
         content_type: JS,
         body: include_bytes!("../../static/js/print-button.js"),
     },
+    Asset {
+        path: "js/password-reveal.js",
+        content_type: JS,
+        body: include_bytes!("../../static/js/password-reveal.js"),
+    },
     // The logo, in the primary colour of each theme. Also the favicon.
     Asset {
         path: "icons/logo-light.svg",

@@ -2,7 +2,7 @@
 
 **SteuerWork** ist eine selbst gehostete, quelloffene Arbeitsumgebung für deutsche Steuererklärungen. Verständliche Fragen führen durch die Angaben, jede Angabe wird nur einmal erfasst, und alle Berechnungen sind nachvollziehbar, mit Verweisen auf die Rechtsgrundlagen. Die Daten bleiben auf dem eigenen Rechner.
 
-> **Status: frühe Entwicklung.** SteuerWork berechnet noch keine Steuern und übermittelt nichts an die Finanzverwaltung. Es ist keine zertifizierte Steuersoftware und ersetzt keine steuerliche Beratung.
+> **Status: frühe Entwicklung.** SteuerWork berechnet bisher nur den Gewinn einer einfachen Einnahmenüberschussrechnung, keine Steuern, und übermittelt nichts an die Finanzverwaltung. Es ist keine zertifizierte Steuersoftware und ersetzt keine steuerliche Beratung.
 
 SteuerWork is a German-first, self-hosted tax preparation workbench under the AGPL. The rest of this README is in English for contributors.
 
@@ -82,7 +82,9 @@ npm run build
 
 ### Running
 
-`serve` needs a PostgreSQL database (18 or newer), named in `STEUERWORK_DATABASE_URL`. It waits up to about two minutes for the database to answer and brings the schema up to date on start. Until accounts exist, every instance has exactly one tenant, created by the first migration.
+`serve` needs a PostgreSQL database (18 or newer), named in `STEUERWORK_DATABASE_URL`. It waits up to about two minutes for the database to answer and brings the schema up to date on start. Every instance has exactly one tenant so far, created by the first migration.
+
+SteuerWork always asks for a login, also on loopback. On the first start, while no account exists, `serve` prints a one-time setup code; the browser opens the setup page, which asks for it before creating the first account. The code changes with every start. `STEUERWORK_SETUP_CODE` sets a fixed one instead, for automated installs and the browser tests. A forgotten password is replaced with `steuerwork reset-password USERNAME`, which prints a new random one and ends that account's sessions.
 
 ### In containers
 
@@ -91,6 +93,8 @@ npm run build
 ```sh
 docker compose up --build --detach      # or: podman compose up --build --detach
 # open http://localhost:8080/  (STEUERWORK_PORT=8081 selects another port)
+docker compose logs app                 # shows the setup code on the first start
+docker compose exec app /steuerwork reset-password erika   # a new password
 docker compose down                     # keeps the data; add --volumes to delete it
 ```
 
@@ -102,7 +106,7 @@ This file is for development and trying things out. No image is published yet, a
 
 ### Network exposure
 
-`serve` only accepts a loopback address (`--listen 127.0.0.1:PORT` or `[::1]:PORT`, or `STEUERWORK_LISTEN`). There are no accounts yet, so nothing may be reachable from the network.
+`serve` only accepts a loopback address (`--listen 127.0.0.1:PORT` or `[::1]:PORT`, or `STEUERWORK_LISTEN`). Without TLS, passwords and session cookies would cross the network in the clear, so nothing may be reachable from the network yet.
 
 A container is the one exception: its own loopback is unreachable from the host, so with `STEUERWORK_IN_CONTAINER=true` it may also listen on all of its interfaces (`0.0.0.0:8080`). The host must then publish the port on its loopback only (`127.0.0.1:8080:8080`). If that host port differs from the one inside the container, set `STEUERWORK_PUBLIC_PORT` to it, because the server answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` with that port.
 

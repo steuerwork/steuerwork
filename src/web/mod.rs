@@ -1,6 +1,7 @@
 //! The web interface: server-rendered German pages and their assets.
 
 mod assets;
+mod auth;
 mod calculation;
 mod case_file;
 mod cases;
@@ -23,6 +24,7 @@ mod theme;
 pub use security::Origins;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use askama::Template;
 use axum::extract::{DefaultBodyLimit, State};
@@ -33,24 +35,44 @@ use axum::{Router, middleware};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 
+use crate::auth::SetupCode;
 use crate::domain::period::TaxYear;
 use crate::persistence::cases::{Case, CaseId};
 use crate::persistence::{self, SingleTenantError, TenantId};
+use auth::Viewer;
 use theme::Theme;
 
 /// What request handlers share: the database and whose data they serve.
 #[derive(Clone)]
 pub struct AppState {
     pool: PgPool,
-    /// Until accounts exist, every request acts for the only tenant.
+    /// Until memberships decide it per session, every request acts for
+    /// the only tenant.
     tenant: TenantId,
+    /// The code the first-run setup asks for; `None` once it can't be
+    /// used, or when none was printed.
+    setup: Option<Arc<SetupCode>>,
 }
 
 impl AppState {
     /// State for an instance in single-tenant mode.
     pub async fn single_tenant(pool: PgPool) -> Result<Self, SingleTenantError> {
         let tenant = persistence::single_tenant(&pool).await?;
-        Ok(Self { pool, tenant })
+        Ok(Self {
+            pool,
+            tenant,
+            setup: None,
+        })
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// Accepts `code` in the first-run setup.
+    pub fn with_setup_code(mut self, code: SetupCode) -> Self {
+        self.setup = Some(Arc::new(code));
+        self
     }
 }
 
@@ -165,6 +187,9 @@ pub fn router(origins: Origins, state: AppState) -> Router {
         .route(knowledge::INDEX_PATH, get(knowledge::index))
         .route("/knowledge/{article}", get(knowledge::show))
         .route("/theme", post(theme::choose))
+        .route(auth::SETUP_PATH, get(auth::setup_form).post(auth::setup))
+        .route(auth::LOGIN_PATH, get(auth::login_form).post(auth::login))
+        .route(auth::LOGOUT_PATH, post(auth::logout))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/static/{*path}", get(assets::serve));
@@ -173,6 +198,7 @@ pub fn router(origins: Origins, state: AppState) -> Router {
     let routes = routes.route(components::PATH, get(components::show));
     routes
         .fallback(not_found)
+        .layer(middleware::from_fn_with_state(state.clone(), auth::guard))
         .with_state(state)
         // The last layer added runs first: rejections get headers too.
         .layer(middleware::from_fn_with_state(
@@ -193,6 +219,15 @@ struct Shell {
     source_url: &'static str,
     /// The case the page is about, shown as context on every page of it.
     case: Option<CaseContext>,
+    /// Who is signed in; `None` on the login and setup pages.
+    account: Option<AccountMenu>,
+}
+
+/// The account menu in the header.
+#[derive(Clone)]
+struct AccountMenu {
+    display_name: String,
+    tenant_name: String,
 }
 
 #[derive(Clone)]
@@ -206,14 +241,18 @@ struct CaseContext {
 }
 
 impl Shell {
-    fn new(nav: Nav, theme: Theme, uri: &Uri) -> Self {
+    fn new(nav: Nav, viewer: &Viewer, uri: &Uri) -> Self {
         Self {
             nav,
-            theme,
+            theme: viewer.theme,
             path: uri.path().to_owned(),
             version: crate::VERSION,
             source_url: crate::SOURCE_URL,
             case: None,
+            account: viewer.signed_in.as_ref().map(|signed_in| AccountMenu {
+                display_name: signed_in.display_name.clone(),
+                tenant_name: signed_in.tenant_name.clone(),
+            }),
         }
     }
 
@@ -238,6 +277,8 @@ enum Nav {
     Entries,
     Calculation,
     Knowledge,
+    /// Signing in and setting up, which belong to no entry.
+    Account,
     /// The component guide, which belongs to no entry.
     #[cfg(debug_assertions)]
     Components,

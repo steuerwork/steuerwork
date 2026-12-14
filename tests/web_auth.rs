@@ -1,0 +1,372 @@
+//! Signing in through the web interface: the first-run setup, login,
+//! logout, and that nothing else opens without a session.
+
+mod common;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use sqlx::PgPool;
+use steuerwork::auth::{self, DisplayName, Username};
+use steuerwork::domain::case::CaseLabel;
+use steuerwork::domain::period::TaxYear;
+use steuerwork::persistence::{self, accounts, cases};
+use tower::ServiceExt;
+
+struct Reply {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: String,
+}
+
+impl Reply {
+    fn location(&self) -> Option<&str> {
+        self.headers
+            .get(header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+    }
+
+    /// The session token the reply sets, if any.
+    fn session(&self) -> Option<String> {
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .find_map(|cookie| cookie.strip_prefix("steuerwork_session="))
+            .map(|rest| rest[..rest.find(';').unwrap()].to_owned())
+    }
+}
+
+async fn send(app: &Router, request: Request<Body>) -> Reply {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    Reply {
+        status,
+        headers,
+        body: String::from_utf8(bytes.to_vec()).unwrap(),
+    }
+}
+
+fn get(path: &str, session: Option<&str>) -> Request<Body> {
+    let mut request = Request::get(path).header(header::HOST, "localhost:8080");
+    if let Some(token) = session {
+        request = request.header(header::COOKIE, format!("steuerwork_session={token}"));
+    }
+    request.body(Body::empty()).unwrap()
+}
+
+fn post(path: &str, form: &str, session: Option<&str>) -> Request<Body> {
+    let mut request = Request::post(path)
+        .header(header::HOST, "localhost:8080")
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(token) = session {
+        request = request.header(header::COOKIE, format!("steuerwork_session={token}"));
+    }
+    request.body(Body::from(form.to_owned())).unwrap()
+}
+
+const SETUP: &str = "code=test-code-0000-0000&display_name=Erika&username=Erika&password=pferd+batterie+heftklammer&tenant_name=Haushalt+Muster";
+
+/// An account `erika` with the password `pferd batterie heftklammer`.
+async fn erika(pool: &PgPool) {
+    let tenant = persistence::single_tenant(pool).await.unwrap();
+    let hash = auth::hash_password("pferd batterie heftklammer").unwrap();
+    accounts::create(
+        pool,
+        &Username::parse("erika").unwrap(),
+        &DisplayName::parse("Erika").unwrap(),
+        Some(&hash),
+        tenant,
+        accounts::Role::Owner,
+    )
+    .await
+    .unwrap();
+}
+
+#[sqlx::test]
+async fn without_an_account_every_page_leads_to_the_setup(pool: PgPool) {
+    let app = common::app_signed_out(pool, 8080).await;
+    for path in [
+        "/",
+        "/knowledge",
+        "/login",
+        "/cases/00000000-0000-0000-0000-000000000000",
+    ] {
+        let reply = send(&app, get(path, None)).await;
+        assert_eq!(reply.status, StatusCode::SEE_OTHER, "{path}");
+        assert_eq!(reply.location(), Some("/setup"), "{path}");
+    }
+    let reply = send(&app, post("/cases", "label=X&year=2026", None)).await;
+    assert_eq!(reply.location(), Some("/setup"));
+    // Assets and health checks need no session.
+    for path in ["/static/css/base.css", "/healthz", "/readyz"] {
+        assert_eq!(
+            send(&app, get(path, None)).await.status,
+            StatusCode::OK,
+            "{path}"
+        );
+    }
+    let setup = send(&app, get("/setup", None)).await;
+    assert_eq!(setup.status, StatusCode::OK);
+    assert!(setup.body.contains("<h1>Willkommen bei SteuerWork</h1>"));
+    assert!(setup.body.contains(r#"autocomplete="new-password""#));
+    assert!(setup.body.contains(r#"value="Mein Haushalt""#));
+    // No navigation and no account menu before signing in.
+    assert!(!setup.body.contains("Hauptnavigation"));
+    assert!(!setup.body.contains("/logout"));
+}
+
+#[sqlx::test]
+async fn a_wrong_setup_code_stores_nothing(pool: PgPool) {
+    let app = common::app_signed_out(pool.clone(), 8080).await;
+    let form = SETUP.replace("test-code-0000-0000", "1111-2222");
+    let reply = send(&app, post("/setup", &form, None)).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains("Dieser Einrichtungscode passt nicht."));
+    // What was entered stays, except the password.
+    assert!(reply.body.contains(r#"value="Erika""#));
+    assert!(!reply.body.contains("heftklammer"));
+    assert!(!accounts::any(&pool).await.unwrap());
+}
+
+#[sqlx::test]
+async fn setup_errors_are_named_per_field(pool: PgPool) {
+    let app = common::app_signed_out(pool.clone(), 8080).await;
+    let form =
+        "code=test-code-0000-0000&display_name=&username=j%C3%BCrgen&password=kurz&tenant_name=";
+    let reply = send(&app, post("/setup", form, None)).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        reply
+            .body
+            .contains(r##"<a href="#display_name">Namen eingeben"##)
+    );
+    assert!(
+        reply
+            .body
+            .contains(r##"<a href="#username">Nur Kleinbuchstaben"##)
+    );
+    assert!(reply.body.contains(r##"<a href="#tenant_name">"##));
+    assert!(!accounts::any(&pool).await.unwrap());
+}
+
+#[sqlx::test]
+async fn the_setup_creates_the_owner_signs_in_and_keeps_existing_cases(pool: PgPool) {
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    cases::create(
+        &pool,
+        tenant,
+        &CaseLabel::parse("Vorher").unwrap(),
+        TaxYear::new(2026).unwrap(),
+    )
+    .await
+    .unwrap();
+    let app = common::app_signed_out(pool.clone(), 8080).await;
+    let page = send(&app, get("/setup", None)).await;
+    assert!(page.body.contains("Der vorhandene Steuerfall gehört"));
+
+    let reply = send(&app, post("/setup", SETUP, None)).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    assert_eq!(reply.location(), Some("/?welcome=1"));
+    let cookie = reply
+        .headers
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(cookie.contains("; HttpOnly"), "{cookie}");
+    assert!(cookie.contains("; SameSite=Lax"), "{cookie}");
+    let token = reply.session().unwrap();
+
+    let start = send(&app, get("/?welcome=1", Some(&token))).await;
+    assert_eq!(start.status, StatusCode::OK);
+    assert!(start.body.contains("SteuerWork ist eingerichtet"));
+    assert!(start.body.contains(">Vorher</a>"));
+    assert!(start.body.contains("Erika"));
+    assert!(start.body.contains("Haushalt Muster"));
+    assert!(
+        start
+            .body
+            .contains(r#"<form method="post" action="/logout">"#)
+    );
+
+    // The setup is gone for good, also for the signed-in owner.
+    assert_eq!(
+        send(&app, get("/setup", None)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, post("/setup", SETUP, Some(&token))).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // The password is stored as an argon2id hash.
+    let (_, hash) = accounts::password(&pool, &Username::parse("erika").unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(hash.starts_with("$argon2id$"));
+}
+
+#[sqlx::test]
+async fn without_a_session_pages_lead_to_the_login_and_back(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool, 8080).await;
+    let reply = send(&app, get("/knowledge?x=1", None)).await;
+    assert_eq!(reply.location(), Some("/login?next=/knowledge%3Fx%3D1"));
+    assert_eq!(send(&app, get("/", None)).await.location(), Some("/login"));
+
+    let login = send(&app, get("/login?next=/knowledge%3Fx%3D1", None)).await;
+    assert_eq!(login.status, StatusCode::OK);
+    assert!(
+        login
+            .body
+            .contains(r#"<input type="hidden" name="next" value="/knowledge?x=1">"#)
+    );
+    assert!(login.body.contains(r#"autocomplete="current-password""#));
+
+    let form = "username=Erika&password=pferd+batterie+heftklammer&next=%2Fknowledge%3Fx%3D1";
+    let reply = send(&app, post("/login", form, None)).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    assert_eq!(reply.location(), Some("/knowledge?x=1"));
+    let token = reply.session().unwrap();
+    assert_eq!(
+        send(&app, get("/knowledge", Some(&token))).await.status,
+        StatusCode::OK
+    );
+    // Signed in, the login page leads on.
+    assert_eq!(
+        send(&app, get("/login", Some(&token))).await.location(),
+        Some("/")
+    );
+}
+
+#[sqlx::test]
+async fn a_wrong_name_or_password_gets_the_same_answer(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool, 8080).await;
+    for form in [
+        "username=erika&password=falsch+falsch+falsch",
+        "username=niemand&password=pferd+batterie+heftklammer",
+        "username=x&password=",
+    ] {
+        let reply = send(&app, post("/login", form, None)).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{form}");
+        assert!(
+            reply
+                .body
+                .contains("Benutzername oder Passwort stimmt nicht."),
+            "{form}"
+        );
+        assert!(reply.session().is_none(), "{form}");
+        assert!(!reply.body.contains("pferd"), "{form}");
+    }
+}
+
+#[sqlx::test]
+async fn the_login_never_leads_to_another_site(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool, 8080).await;
+    for next in [
+        "%2F%2Fevil.example",
+        "https%3A%2F%2Fevil.example",
+        "%2F%5Cevil.example",
+    ] {
+        let form = format!("username=erika&password=pferd+batterie+heftklammer&next={next}");
+        let reply = send(&app, post("/login", &form, None)).await;
+        assert_eq!(reply.location(), Some("/"), "{next}");
+    }
+}
+
+#[sqlx::test]
+async fn logging_out_ends_the_session(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool, 8080).await;
+    let form = "username=erika&password=pferd+batterie+heftklammer";
+    let token = send(&app, post("/login", form, None))
+        .await
+        .session()
+        .unwrap();
+
+    let reply = send(&app, post("/logout", "", Some(&token))).await;
+    assert_eq!(reply.location(), Some("/login?signed_out=1"));
+    let cookie = reply
+        .headers
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(cookie.starts_with("steuerwork_session=; ") && cookie.contains("Max-Age=0"));
+    let page = send(&app, get("/login?signed_out=1", None)).await;
+    assert!(page.body.contains("Abgemeldet"));
+
+    // The old token no longer opens anything; the login says why.
+    let reply = send(&app, get("/knowledge", Some(&token))).await;
+    assert_eq!(reply.location(), Some("/login?expired=1&next=/knowledge"));
+}
+
+#[sqlx::test]
+async fn an_idle_session_expires_and_a_new_password_ends_all(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool.clone(), 8080).await;
+    let form = "username=erika&password=pferd+batterie+heftklammer";
+    let idle = send(&app, post("/login", form, None))
+        .await
+        .session()
+        .unwrap();
+    let active = send(&app, post("/login", form, None))
+        .await
+        .session()
+        .unwrap();
+
+    sqlx::query(
+        "UPDATE session SET last_seen_at = now() - interval '13 hours' WHERE token_hash = $1",
+    )
+    .bind(&auth::token_hash(&idle)[..])
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        send(&app, get("/", Some(&idle)))
+            .await
+            .location()
+            .unwrap()
+            .starts_with("/login?expired=1")
+    );
+    assert_eq!(
+        send(&app, get("/", Some(&active))).await.status,
+        StatusCode::OK
+    );
+
+    let hash = auth::hash_password("ein ganz neues passwort").unwrap();
+    assert!(
+        accounts::set_password(&pool, &Username::parse("erika").unwrap(), &hash)
+            .await
+            .unwrap()
+    );
+    assert!(
+        send(&app, get("/", Some(&active)))
+            .await
+            .location()
+            .unwrap()
+            .starts_with("/login?expired=1")
+    );
+}
+
+#[sqlx::test]
+async fn a_login_from_another_site_is_refused(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool, 8080).await;
+    let request = Request::post("/login")
+        .header(header::HOST, "localhost:8080")
+        .header("sec-fetch-site", "cross-site")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(
+            "username=erika&password=pferd+batterie+heftklammer",
+        ))
+        .unwrap();
+    assert_eq!(send(&app, request).await.status, StatusCode::FORBIDDEN);
+}

@@ -14,7 +14,9 @@ use axum::response::Response;
 use super::calculation::{self, Bar, Reason};
 use super::interview::{interview_url, question_url};
 use super::interview_text::text;
-use super::{AppState, Nav, Shell, Theme, database_error, internal_error, knowledge, render};
+use super::{
+    AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, knowledge, render,
+};
 use crate::domain::eligibility::{self, Eligibility, Issue, Question};
 use crate::domain::entry::{Entry, EntryKind, Totals};
 use crate::domain::money::Eur;
@@ -124,7 +126,7 @@ struct Page {
 
 pub(super) async fn show(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
 ) -> Response {
@@ -176,7 +178,7 @@ pub(super) async fn show(
             )
         });
     render(&Page {
-        shell: Shell::new(Nav::Overview, theme, &uri).with_case(&case),
+        shell: Shell::new(Nav::Overview, &viewer, &uri).with_case(&case),
         created: uri.query() == Some("created=1"),
         label: case.label.as_str().to_owned(),
         year: case.tax_year,

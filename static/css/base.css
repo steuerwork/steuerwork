@@ -482,6 +482,89 @@ main {
   color: var(--sw-primary);
 }
 
+/* Account menu: the signed-in person's name in the header, opening the
+   Bereich and „Abmelden“. A disclosure, so it works without JavaScript. */
+.theme-switch {
+  margin-inline-start: auto;
+}
+
+.account-menu {
+  position: relative;
+}
+
+.account-menu summary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--sw-target-min);
+  padding-inline: var(--sw-space-12);
+  border-radius: var(--sw-radius-control);
+  font-weight: var(--sw-font-weight-semibold);
+  cursor: pointer;
+}
+
+.account-menu summary:hover {
+  background: var(--sw-surface-muted);
+}
+
+.account-menu-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  z-index: 10;
+  min-inline-size: 14rem;
+  margin-block-start: var(--sw-space-4);
+  padding: var(--sw-space-16);
+  border: 1px solid var(--sw-border);
+  border-radius: var(--sw-radius-card);
+  background: var(--sw-surface);
+  box-shadow: var(--sw-shadow-card);
+}
+
+.account-menu-panel p {
+  margin-block: 0 var(--sw-space-12);
+}
+
+/* A transition that starts while the menu is closed is never drawn, so
+   it never ends; waiting for running transitions would then hang. */
+.account-menu-panel .button {
+  transition: none;
+}
+
+/* Without a session there is no navigation: header, page, footer. */
+@media (min-width: 64rem) {
+  .shell.shell-signed-out {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "main"
+      "foot";
+  }
+}
+
+.login-card {
+  max-inline-size: 32rem;
+}
+
+.login-card details {
+  margin-block-start: var(--sw-space-16);
+}
+
+/* The command for a new password is long and has no spaces. */
+.login-card code {
+  overflow-wrap: anywhere;
+}
+
+/* A password field with the button that shows what was typed. */
+.password-input {
+  display: flex;
+  gap: var(--sw-space-8);
+  align-items: stretch;
+}
+
+.password-input input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
 /* Content building blocks. */
 
 .lead {
@@ -561,7 +644,8 @@ main {
   font-weight: var(--sw-font-weight-semibold);
 }
 
-input[type="text"] {
+input[type="text"],
+input[type="password"] {
   inline-size: 100%;
   min-block-size: var(--sw-target-min);
   padding-inline: var(--sw-space-12);

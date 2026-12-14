@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use super::calculation::{self, Breakdown, Payment, Reason};
 use super::interview::{AnswerState, answer_label};
 use super::interview_text::text;
-use super::{AppState, Nav, Shell, Theme, database_error, internal_error, render};
+use super::{AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, render};
 use crate::domain::eligibility::{self, Question};
 use crate::domain::entry::{EntryKind, Totals};
 use crate::domain::fact::Fact;
@@ -78,7 +78,7 @@ struct Page {
 
 pub(super) async fn show(
     State(state): State<AppState>,
-    theme: Theme,
+    viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
 ) -> Response {
@@ -133,7 +133,7 @@ pub(super) async fn show(
         }
     };
     render(&Page {
-        shell: Shell::new(Nav::Overview, theme, &uri).with_case(&case),
+        shell: Shell::new(Nav::Overview, &viewer, &uri).with_case(&case),
         label: case.label.as_str().to_owned(),
         year: case.tax_year,
         version: crate::VERSION,

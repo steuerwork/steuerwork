@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "messages.html" as messages %}
+{% import "fields.html" as fields %}
+
+{% block title %}{% if has_errors() %}Fehler: {% endif %}Anmelden{% endblock %}
+
+{% block content %}
+{% if error %}
+{% call messages::error_summary("Nicht angemeldet") %}
+  <ul><li><a href="#username">Benutzername oder Passwort stimmt nicht.</a></li></ul>
+{% endcall %}
+{% else if expired %}
+{% call messages::status_panel("neutral", "Zur Sicherheit abgemeldet", role = "status") %}
+  <p>Nach längerer Pause endet die Anmeldung. Einfach neu anmelden, dann geht es dort weiter.</p>
+{% endcall %}
+{% else if signed_out %}
+{% call messages::status_panel("success", "Abgemeldet", role = "status") %}
+  <p>Bis zum nächsten Mal.</p>
+{% endcall %}
+{% endif %}
+
+<h1>Anmelden</h1>
+
+<section class="card login-card" aria-label="Anmeldedaten">
+  <form class="stack" method="post" action="/login" novalidate>
+    {% if let Some(next) = next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    {% call fields::text("username", "Benutzername", username, None::<&str>,
+      required = true, autocomplete = "username") %}{% endcall %}
+    {% call fields::password("password", "Passwort", None::<&str>, "current-password") %}{% endcall %}
+    <div class="actions">
+      <button type="submit">Anmelden</button>
+    </div>
+  </form>
+  <details class="disclosure">
+    <summary>Passwort vergessen?</summary>
+    <p>
+      Ein neues Passwort setzt, wer SteuerWork betreibt, auf dem Server mit
+      <code>steuerwork reset-password BENUTZERNAME</code>, bei Docker oder Podman mit
+      <code>docker compose exec app /steuerwork reset-password BENUTZERNAME</code>.
+      Der Befehl zeigt das neue Passwort an.
+    </p>
+  </details>
+</section>
+<script type="module" src="/static/js/password-reveal.js"></script>
+{% endblock %}

@@ -156,6 +156,15 @@ Three icon buttons (System, Hell, Dunkel) in a form that posts to `/theme`. Each
 - Only in the header (and later in settings). Don't add other preferences to it.
 - It is the model for any future set of mutually exclusive icon buttons: `aria-pressed` for the state, a filled `-chosen` icon as the second cue.
 
+### Account menu
+
+**Partial** · `details.account-menu`, `.account-menu-panel` · `base.html`
+
+The signed-in person's name at the end of the header, as a disclosure that opens a small panel: the active Bereich („Bereich“ is the UI word for a tenant, see DESIGN.md D09) and „Abmelden“, a POST form. It works without JavaScript and is on every page behind the login; the login and setup pages have neither it nor the main navigation (`.shell-signed-out`).
+
+- Only account things belong in it: Bereich, later „Bereich wechseln“ and „Passwort ändern“. Not settings of a case.
+- Buttons in the closed panel have no transition: a transition started while it is hidden never ends.
+
 ### Main navigation
 
 **Partial** · `.mainnav` · `base.html`, `Nav` in `src/web/mod.rs`
@@ -388,6 +397,15 @@ renders, with an error:
 **Partial** · `fields::text` in `templates/fields.html`
 
 For text, dates and numbers alike. Use `inputmode="numeric"` for whole numbers and `inputmode="decimal"` for amounts, never `type="number"` (it rounds, rejects „1.234,50“ and changes values on scroll).
+
+### Password field
+
+**Partial** · `fields::password(id, label, error, autocomplete, …)` in `templates/fields.html`, `.password-input`, `ui/src/password-reveal.ts` · `login.html`, `setup.html`
+
+A password input that never shows a value sent before, with `autocomplete` `current-password` to sign in or `new-password` to choose one, so password managers fill in or suggest. Next to it a secondary button „Anzeigen“/„Verbergen“ (`aria-pressed`) shows what was typed; the script reveals the button, so without JavaScript the field works as usual. Instead of a second field to repeat a new password.
+
+- Pages with it load `static/js/password-reveal.js`.
+- The help of a new password names the length („Mindestens 12 Zeichen“) and suggests several words and a password manager; no rules about character classes.
 
 ### Money field
 

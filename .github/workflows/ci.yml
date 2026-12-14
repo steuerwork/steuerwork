@@ -181,7 +181,9 @@ jobs:
       # Builds the image locally; nothing is pushed anywhere.
       - run: docker compose build
       - run: docker compose up --detach --wait --wait-timeout 180
-      - run: curl --fail --silent --show-error --output /dev/null http://localhost:8080/
+      # A fresh install leads to the setup, and the log shows its code.
+      - run: curl --fail --silent --show-error --location --output /dev/null http://localhost:8080/
+      - run: docker compose logs app | grep --quiet "Einrichtung diesen Code"
       - if: failure()
         run: docker compose logs
       - if: always()

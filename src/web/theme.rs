@@ -117,7 +117,7 @@ pub(super) async fn choose(Form(choice): Form<Choice>) -> Response {
 
 /// Whether a return path stays on this site. Anything else could turn the
 /// form into an open redirect.
-fn is_local_path(path: &str) -> bool {
+pub(super) fn is_local_path(path: &str) -> bool {
     path.starts_with('/')
         && !path.starts_with("//")
         && path.len() <= 512
