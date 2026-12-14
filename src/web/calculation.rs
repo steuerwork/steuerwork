@@ -8,14 +8,14 @@
 //! the amounts, which stand next to them in text.
 
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::Uri;
 use axum::response::Response;
 
 use super::interview::{interview_url, question_url};
 use super::interview_text::text;
 use super::knowledge;
-use super::{AppState, Nav, Shell, Theme, Viewer, database_error, render};
+use super::{Nav, Scope, Shell, Theme, Viewer, database_error, render};
 use crate::domain::eligibility::{self, Eligibility, Issue};
 use crate::domain::entry::Entry;
 use crate::domain::entry::EntryKind;
@@ -148,7 +148,7 @@ struct Page {
 }
 
 pub(super) async fn show(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,

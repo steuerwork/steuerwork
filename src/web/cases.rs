@@ -3,16 +3,16 @@
 
 use askama::Template;
 use axum::Form;
-use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
 use super::dashboard::{self, Standing};
-use super::{AppState, Nav, Shell, Theme, Viewer, database_error, render, render_with_status};
+use super::{Nav, Scope, Shell, Theme, Viewer, database_error, render, render_with_status};
 use crate::domain::case::{CaseLabel, CaseLabelError};
 use crate::domain::eligibility::SUPPORTED_YEARS;
 use crate::domain::period::TaxYear;
+use crate::persistence::accounts::Role;
 use crate::persistence::cases::{self, Case};
 
 #[derive(Template)]
@@ -22,6 +22,10 @@ struct Overview {
     cases: Vec<CaseRow>,
     /// The account was set up just now.
     welcome: bool,
+    /// The session switched to this tenant just now.
+    switched: bool,
+    /// The account may only read in this tenant: no form to create a case.
+    read_only: bool,
     /// The tax years SteuerWork has rules for, as text: „2026“.
     supported_years: String,
     /// What was entered in the form, kept after an error.
@@ -38,7 +42,7 @@ struct CaseRow {
 }
 
 /// The cases of the tenant with where each stands, oldest first.
-async fn rows(state: &AppState) -> Result<Vec<CaseRow>, sqlx::Error> {
+async fn rows(state: &Scope) -> Result<Vec<CaseRow>, sqlx::Error> {
     let mut rows = Vec::new();
     for case in cases::list(&state.pool, state.tenant).await? {
         rows.push(CaseRow {
@@ -48,6 +52,13 @@ async fn rows(state: &AppState) -> Result<Vec<CaseRow>, sqlx::Error> {
         });
     }
     Ok(rows)
+}
+
+fn is_read_only(viewer: &Viewer) -> bool {
+    viewer
+        .signed_in
+        .as_ref()
+        .is_some_and(|signed_in| signed_in.role == Role::Viewer)
 }
 
 fn supported_years() -> String {
@@ -64,12 +75,14 @@ impl Overview {
     }
 }
 
-pub(super) async fn overview(State(state): State<AppState>, viewer: Viewer, uri: Uri) -> Response {
+pub(super) async fn overview(state: Scope, viewer: Viewer, uri: Uri) -> Response {
     match rows(&state).await {
         Ok(cases) => render(&Overview {
             shell: Shell::new(Nav::Overview, &viewer, &uri),
             cases,
             welcome: uri.query() == Some("welcome=1"),
+            switched: uri.query() == Some("switched=1"),
+            read_only: is_read_only(&viewer),
             supported_years: supported_years(),
             // The latest year with rules, which most new cases are for.
             form: NewCase {
@@ -95,11 +108,7 @@ pub(super) struct NewCase {
 /// Stores a new case and opens its overview, where the first step waits.
 /// Invalid input shows the list again with every error and the entered
 /// text.
-pub(super) async fn create(
-    State(state): State<AppState>,
-    viewer: Viewer,
-    Form(form): Form<NewCase>,
-) -> Response {
+pub(super) async fn create(state: Scope, viewer: Viewer, Form(form): Form<NewCase>) -> Response {
     let label = CaseLabel::parse(&form.label);
     let year = parse_year(&form.year);
     let (Ok(label), Ok(year)) = (&label, year) else {
@@ -111,6 +120,8 @@ pub(super) async fn create(
             shell: Shell::new(Nav::Overview, &viewer, &Uri::from_static("/")),
             cases,
             welcome: false,
+            switched: false,
+            read_only: is_read_only(&viewer),
             supported_years: supported_years(),
             label_error: label.err().map(label_message),
             year_error: year.err(),

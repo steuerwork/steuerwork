@@ -7,14 +7,14 @@
 
 use askama::Template;
 use axum::Form;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
 use super::entries::{EntryFields, FieldErrors, entry_title, kind_label, list_url};
 use super::{
-    AppState, Nav, Shell, Theme, Viewer, database_error, load_case, not_found, render,
+    Nav, Scope, Shell, Theme, Viewer, database_error, load_case, not_found, render,
     render_with_status,
 };
 use crate::domain::entry::{Description, Entry, Reference};
@@ -30,7 +30,7 @@ fn entry_url(case: &Case, id: EntryId) -> String {
 /// A case of the tenant with one of its entries and all its versions,
 /// oldest first. Anything else is "not found".
 async fn load(
-    state: &AppState,
+    state: &Scope,
     case: &str,
     entry: &str,
 ) -> Result<(Case, EntryId, Vec<Version>), Response> {
@@ -100,7 +100,7 @@ struct EntryPage {
 }
 
 pub(super) async fn show(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
@@ -173,7 +173,7 @@ impl CorrectPage {
 }
 
 pub(super) async fn correct_form(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
@@ -204,7 +204,7 @@ pub(super) struct CorrectForm {
 /// input, or a correction made elsewhere in the meantime, shows the form
 /// again with the entered values.
 pub(super) async fn correct(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
@@ -290,7 +290,7 @@ struct CancelPage {
 }
 
 pub(super) async fn cancel_form(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,
@@ -330,7 +330,7 @@ pub(super) struct CancelForm {
 
 /// Cancels the entry if it is still the version the confirmation showed.
 pub(super) async fn cancel(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path((case, entry)): Path<(String, String)>,

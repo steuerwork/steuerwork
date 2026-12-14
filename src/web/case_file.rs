@@ -8,13 +8,13 @@
 //! reasons there is none. Amounts are decimal strings, never JSON numbers,
 //! so no reader takes them for floating point.
 
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
 use super::interview_text::text;
-use super::{AppState, database_error, internal_error};
+use super::{Scope, database_error, internal_error};
 use crate::domain::eligibility::{self, Issue, Question};
 use crate::domain::entry::EntryKind;
 use crate::domain::fact::Fact;
@@ -32,7 +32,7 @@ pub(super) fn url(case: CaseId) -> String {
     format!("/cases/{case}/case.json")
 }
 
-pub(super) async fn download(State(state): State<AppState>, Path(case): Path<String>) -> Response {
+pub(super) async fn download(state: Scope, Path(case): Path<String>) -> Response {
     let (case, answers) = match super::interview::load(&state, &case).await {
         Ok(loaded) => loaded,
         Err(response) => return response,

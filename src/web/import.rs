@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 
 use askama::Template;
 use axum::extract::multipart::{MultipartError, MultipartRejection};
-use axum::extract::{Multipart, Path, State};
+use axum::extract::{Multipart, Path};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use base64::Engine;
@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 
 use super::entries::{entry_title, kind_label, list_url};
 use super::{
-    AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, not_found, render,
+    Nav, Scope, Shell, Theme, Viewer, database_error, internal_error, not_found, render,
     render_with_status,
 };
 use crate::domain::entry::{
@@ -1477,7 +1477,7 @@ fn empty_page(shell: Shell, case: &Case, year: TaxYear, batch: BatchId) -> Impor
 }
 
 pub(super) async fn form(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
@@ -1502,7 +1502,7 @@ pub(super) async fn form(
 /// Shows the preview of the pasted text with the chosen settings, or
 /// takes the previewed payments over.
 pub(super) async fn submit(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
@@ -1636,7 +1636,7 @@ enum Committed {
 }
 
 async fn commit(
-    state: &AppState,
+    state: &Scope,
     case: &Case,
     form: &ImportForm,
     built: &mut Built,
@@ -1890,7 +1890,7 @@ struct BatchPage {
 
 /// What a stored batch took over.
 pub(super) async fn batch(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path((case, batch)): Path<(String, String)>,
@@ -1913,7 +1913,7 @@ pub(super) async fn batch(
 }
 
 async fn show_batch(
-    state: &AppState,
+    state: &Scope,
     shell: Shell,
     case: &Case,
     batch: BatchId,

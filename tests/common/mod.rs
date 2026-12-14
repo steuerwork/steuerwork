@@ -69,10 +69,7 @@ pub fn with_form_token(headers: &axum::http::HeaderMap, csrf: &str, body: &[u8])
 /// The web interface on `port` as a browser without a session sees it.
 /// The setup accepts [`SETUP_CODE`].
 pub async fn app_signed_out(pool: PgPool, port: u16) -> Router {
-    let state = AppState::single_tenant(pool)
-        .await
-        .unwrap()
-        .with_setup_code(SetupCode::from_text(SETUP_CODE));
+    let state = AppState::new(pool).with_setup_code(SetupCode::from_text(SETUP_CODE));
     steuerwork::web::router(Origins::loopback(port), state)
 }
 

@@ -48,6 +48,8 @@ pub struct SignedIn {
     pub tenant: TenantId,
     pub tenant_name: String,
     pub role: Role,
+    /// The account's other tenants, by name: where it can switch to.
+    pub others: Vec<(TenantId, String)>,
 }
 
 /// How long a session lasts without a request.
@@ -265,17 +267,66 @@ pub async fn session(
     .bind(ABSOLUTE_TIMEOUT_SECONDS)
     .fetch_optional(pool)
     .await?;
-    row.map(|(account, display_name, tenant, tenant_name, role)| {
-        Ok(SignedIn {
-            account: AccountId(account),
-            display_name,
-            tenant: TenantId(tenant),
-            tenant_name,
-            role: Role::from_code(&role)
-                .ok_or_else(|| sqlx::Error::Decode(format!("unknown role {role:?}").into()))?,
-        })
-    })
-    .transpose()
+    let Some((account, display_name, tenant, tenant_name, role)) = row else {
+        return Ok(None);
+    };
+    let others: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT t.id, t.name FROM membership m JOIN tenant t ON t.id = m.tenant_id \
+         WHERE m.account_id = $1 AND m.tenant_id <> $2 ORDER BY t.name, t.id",
+    )
+    .bind(account)
+    .bind(tenant)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(SignedIn {
+        account: AccountId(account),
+        display_name,
+        tenant: TenantId(tenant),
+        tenant_name,
+        role: Role::from_code(&role)
+            .ok_or_else(|| sqlx::Error::Decode(format!("unknown role {role:?}").into()))?,
+        others: others
+            .into_iter()
+            .map(|(id, name)| (TenantId(id), name))
+            .collect(),
+    }))
+}
+
+/// Adds `account` to `tenant` with `role`. Inviting arrives with the
+/// administration; until then only tests and the server use this.
+pub async fn add_member(
+    pool: &PgPool,
+    tenant: TenantId,
+    account: AccountId,
+    role: Role,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO membership (tenant_id, account_id, role) VALUES ($1, $2, $3)")
+        .bind(tenant.0)
+        .bind(account.0)
+        .bind(role.code())
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Lets the session stored under `token_hash` work in `tenant` from now
+/// on. `false`, and nothing changed, unless its account is a member there.
+pub async fn switch_tenant(
+    pool: &PgPool,
+    token_hash: &[u8; 32],
+    tenant: TenantId,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE session s SET tenant_id = $2 \
+         WHERE s.token_hash = $1 \
+             AND EXISTS (SELECT 1 FROM membership m WHERE m.account_id = s.account_id AND m.tenant_id = $2)",
+    )
+    .bind(&token_hash[..])
+    .bind(tenant.0)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(updated == 1)
 }
 
 /// Ends the session stored under `token_hash`, if there is one.

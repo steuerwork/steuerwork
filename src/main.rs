@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 use steuerwork::auth::{self, SetupCode, Username};
-use steuerwork::persistence::{self, SingleTenantError, accounts};
+use steuerwork::persistence::{self, accounts};
 use steuerwork::web::{self, AppState, Host, ListenError, Origins};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -150,20 +150,7 @@ fn serve(config: Config) -> ExitCode {
             eprintln!("Datenbankschema lässt sich nicht aktualisieren: {err}");
             return ExitCode::FAILURE;
         }
-        let state = match AppState::single_tenant(pool).await {
-            Ok(state) => state,
-            Err(SingleTenantError::Database(err)) => {
-                eprintln!("Datenbankfehler: {err}");
-                return ExitCode::FAILURE;
-            }
-            Err(SingleTenantError::NotSingle(count)) => {
-                eprintln!(
-                    "Die Datenbank enthält {count} Mandanten. Diese Version unterstützt \
-                     nur genau einen."
-                );
-                return ExitCode::FAILURE;
-            }
-        };
+        let state = AppState::new(pool);
 
         let state = match accounts::any(state.pool()).await {
             Ok(true) => state,

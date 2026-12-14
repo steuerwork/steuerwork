@@ -24,13 +24,15 @@ use crate::auth::{
     self, DisplayName, DisplayNameError, PASSWORD_MIN_CHARS, PasswordError, Token, Username,
     UsernameError,
 };
-use crate::persistence::accounts::{self, ABSOLUTE_TIMEOUT_SECONDS, SetUp, SignedIn};
+use crate::persistence::TenantId;
+use crate::persistence::accounts::{self, ABSOLUTE_TIMEOUT_SECONDS, Role, SetUp, SignedIn};
 
 const SESSION_COOKIE: &str = "steuerwork_session";
 
 pub(super) const LOGIN_PATH: &str = "/login";
 pub(super) const SETUP_PATH: &str = "/setup";
 pub(super) const LOGOUT_PATH: &str = "/logout";
+pub(super) const TENANT_PATH: &str = "/tenant";
 
 /// Who is looking at a page, and in which theme: what every page's shell
 /// needs. The account is there on every page behind the guard.
@@ -90,7 +92,8 @@ pub(super) async fn guard(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let path = request.uri().path();
+    let path = request.uri().path().to_owned();
+    let path = path.as_str();
     if path.starts_with("/static/") || matches!(path, "/healthz" | "/readyz") {
         return next.run(request).await;
     }
@@ -111,6 +114,17 @@ pub(super) async fn guard(
             let (sent, body) = csrf::first_field(&parts.headers, body).await;
             if !sent.is_some_and(|sent| auth::csrf_matches(&session, &sent)) {
                 return form_expired(Viewer {
+                    theme: Theme::from_cookie(&parts.headers),
+                    csrf: Some(auth::csrf_token(&session)),
+                    signed_in: Some(signed_in),
+                });
+            }
+            // A viewer may sign out, pick a theme and switch, but change
+            // no data.
+            if signed_in.role == Role::Viewer
+                && !matches!(path, LOGOUT_PATH | TENANT_PATH | "/theme")
+            {
+                return read_only(Viewer {
                     theme: Theme::from_cookie(&parts.headers),
                     csrf: Some(auth::csrf_token(&session)),
                     signed_in: Some(signed_in),
@@ -154,6 +168,22 @@ fn form_expired(viewer: Viewer) -> Response {
     render_with_status(
         StatusCode::FORBIDDEN,
         &FormExpiredPage {
+            shell: Shell::new(Nav::Account, &viewer, &Uri::from_static("/")),
+        },
+    )
+}
+
+#[derive(Template)]
+#[template(path = "read_only.html")]
+struct ReadOnlyPage {
+    shell: Shell,
+}
+
+/// A change asked for by an account that may only read here.
+fn read_only(viewer: Viewer) -> Response {
+    render_with_status(
+        StatusCode::FORBIDDEN,
+        &ReadOnlyPage {
             shell: Shell::new(Nav::Account, &viewer, &Uri::from_static("/")),
         },
     )
@@ -506,6 +536,29 @@ pub(super) async fn login(
                 signed_out: false,
             },
         ),
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct SwitchForm {
+    tenant: String,
+}
+
+/// Lets the session work in another of the account's tenants, and starts
+/// there: no page of one tenant leads into another.
+pub(super) async fn switch_tenant(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<SwitchForm>,
+) -> Response {
+    let (Some(tenant), Some(token)) = (TenantId::parse(&form.tenant), session_token(&headers))
+    else {
+        return not_found().await;
+    };
+    match accounts::switch_tenant(&state.pool, &auth::token_hash(token), tenant).await {
+        Ok(true) => Redirect::to("/?switched=1").into_response(),
+        Ok(false) => not_found().await,
+        Err(err) => database_error(&err),
     }
 }
 

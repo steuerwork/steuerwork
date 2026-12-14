@@ -60,6 +60,11 @@
   <p>Das Konto ist angelegt und angemeldet. {% if cases.is_empty() %}Als Nächstes den ersten Steuerfall anlegen.{% else %}Die vorhandenen Steuerfälle stehen unten.{% endif %}</p>
 {% endcall %}
 {% endif %}
+{% if switched %}{% if let Some(account) = shell.account %}
+{% call messages::status_panel("success", "Jetzt im Bereich „" ~ account.tenant_name ~ "“", id = "switched", role = "status") %}
+  <p>Hier stehen die Steuerfälle dieses Bereichs.</p>
+{% endcall %}
+{% endif %}{% endif %}
 
 <h1>Übersicht</h1>
 <p class="lead">
@@ -79,9 +84,15 @@
   </p>
 </section>
 
+{% if read_only %}
+{% call messages::status_panel("neutral", "Nur lesen") %}
+  <p>In diesem Bereich lassen sich die Steuerfälle ansehen, aber nicht ändern oder anlegen.</p>
+{% endcall %}
+{% endif %}
+
 {% if cases.is_empty() %}
 {% call how_it_works() %}{% endcall %}
-{% call new_case_form("Ersten Steuerfall anlegen") %}{% endcall %}
+{% if !read_only %}{% call new_case_form("Ersten Steuerfall anlegen") %}{% endcall %}{% endif %}
 {% else %}
 <section class="card" aria-labelledby="cases-title">
   <h2 id="cases-title">Steuerfälle</h2>
@@ -113,7 +124,7 @@
     {% endfor %}
   </ul>
 </section>
-{% call new_case_form("Neuen Steuerfall anlegen") %}{% endcall %}
+{% if !read_only %}{% call new_case_form("Neuen Steuerfall anlegen") %}{% endcall %}{% endif %}
 {% call how_it_works() %}{% endcall %}
 {% endif %}
 {% endblock %}

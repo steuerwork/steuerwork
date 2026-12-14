@@ -42,7 +42,16 @@
           <span class="visually-hidden">Konto:</span> {{ account.display_name }}
         </summary>
         <div class="account-menu-panel">
-          <p><span class="muted">Bereich</span><br>{{ account.tenant_name }}</p>
+          <p><span class="muted">Bereich</span><br>{{ account.tenant_name }}<br><span class="muted">{{ account.role }}</span></p>
+          {% if !account.others.is_empty() %}
+          <form method="post" action="/tenant" class="tenant-switch">
+            {% include "csrf_field.html" %}
+            <p class="muted">Bereich wechseln</p>
+            {% for (id, name) in account.others %}
+            <button class="button button-secondary" type="submit" name="tenant" value="{{ id }}">{{ name }}</button>
+            {% endfor %}
+          </form>
+          {% endif %}
           <form method="post" action="/logout">
             {% include "csrf_field.html" %}
             <button class="button button-secondary" type="submit">Abmelden</button>

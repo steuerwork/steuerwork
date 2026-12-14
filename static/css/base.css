@@ -523,6 +523,17 @@ main {
   margin-block: 0 var(--sw-space-12);
 }
 
+/* The other Bereiche, one button each, above „Abmelden“. */
+.tenant-switch {
+  display: grid;
+  gap: var(--sw-space-8);
+  margin-block-end: var(--sw-space-16);
+}
+
+.tenant-switch p {
+  margin: 0;
+}
+
 /* A transition that starts while the menu is closed is never drawn, so
    it never ends; waiting for running transitions would then hang. */
 .account-menu-panel .button {

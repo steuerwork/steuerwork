@@ -162,9 +162,10 @@ Three icon buttons (System, Hell, Dunkel) in a form that posts to `/theme`. Each
 
 **Partial** · `details.account-menu`, `.account-menu-panel` · `base.html`
 
-The signed-in person's name at the end of the header, as a disclosure that opens a small panel: the active Bereich („Bereich“ is the UI word for a tenant, see DESIGN.md D09) and „Abmelden“, a POST form. It works without JavaScript and is on every page behind the login; the login and setup pages have neither it nor the main navigation (`.shell-signed-out`).
+The signed-in person's name at the end of the header, as a disclosure that opens a small panel: the active Bereich („Bereich“ is the UI word for a tenant, see DESIGN.md D09) with the role in words („Verwalten“, „Bearbeiten“, „Nur lesen“), „Bereich wechseln“ with one button per other Bereich when there are any, and „Abmelden“; each a POST form. It works without JavaScript and is on every page behind the login; the login and setup pages have neither it nor the main navigation (`.shell-signed-out`).
 
-- Only account things belong in it: Bereich, later „Bereich wechseln“ and „Passwort ändern“. Not settings of a case.
+- Only account things belong in it: Bereich and role, switching, signing out, later „Passwort ändern“. Not settings of a case.
+- Switching always lands on the overview of the new Bereich, with a success panel naming it.
 - Buttons in the closed panel have no transition: a transition started while it is hidden never ends.
 
 ### Main navigation

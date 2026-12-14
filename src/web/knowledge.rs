@@ -13,16 +13,14 @@
 use std::sync::LazyLock;
 
 use askama::Template;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query};
 use axum::http::Uri;
 use axum::response::Response;
 use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 
 use super::interview_text;
-use super::{
-    AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, not_found, render,
-};
+use super::{Nav, Scope, Shell, Theme, Viewer, database_error, internal_error, not_found, render};
 use crate::domain::eligibility::Question;
 use crate::persistence::{self, cases::CaseId};
 
@@ -489,7 +487,7 @@ pub(super) async fn index(viewer: Viewer, uri: Uri) -> Response {
 }
 
 pub(super) async fn show(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path(id): Path<String>,

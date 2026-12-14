@@ -7,7 +7,7 @@
 
 use askama::Template;
 use axum::Form;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use serde::Deserialize;
 use super::interview_text::{QuestionText, question_for_slug, text};
 use super::knowledge;
 use super::{
-    AppState, Nav, Shell, Theme, Viewer, database_error, load_case, not_found, render,
+    Nav, Scope, Shell, Theme, Viewer, database_error, load_case, not_found, render,
     render_with_status,
 };
 use crate::domain::eligibility::{self, Issue, Question, Status};
@@ -109,7 +109,7 @@ fn fill(text: &str, year: TaxYear) -> String {
 
 /// Loads a case of the tenant with its answers. Anything that doesn't
 /// name such a case, including a case of another tenant, is "not found".
-pub(super) async fn load(state: &AppState, case: &str) -> Result<(Case, Answers), Response> {
+pub(super) async fn load(state: &Scope, case: &str) -> Result<(Case, Answers), Response> {
     let case = load_case(state, case).await?;
     match answers::answers(&state.pool, state.tenant, case.id).await {
         Ok(answers) => Ok((case, answers)),
@@ -141,7 +141,7 @@ struct SummaryPage {
 }
 
 pub(super) async fn summary(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
@@ -270,7 +270,7 @@ impl QuestionPage {
 }
 
 pub(super) async fn question(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path((case, slug)): Path<(String, String)>,
@@ -301,7 +301,7 @@ pub(super) struct AnswerForm {
 /// question; any other returns to the same question, which then explains
 /// what the answer means for the case.
 pub(super) async fn answer(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path((case, slug)): Path<(String, String)>,

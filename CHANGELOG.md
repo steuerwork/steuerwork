@@ -12,6 +12,8 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - SteuerWork now always asks for a login. On the first start it prints a one-time setup code; the setup page asks for it and creates the first account. Existing tax cases stay.
 - „Anmelden“ and „Abmelden“; the name in the header opens a small menu with the Bereich and „Abmelden“. A login ends after 12 hours without use and after 14 days at the latest.
 - A form from an earlier login or from another website is refused with „Formular abgelaufen“, and nothing changes.
+- An account can belong to several Bereiche, such as a household and a practice, and switches between them in the menu under its name. Each Bereich only shows its own tax cases.
+- An account with the role „Nur lesen“ sees the tax cases of a Bereich but changes nothing in it.
 - Passwords need at least 12 characters and can be shown while typing. `steuerwork reset-password USERNAME` sets a new random password on the server.
 
 - A web interface in German, started with `steuerwork serve`. Its overview page lists tax cases and creates new ones with a name and a tax year.

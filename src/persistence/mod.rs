@@ -46,6 +46,21 @@ pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TenantId(Uuid);
 
+impl TenantId {
+    /// Reads an identifier as a form sends it, in the hyphenated form only.
+    pub fn parse(text: &str) -> Option<Self> {
+        let id = Uuid::try_parse(text).ok()?;
+        (id.hyphenated().to_string() == text).then_some(Self(id))
+    }
+}
+
+/// The hyphenated lowercase form used in forms.
+impl std::fmt::Display for TenantId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.hyphenated().fmt(f)
+    }
+}
+
 /// Why the tenant of a single-tenant instance can't be determined.
 #[derive(Debug)]
 pub enum SingleTenantError {

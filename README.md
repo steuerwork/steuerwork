@@ -82,7 +82,7 @@ npm run build
 
 ### Running
 
-`serve` needs a PostgreSQL database (18 or newer), named in `STEUERWORK_DATABASE_URL`. It waits up to about two minutes for the database to answer and brings the schema up to date on start. Every instance has exactly one tenant so far, created by the first migration.
+`serve` needs a PostgreSQL database (18 or newer), named in `STEUERWORK_DATABASE_URL`. It waits up to about two minutes for the database to answer and brings the schema up to date on start. An instance starts with one tenant („Bereich“ in the interface), created by the first migration; the first account owns it. An account can belong to several tenants and switches between them; tenants and further accounts can't be created through the interface yet.
 
 SteuerWork always asks for a login, also on loopback. On the first start, while no account exists, `serve` prints a one-time setup code; the browser opens the setup page, which asks for it before creating the first account. The code changes with every start. `STEUERWORK_SETUP_CODE` sets a fixed one instead, for automated installs and the browser tests. A forgotten password is replaced with `steuerwork reset-password USERNAME`, which prints a new random one and ends that account's sessions.
 

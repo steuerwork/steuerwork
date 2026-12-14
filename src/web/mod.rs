@@ -28,7 +28,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use askama::Template;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
+use axum::http::request::Parts;
 use axum::http::{StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -38,32 +39,24 @@ use tokio::net::TcpListener;
 
 use crate::auth::SetupCode;
 use crate::domain::period::TaxYear;
+use crate::persistence::TenantId;
+use crate::persistence::accounts::{Role, SignedIn};
 use crate::persistence::cases::{Case, CaseId};
-use crate::persistence::{self, SingleTenantError, TenantId};
 use auth::Viewer;
 use theme::Theme;
 
-/// What request handlers share: the database and whose data they serve.
+/// What all requests share: the database and the setup code.
 #[derive(Clone)]
 pub struct AppState {
     pool: PgPool,
-    /// Until memberships decide it per session, every request acts for
-    /// the only tenant.
-    tenant: TenantId,
     /// The code the first-run setup asks for; `None` once it can't be
     /// used, or when none was printed.
     setup: Option<Arc<SetupCode>>,
 }
 
 impl AppState {
-    /// State for an instance in single-tenant mode.
-    pub async fn single_tenant(pool: PgPool) -> Result<Self, SingleTenantError> {
-        let tenant = persistence::single_tenant(&pool).await?;
-        Ok(Self {
-            pool,
-            tenant,
-            setup: None,
-        })
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool, setup: None }
     }
 
     pub fn pool(&self) -> &PgPool {
@@ -191,6 +184,7 @@ pub fn router(origins: Origins, state: AppState) -> Router {
         .route(auth::SETUP_PATH, get(auth::setup_form).post(auth::setup))
         .route(auth::LOGIN_PATH, get(auth::login_form).post(auth::login))
         .route(auth::LOGOUT_PATH, post(auth::logout))
+        .route(auth::TENANT_PATH, post(auth::switch_tenant))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/static/{*path}", get(assets::serve));
@@ -207,6 +201,31 @@ pub fn router(origins: Origins, state: AppState) -> Router {
             security::check_request,
         ))
         .layer(middleware::from_fn(security::set_headers))
+}
+
+/// What a signed-in request works with: the database and the tenant of
+/// its session. Handlers of tenant data take this, never the shared
+/// [`AppState`], so they can't act for another tenant.
+#[derive(Clone)]
+struct Scope {
+    pool: PgPool,
+    tenant: TenantId,
+}
+
+impl FromRequestParts<AppState> for Scope {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        // The guard lets no request without a session reach a handler that
+        // asks for this.
+        match parts.extensions.get::<SignedIn>() {
+            Some(signed_in) => Ok(Self {
+                pool: state.pool.clone(),
+                tenant: signed_in.tenant,
+            }),
+            None => Err(internal_error()),
+        }
+    }
 }
 
 /// What the page shell around every page needs to know.
@@ -231,6 +250,10 @@ struct Shell {
 struct AccountMenu {
     display_name: String,
     tenant_name: String,
+    /// What the account may do in the tenant, in words.
+    role: &'static str,
+    /// The account's other tenants: id and name.
+    others: Vec<(String, String)>,
 }
 
 #[derive(Clone)]
@@ -256,6 +279,16 @@ impl Shell {
             account: viewer.signed_in.as_ref().map(|signed_in| AccountMenu {
                 display_name: signed_in.display_name.clone(),
                 tenant_name: signed_in.tenant_name.clone(),
+                role: match signed_in.role {
+                    Role::Owner => "Verwalten",
+                    Role::Editor => "Bearbeiten",
+                    Role::Viewer => "Nur lesen",
+                },
+                others: signed_in
+                    .others
+                    .iter()
+                    .map(|(id, name)| (id.to_string(), name.clone()))
+                    .collect(),
             }),
         }
     }
@@ -324,11 +357,11 @@ async fn readyz(State(state): State<AppState>) -> Response {
 
 /// Loads a case of the tenant. Anything that doesn't name such a case,
 /// including a case of another tenant, is "not found".
-async fn load_case(state: &AppState, case: &str) -> Result<Case, Response> {
+async fn load_case(state: &Scope, case: &str) -> Result<Case, Response> {
     let Some(id) = CaseId::parse(case) else {
         return Err(not_found().await);
     };
-    match persistence::cases::get(&state.pool, state.tenant, id).await {
+    match crate::persistence::cases::get(&state.pool, state.tenant, id).await {
         Ok(Some(case)) => Ok(case),
         Ok(None) => Err(not_found().await),
         Err(err) => Err(database_error(&err)),

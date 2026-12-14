@@ -7,16 +7,14 @@
 
 use askama::Template;
 use axum::Form;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
 use super::columns::EntryColumns;
 use super::entry_table::{self, Action, Checked, EntryTable};
-use super::{
-    AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, render_with_status,
-};
+use super::{Nav, Scope, Shell, Theme, Viewer, database_error, internal_error, render_with_status};
 use crate::domain::eligibility::{self, Status};
 use crate::domain::entry::{
     Description, DescriptionError, Entry, EntryKind, PaymentAmount, PaymentAmountError, Reference,
@@ -80,7 +78,7 @@ pub(super) fn entry_url(case: CaseId, entry: EntryId) -> String {
 }
 
 pub(super) async fn list(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     columns: EntryColumns,
     uri: Uri,
@@ -342,7 +340,7 @@ pub(super) fn description_message(err: DescriptionError) -> &'static str {
 /// the list, or shows the table again with what is wrong, with more rows,
 /// or with completed dates to check.
 pub(super) async fn create(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     columns: EntryColumns,
     uri: Uri,

@@ -8,7 +8,7 @@
 //! form lines, since their mapping has not been officially verified.
 
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::Uri;
 use axum::response::Response;
 use sha2::{Digest, Sha256};
@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use super::calculation::{self, Breakdown, Payment, Reason};
 use super::interview::{AnswerState, answer_label};
 use super::interview_text::text;
-use super::{AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, render};
+use super::{Nav, Scope, Shell, Theme, Viewer, database_error, internal_error, render};
 use crate::domain::eligibility::{self, Question};
 use crate::domain::entry::{EntryKind, Totals};
 use crate::domain::fact::Fact;
@@ -77,7 +77,7 @@ struct Page {
 }
 
 pub(super) async fn show(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,

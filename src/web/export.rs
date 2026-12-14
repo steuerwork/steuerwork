@@ -11,11 +11,11 @@
 //! cancelled entries are left out. The file holds data only, no sums, so
 //! it can be sorted, filtered or read back in.
 
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-use super::{AppState, database_error};
+use super::{Scope, database_error};
 use crate::domain::entry::{Entry, EntryKind};
 use crate::german;
 use crate::persistence::cases::CaseId;
@@ -34,7 +34,7 @@ const HEADER: [&str; 5] = [
     "Betrag",
 ];
 
-pub(super) async fn payments(State(state): State<AppState>, Path(case): Path<String>) -> Response {
+pub(super) async fn payments(state: Scope, Path(case): Path<String>) -> Response {
     let (case, answers) = match super::interview::load(&state, &case).await {
         Ok(loaded) => loaded,
         Err(response) => return response,

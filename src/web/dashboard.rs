@@ -7,16 +7,14 @@
 //! says which.
 
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::Uri;
 use axum::response::Response;
 
 use super::calculation::{self, Bar, Reason};
 use super::interview::{interview_url, question_url};
 use super::interview_text::text;
-use super::{
-    AppState, Nav, Shell, Theme, Viewer, database_error, internal_error, knowledge, render,
-};
+use super::{Nav, Scope, Shell, Theme, Viewer, database_error, internal_error, knowledge, render};
 use crate::domain::eligibility::{self, Eligibility, Issue, Question};
 use crate::domain::entry::{Entry, EntryKind, Totals};
 use crate::domain::money::Eur;
@@ -125,7 +123,7 @@ struct Page {
 }
 
 pub(super) async fn show(
-    State(state): State<AppState>,
+    state: Scope,
     viewer: Viewer,
     uri: Uri,
     Path(case): Path<String>,
@@ -214,7 +212,7 @@ pub(super) struct Standing {
     pub(super) result: Option<(&'static str, String)>,
 }
 
-pub(super) async fn standing(state: &AppState, case: &Case) -> Result<Standing, sqlx::Error> {
+pub(super) async fn standing(state: &Scope, case: &Case) -> Result<Standing, sqlx::Error> {
     let answers = answers::answers(&state.pool, state.tenant, case.id).await?;
     let current = entries::list(&state.pool, state.tenant, case.id).await?;
     let counted = super::entries::counted(&current);
