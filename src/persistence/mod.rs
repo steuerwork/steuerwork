@@ -42,6 +42,25 @@ pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
     MIGRATOR.run(pool).await
 }
 
+/// A transaction that sees and writes only `tenant`'s rows: it acts as
+/// the role `steuerwork_app`, which row-level security binds to the tenant
+/// named in `app.tenant_id` (migration 0012). Every query for tenant data
+/// runs in one, so a query that forgot its tenant condition still can't
+/// reach another tenant. Both settings end with the transaction.
+pub(crate) async fn scoped(
+    pool: &PgPool,
+    tenant: TenantId,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT set_config('role', 'steuerwork_app', true), set_config('app.tenant_id', $1, true)",
+    )
+    .bind(tenant.to_string())
+    .execute(&mut *tx)
+    .await?;
+    Ok(tx)
+}
+
 /// Identifies a tenant: the boundary that no data crosses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TenantId(Uuid);

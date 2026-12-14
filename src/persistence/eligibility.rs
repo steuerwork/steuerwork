@@ -71,13 +71,15 @@ pub async fn answers(
     tenant: TenantId,
     case: CaseId,
 ) -> Result<Answers, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT question, answer FROM eligibility_answer WHERE tenant_id = $1 AND case_id = $2",
     )
     .bind(tenant.0)
     .bind(case.uuid())
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     let mut answers = BTreeMap::new();
     for (question, answer) in rows {
         let question = Question::from_key(&question)
@@ -119,7 +121,9 @@ pub async fn save(
     if let Some(previous) = previous {
         query = query.bind(previous.code());
     }
-    let written = query.execute(pool).await?.rows_affected();
+    let mut tx = super::scoped(pool, tenant).await?;
+    let written = query.execute(&mut *tx).await?.rows_affected();
+    tx.commit().await?;
     Ok(if written == 1 {
         Saved::Yes
     } else {

@@ -91,6 +91,18 @@ pub async fn new_ids(pool: &PgPool, count: usize) -> Result<Vec<EntryId>, sqlx::
 /// Every entry of a case in its latest version, by payment date. Entries
 /// of another tenant's case are never included.
 pub async fn list(
+    pool: &PgPool,
+    tenant: TenantId,
+    case: CaseId,
+) -> Result<Vec<Current>, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
+    let current = list_in(&mut *tx, tenant, case).await?;
+    tx.commit().await?;
+    Ok(current)
+}
+
+/// [`list`] within a transaction that [`super::scoped`] opened.
+pub(super) async fn list_in(
     executor: impl sqlx::PgExecutor<'_>,
     tenant: TenantId,
     case: CaseId,
@@ -128,6 +140,7 @@ pub async fn history(
     case: CaseId,
     id: EntryId,
 ) -> Result<Option<Vec<Version>>, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
              v.amount_cents, v.description, v.cancelled, v.reference \
@@ -139,8 +152,9 @@ pub async fn history(
     .bind(tenant.0)
     .bind(case.uuid())
     .bind(id.0)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     if rows.is_empty() {
         return Ok(None);
     }
@@ -184,6 +198,7 @@ pub async fn histories(
     tenant: TenantId,
     case: CaseId,
 ) -> Result<Vec<History>, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
     let rows: Vec<RecordedRow> = sqlx::query_as(
         "SELECT v.entry_id, v.version, v.kind, to_char(v.paid_on, 'YYYY-MM-DD'), \
              v.amount_cents, v.description, v.cancelled, v.reference, \
@@ -195,8 +210,9 @@ pub async fn histories(
     )
     .bind(tenant.0)
     .bind(case.uuid())
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     let mut histories: Vec<History> = Vec::new();
     for (id, number, kind, paid_on, cents, description, cancelled, reference, recorded_at) in rows {
         let recorded = Recorded {
@@ -242,7 +258,7 @@ pub async fn create(
     id: EntryId,
     entry: &Entry,
 ) -> Result<Created, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = super::scoped(pool, tenant).await?;
     let inserted = sqlx::query(
         "INSERT INTO entry (tenant_id, case_id, id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
     )
@@ -317,7 +333,7 @@ pub async fn save_table(
     new: &[(EntryId, Entry)],
     changes: &[Change],
 ) -> Result<TableSaved, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = super::scoped(pool, tenant).await?;
     // One table at a time per case, so two tabs can't interleave.
     sqlx::query("SELECT 1 FROM tax_case WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tenant.0)
@@ -520,7 +536,7 @@ async fn add_version(
     let Some(next) = based_on.checked_add(1) else {
         return Ok(Saved::Conflict);
     };
-    let mut tx = pool.begin().await?;
+    let mut tx = super::scoped(pool, tenant).await?;
     // Locks the entry, so concurrent changes based on the same version
     // queue up here and all but the first find a newer version.
     let latest: Option<Option<i32>> = sqlx::query_scalar(

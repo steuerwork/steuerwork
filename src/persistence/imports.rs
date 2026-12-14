@@ -130,7 +130,7 @@ pub async fn store(
     batch: &NewBatch<'_>,
     choose: impl FnOnce(&[Current]) -> Option<Vec<Imported>>,
 ) -> Result<Stored, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = super::scoped(pool, tenant).await?;
     // Entries reference their case, so adding one takes a key-share lock
     // on its row, which conflicts with this one.
     sqlx::query("SELECT 1 FROM tax_case WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
@@ -149,7 +149,7 @@ pub async fn store(
         Some(_) => return Ok(Stored::OtherCase),
         None => {}
     }
-    let current = entries::list(&mut *tx, tenant, case).await?;
+    let current = entries::list_in(&mut *tx, tenant, case).await?;
     let rows = match choose(&current) {
         Some(rows) if !rows.is_empty() => rows,
         _ => return Ok(Stored::Changed),
@@ -232,6 +232,7 @@ pub async fn get(
     case: CaseId,
     id: BatchId,
 ) -> Result<Option<Batch>, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
     let found: Option<(String, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
         "SELECT source, file_name, file_sha256 FROM import_batch \
          WHERE tenant_id = $1 AND case_id = $2 AND id = $3",
@@ -239,7 +240,7 @@ pub async fn get(
     .bind(tenant.0)
     .bind(case.uuid())
     .bind(id.0)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
     let Some((source, file_name, file_sha256)) = found else {
         return Ok(None);
@@ -272,8 +273,9 @@ pub async fn get(
     .bind(tenant.0)
     .bind(case.uuid())
     .bind(id.0)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     let entries = rows
         .into_iter()
         .map(
@@ -323,6 +325,7 @@ pub async fn find_by_content(
     case: CaseId,
     content_sha256: &[u8; 32],
 ) -> Result<Option<BatchId>, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
     let id = sqlx::query_scalar(
         "SELECT id FROM import_batch \
          WHERE tenant_id = $1 AND case_id = $2 AND content_sha256 = $3 \
@@ -331,7 +334,8 @@ pub async fn find_by_content(
     .bind(tenant.0)
     .bind(case.uuid())
     .bind(&content_sha256[..])
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(id.map(BatchId))
 }

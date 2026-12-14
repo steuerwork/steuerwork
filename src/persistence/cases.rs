@@ -44,23 +44,27 @@ pub struct Case {
 
 /// All cases of a tenant, oldest first.
 pub async fn list(pool: &PgPool, tenant: TenantId) -> Result<Vec<Case>, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
     let rows: Vec<(Uuid, String, Option<i16>)> =
         sqlx::query_as("SELECT id, label, tax_year FROM tax_case WHERE tenant_id = $1 ORDER BY id")
             .bind(tenant.0)
-            .fetch_all(pool)
+            .fetch_all(&mut *tx)
             .await?;
+    tx.commit().await?;
     rows.into_iter().map(decode).collect()
 }
 
 /// One case of a tenant. A case of another tenant is `None`, exactly like
 /// one that doesn't exist.
 pub async fn get(pool: &PgPool, tenant: TenantId, id: CaseId) -> Result<Option<Case>, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
     let row: Option<(Uuid, String, Option<i16>)> =
         sqlx::query_as("SELECT id, label, tax_year FROM tax_case WHERE tenant_id = $1 AND id = $2")
             .bind(tenant.0)
             .bind(id.0)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await?;
+    tx.commit().await?;
     row.map(decode).transpose()
 }
 
@@ -89,6 +93,7 @@ pub async fn create(
     label: &CaseLabel,
     tax_year: TaxYear,
 ) -> Result<CaseId, sqlx::Error> {
+    let mut tx = super::scoped(pool, tenant).await?;
     let year = i16::try_from(tax_year.get()).expect("a four-digit year fits into smallint");
     let id = sqlx::query_scalar(
         "INSERT INTO tax_case (tenant_id, label, tax_year) VALUES ($1, $2, $3) RETURNING id",
@@ -96,7 +101,8 @@ pub async fn create(
     .bind(tenant.0)
     .bind(label.as_str())
     .bind(year)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(CaseId(id))
 }

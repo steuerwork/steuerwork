@@ -14,6 +14,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - A form from an earlier login or from another website is refused with „Formular abgelaufen“, and nothing changes.
 - An account can belong to several Bereiche, such as a household and a practice, and switches between them in the menu under its name. Each Bereich only shows its own tax cases.
 - An account with the role „Nur lesen“ sees the tax cases of a Bereich but changes nothing in it.
+- The database itself keeps each Bereich's data apart (row-level security). Its user needs `CREATEROLE` once, or the role `steuerwork_app` created beforehand.
 - Passwords need at least 12 characters and can be shown while typing. `steuerwork reset-password USERNAME` sets a new random password on the server.
 
 - A web interface in German, started with `steuerwork serve`. Its overview page lists tax cases and creates new ones with a name and a tax year.
