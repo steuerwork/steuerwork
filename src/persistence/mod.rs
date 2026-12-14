@@ -4,6 +4,7 @@
 //! take a [`TenantId`], and only this module can make one, so no caller can
 //! query tenant data without first resolving whose data it is.
 
+pub mod accounts;
 pub mod cases;
 pub mod eligibility;
 pub mod entries;
