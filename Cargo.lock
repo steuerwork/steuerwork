@@ -1494,6 +1494,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "getrandom",
+ "http-body",
  "http-body-util",
  "jiff",
  "miniz_oxide",

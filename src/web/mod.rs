@@ -9,6 +9,7 @@ mod columns;
 #[cfg(debug_assertions)]
 mod components;
 mod corrections;
+mod csrf;
 mod dashboard;
 mod entries;
 mod entry_table;
@@ -221,6 +222,8 @@ struct Shell {
     case: Option<CaseContext>,
     /// Who is signed in; `None` on the login and setup pages.
     account: Option<AccountMenu>,
+    /// The token every form of the session sends first.
+    csrf: Option<String>,
 }
 
 /// The account menu in the header.
@@ -249,6 +252,7 @@ impl Shell {
             version: crate::VERSION,
             source_url: crate::SOURCE_URL,
             case: None,
+            csrf: viewer.csrf.clone(),
             account: viewer.signed_in.as_ref().map(|signed_in| AccountMenu {
                 display_name: signed_in.display_name.clone(),
                 tenant_name: signed_in.tenant_name.clone(),

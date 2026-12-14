@@ -38,6 +38,7 @@
 </p>
 
 <form class="stack" method="post" action="{{ action }}" novalidate>
+  {% include "csrf_field.html" %}
   <input type="hidden" name="version" value="{{ based_on }}">
   {% include "entry_fields.html" %}
   <div class="actions">

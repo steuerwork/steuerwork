@@ -1,0 +1,2 @@
+{#- The session's form token, the first field of every form that changes something (src/web/csrf.rs). -#}
+{% if let Some(token) = shell.csrf %}<input type="hidden" name="csrf" value="{{ token }}">{% endif %}

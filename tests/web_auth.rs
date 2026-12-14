@@ -291,7 +291,8 @@ async fn logging_out_ends_the_session(pool: PgPool) {
         .session()
         .unwrap();
 
-    let reply = send(&app, post("/logout", "", Some(&token))).await;
+    let csrf = format!("csrf={}", auth::csrf_token(&token));
+    let reply = send(&app, post("/logout", &csrf, Some(&token))).await;
     assert_eq!(reply.location(), Some("/login?signed_out=1"));
     let cookie = reply
         .headers
@@ -367,6 +368,85 @@ async fn a_login_from_another_site_is_refused(pool: PgPool) {
         .body(Body::from(
             "username=erika&password=pferd+batterie+heftklammer",
         ))
+        .unwrap();
+    assert_eq!(send(&app, request).await.status, StatusCode::FORBIDDEN);
+}
+
+/// A form posted in a session without that session's token changes
+/// nothing: from another site that slipped past the origin checks, or a
+/// page of an earlier login.
+#[sqlx::test]
+async fn a_form_without_its_session_token_changes_nothing(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool.clone(), 8080).await;
+    let form = "username=erika&password=pferd+batterie+heftklammer";
+    let token = send(&app, post("/login", form, None))
+        .await
+        .session()
+        .unwrap();
+    let earlier = send(&app, post("/login", form, None))
+        .await
+        .session()
+        .unwrap();
+
+    let start = send(&app, get("/", Some(&token))).await;
+    let csrf = auth::csrf_token(&token);
+    assert!(start.body.contains(&format!(
+        r#"<input type="hidden" name="csrf" value="{csrf}">"#
+    )));
+
+    for body in [
+        "label=Fremd&year=2026".to_owned(),
+        "csrf=&label=Fremd&year=2026".to_owned(),
+        format!("csrf={}&label=Fremd&year=2026", auth::csrf_token(&earlier)),
+        format!("label=Fremd&year=2026&csrf={csrf}"),
+    ] {
+        let reply = send(&app, post("/cases", &body, Some(&token))).await;
+        assert_eq!(reply.status, StatusCode::FORBIDDEN, "{body}");
+        assert!(
+            reply.body.contains("<h1>Formular abgelaufen</h1>"),
+            "{body}"
+        );
+    }
+    // Logging out needs it too.
+    let reply = send(&app, post("/logout", "", Some(&token))).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    assert!(cases::list(&pool, tenant).await.unwrap().is_empty());
+
+    // With the token in front, the same form works.
+    let body = format!("csrf={csrf}&label=Eigen&year=2026");
+    let reply = send(&app, post("/cases", &body, Some(&token))).await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+    assert_eq!(cases::list(&pool, tenant).await.unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn an_upload_without_its_token_is_refused_before_it_is_read(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool.clone(), 8080).await;
+    let form = "username=erika&password=pferd+batterie+heftklammer";
+    let token = send(&app, post("/login", form, None))
+        .await
+        .session()
+        .unwrap();
+    let tenant = persistence::single_tenant(&pool).await.unwrap();
+    let case = cases::create(
+        &pool,
+        tenant,
+        &CaseLabel::parse("Fall").unwrap(),
+        TaxYear::new(2026).unwrap(),
+    )
+    .await
+    .unwrap();
+    let body =
+        "--b\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nDatum\tBetrag\r\n--b--\r\n";
+    let request = Request::post(format!("/cases/{case}/entries/import"))
+        .header(header::HOST, "localhost:8080")
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=b")
+        .header(header::COOKIE, format!("steuerwork_session={token}"))
+        .body(Body::from(body))
         .unwrap();
     assert_eq!(send(&app, request).await.status, StatusCode::FORBIDDEN);
 }

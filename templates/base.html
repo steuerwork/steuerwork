@@ -22,6 +22,7 @@
         SteuerWork
       </a>
       <form class="theme-switch" method="post" action="/theme">
+        {% include "csrf_field.html" %}
         <input type="hidden" name="back" value="{{ shell.path }}">
         <fieldset>
           <legend class="visually-hidden">Darstellung</legend>
@@ -43,6 +44,7 @@
         <div class="account-menu-panel">
           <p><span class="muted">Bereich</span><br>{{ account.tenant_name }}</p>
           <form method="post" action="/logout">
+            {% include "csrf_field.html" %}
             <button class="button button-secondary" type="submit">Abmelden</button>
           </form>
         </div>

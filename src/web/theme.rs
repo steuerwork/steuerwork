@@ -75,8 +75,14 @@ impl<S: Send + Sync> FromRequestParts<S> for Theme {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
-        let theme = parts
-            .headers
+        Ok(Theme::from_cookie(&parts.headers))
+    }
+}
+
+impl Theme {
+    /// The theme the request's cookie names, or the system's.
+    pub(super) fn from_cookie(headers: &axum::http::HeaderMap) -> Self {
+        let theme = headers
             .get_all(header::COOKIE)
             .iter()
             .filter_map(|value| value.to_str().ok())
@@ -84,7 +90,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Theme {
             .filter_map(|pair| pair.trim().split_once('='))
             .find(|(name, _)| *name == COOKIE)
             .and_then(|(_, value)| Theme::from_value(value));
-        Ok(theme.unwrap_or(Theme::System))
+        theme.unwrap_or(Theme::System)
     }
 }
 

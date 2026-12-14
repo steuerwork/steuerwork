@@ -49,6 +49,7 @@
 
 <div class="with-help">
   <form class="question-form" method="post" action="{{ action }}" novalidate>
+    {% include "csrf_field.html" %}
     <input type="hidden" name="previous" value="{{ stored }}">
     <fieldset
       {%- if hint.is_some() || choice_missing %} aria-describedby="

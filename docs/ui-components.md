@@ -121,6 +121,8 @@ Never use toasts, messages that disappear on their own, modal alerts or `role="a
 
 Questions about facts offer „Weiß nicht“ where the answer might not be known, and never preselect an answer that wasn't saved.
 
+Every form that posts starts with `{% include "csrf_field.html" %}`, the session's form token, as its first child: the server reads only the start of the body to check it, and refuses a form without it with „Formular abgelaufen“. Login and setup have no session yet and leave it out. A test checks every template.
+
 ## Page shell and navigation
 
 All of these live in `templates/base.html`. Pages don't add their own.

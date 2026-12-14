@@ -4,28 +4,66 @@
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{HeaderValue, Request, header};
+use axum::http::{HeaderValue, Method, Request, header};
+use axum::middleware::{self, Next};
+use http_body_util::BodyExt;
 use sqlx::PgPool;
-use steuerwork::auth::{DisplayName, SetupCode, Token, Username};
+use steuerwork::auth::{self, DisplayName, SetupCode, Token, Username};
 use steuerwork::persistence::{self, accounts};
 use steuerwork::web::{AppState, Origins};
-use tower::util::MapRequestLayer;
 
 /// The setup code the signed-out app accepts.
 pub const SETUP_CODE: &str = "TEST-CODE-0000-0000";
 
 /// The web interface on `port`, backed by a test database, with every
 /// request signed in as an owner of the only tenant: a fresh account
-/// without a password and a session for it.
+/// without a password and a session for it. Like a browser sending a
+/// page's form, every POST body starts with the session's form token.
 pub async fn app(pool: PgPool, port: u16) -> Router {
     let token = sign_in(&pool).await;
     let cookie = HeaderValue::from_str(&format!("steuerwork_session={}", token.text)).unwrap();
-    app_signed_out(pool, port).await.layer(MapRequestLayer::new(
-        move |mut request: Request<Body>| {
-            request.headers_mut().append(header::COOKIE, cookie.clone());
-            request
+    let csrf = auth::csrf_token(&token.text);
+    app_signed_out(pool, port).await.layer(middleware::from_fn(
+        move |request: Request<Body>, next: Next| {
+            let cookie = cookie.clone();
+            let csrf = csrf.clone();
+            async move {
+                let (mut parts, body) = request.into_parts();
+                parts.headers.append(header::COOKIE, cookie);
+                let body = if parts.method == Method::POST {
+                    let bytes = body.collect().await.unwrap().to_bytes();
+                    Body::from(with_form_token(&parts.headers, &csrf, &bytes))
+                } else {
+                    body
+                };
+                next.run(Request::from_parts(parts, body)).await
+            }
         },
     ))
+}
+
+/// `body` with the form token `csrf` as its first field.
+pub fn with_form_token(headers: &axum::http::HeaderMap, csrf: &str, body: &[u8]) -> Vec<u8> {
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    if let Some((_, boundary)) = content_type.split_once("boundary=") {
+        out.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{csrf}\r\n"
+            )
+            .as_bytes(),
+        );
+    } else {
+        out.extend_from_slice(format!("csrf={csrf}").as_bytes());
+        if !body.is_empty() {
+            out.push(b'&');
+        }
+    }
+    out.extend_from_slice(body);
+    out
 }
 
 /// The web interface on `port` as a browser without a session sees it.

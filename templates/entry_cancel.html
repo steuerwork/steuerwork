@@ -29,6 +29,7 @@
 </section>
 
 <form method="post" action="{{ action }}">
+  {% include "csrf_field.html" %}
   <input type="hidden" name="version" value="{{ based_on }}">
   <div class="actions">
     <button type="submit" class="button-danger">Eintrag stornieren</button>

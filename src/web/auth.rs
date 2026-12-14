@@ -19,6 +19,7 @@ use serde::Deserialize;
 
 use super::theme::{Theme, is_local_path};
 use super::{AppState, Nav, Shell, database_error, internal_error, not_found, render_with_status};
+use super::{csrf, security};
 use crate::auth::{
     self, DisplayName, DisplayNameError, PASSWORD_MIN_CHARS, PasswordError, Token, Username,
     UsernameError,
@@ -37,7 +38,13 @@ pub(super) const LOGOUT_PATH: &str = "/logout";
 pub(super) struct Viewer {
     pub(super) theme: Theme,
     pub(super) signed_in: Option<SignedIn>,
+    /// The token the session's forms carry.
+    pub(super) csrf: Option<String>,
 }
+
+/// The form token of the request's session, for the page's forms.
+#[derive(Clone)]
+struct FormToken(String);
 
 impl<S: Send + Sync> FromRequestParts<S> for Viewer {
     type Rejection = Infallible;
@@ -46,6 +53,10 @@ impl<S: Send + Sync> FromRequestParts<S> for Viewer {
         Ok(Self {
             theme: Theme::from_request_parts(parts, state).await?,
             signed_in: parts.extensions.get::<SignedIn>().cloned(),
+            csrf: parts
+                .extensions
+                .get::<FormToken>()
+                .map(|token| token.0.clone()),
         })
     }
 }
@@ -83,7 +94,8 @@ pub(super) async fn guard(
     if path.starts_with("/static/") || matches!(path, "/healthz" | "/readyz") {
         return next.run(request).await;
     }
-    let token = session_token(request.headers()).map(auth::token_hash);
+    let session = session_token(request.headers()).map(str::to_owned);
+    let token = session.as_deref().map(auth::token_hash);
     let signed_in = match token {
         Some(hash) => match accounts::session(&state.pool, &hash).await {
             Ok(signed_in) => signed_in,
@@ -91,7 +103,24 @@ pub(super) async fn guard(
         },
         None => None,
     };
-    if let Some(signed_in) = signed_in {
+    if let (Some(signed_in), Some(session)) = (signed_in, session) {
+        // Every change in a session carries its form token, except signing
+        // in again, which has no session to take it from.
+        if !security::is_safe(request.method()) && !matches!(path, LOGIN_PATH | SETUP_PATH) {
+            let (parts, body) = request.into_parts();
+            let (sent, body) = csrf::first_field(&parts.headers, body).await;
+            if !sent.is_some_and(|sent| auth::csrf_matches(&session, &sent)) {
+                return form_expired(Viewer {
+                    theme: Theme::from_cookie(&parts.headers),
+                    csrf: Some(auth::csrf_token(&session)),
+                    signed_in: Some(signed_in),
+                });
+            }
+            request = Request::from_parts(parts, body);
+        }
+        request
+            .extensions_mut()
+            .insert(FormToken(auth::csrf_token(&session)));
         request.extensions_mut().insert(signed_in);
         return next.run(request).await;
     }
@@ -111,6 +140,23 @@ pub(super) async fn guard(
         }
         Err(err) => database_error(&err),
     }
+}
+
+#[derive(Template)]
+#[template(path = "form_expired.html")]
+struct FormExpiredPage {
+    shell: Shell,
+}
+
+/// A form without its session's token: from another site, or from a page
+/// of an earlier login. Nothing was changed.
+fn form_expired(viewer: Viewer) -> Response {
+    render_with_status(
+        StatusCode::FORBIDDEN,
+        &FormExpiredPage {
+            shell: Shell::new(Nav::Account, &viewer, &Uri::from_static("/")),
+        },
+    )
 }
 
 fn login_url(back: Option<&str>, expired: bool) -> String {

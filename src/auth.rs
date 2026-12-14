@@ -219,6 +219,32 @@ pub fn token_hash(text: &str) -> [u8; 32] {
     Sha256::digest(text.as_bytes()).into()
 }
 
+/// The token every form of a session carries, so a form that another
+/// site makes the browser send is refused: that site can read neither the
+/// session cookie nor the page. Derived from the session's own token, so
+/// nothing more is stored, and different for every session.
+pub fn csrf_token(session: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"steuerwork csrf v1\n");
+    hasher.update(session.as_bytes());
+    URL_SAFE_NO_PAD.encode(hasher.finalize())
+}
+
+/// Whether `sent` is the form token of `session`. Takes the same time
+/// wherever the two differ.
+pub fn csrf_matches(session: &str, sent: &str) -> bool {
+    let expected: [u8; 32] = Sha256::digest(csrf_token(session).as_bytes()).into();
+    let sent: [u8; 32] = Sha256::digest(sent.as_bytes()).into();
+    same(&expected, &sent)
+}
+
+fn same(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    a.iter()
+        .zip(b)
+        .fold(0, |difference, (x, y)| difference | (x ^ y))
+        == 0
+}
+
 /// The one-time code that proves the person setting up the first account
 /// can see the server's output.
 pub struct SetupCode {
@@ -253,11 +279,7 @@ impl SetupCode {
     /// The comparison takes the same time wherever the texts differ.
     pub fn matches(&self, entered: &str) -> bool {
         let entered: [u8; 32] = Sha256::digest(normalise_code(entered).as_bytes()).into();
-        entered
-            .iter()
-            .zip(self.hash)
-            .fold(0, |difference, (a, b)| difference | (a ^ b))
-            == 0
+        same(&entered, &self.hash)
     }
 }
 
@@ -364,6 +386,23 @@ mod tests {
         assert_ne!(first.text, second.text);
         assert_eq!(first.text.len(), 43);
         assert_eq!(token_hash(&first.text), first.hash);
+    }
+
+    #[test]
+    fn form_tokens_belong_to_their_session() {
+        let session = Token::generate().unwrap().text;
+        let other = Token::generate().unwrap().text;
+        let token = csrf_token(&session);
+        assert_eq!(token.len(), 43);
+        assert!(
+            token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        );
+        assert!(csrf_matches(&session, &token));
+        assert!(!csrf_matches(&other, &token));
+        assert!(!csrf_matches(&session, ""));
+        assert!(!csrf_matches(&session, &session));
     }
 
     #[test]

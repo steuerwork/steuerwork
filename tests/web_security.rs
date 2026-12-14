@@ -24,7 +24,9 @@ fn get_with_host(host: &str) -> Request<Body> {
 
 /// A POST to a path that has no handler: passing the checks means 404.
 fn post(headers: &[(&str, &str)]) -> Request<Body> {
-    let mut request = Request::post("/gibt-es-nicht").header(header::HOST, "localhost:8080");
+    let mut request = Request::post("/gibt-es-nicht")
+        .header(header::HOST, "localhost:8080")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
     for (name, value) in headers {
         request = request.header(*name, *value);
     }

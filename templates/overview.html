@@ -32,6 +32,7 @@
 <section class="card" aria-labelledby="new-case-title">
   <h2 id="new-case-title">{{ title }}</h2>
   <form class="stack" method="post" action="/cases" novalidate>
+    {% include "csrf_field.html" %}
     {% call fields::text("label", "Bezeichnung", form.label, label_error,
       requirement = "Pflichtangabe", required = true,
       help = "Ein Name zum Wiederfinden, zum Beispiel „Freiberuflich 2026“. Höchstens 100 Zeichen.") %}{% endcall %}
