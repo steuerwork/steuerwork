@@ -7,10 +7,13 @@
 //! page leads to the setup, which needs the one-time code `serve` prints.
 
 use std::convert::Infallible;
+use std::net::{IpAddr, SocketAddr};
+use std::time::Instant;
 
 use askama::Template;
+use axum::Extension;
 use axum::Form;
-use axum::extract::{FromRequestParts, Query, Request, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Query, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::Next;
@@ -19,7 +22,7 @@ use serde::Deserialize;
 
 use super::theme::{Theme, is_local_path};
 use super::{AppState, Nav, Shell, database_error, internal_error, not_found, render_with_status};
-use super::{csrf, security};
+use super::{csrf, security, throttle};
 use crate::auth::{
     self, DisplayName, DisplayNameError, PASSWORD_MIN_CHARS, PasswordError, Token, Username,
     UsernameError,
@@ -33,6 +36,7 @@ pub(super) const LOGIN_PATH: &str = "/login";
 pub(super) const SETUP_PATH: &str = "/setup";
 pub(super) const LOGOUT_PATH: &str = "/logout";
 pub(super) const TENANT_PATH: &str = "/tenant";
+pub(super) const PASSWORD_PATH: &str = "/account/password";
 
 /// Who is looking at a page, and in which theme: what every page's shell
 /// needs. The account is there on every page behind the guard.
@@ -119,10 +123,10 @@ pub(super) async fn guard(
                     signed_in: Some(signed_in),
                 });
             }
-            // A viewer may sign out, pick a theme and switch, but change
-            // no data.
+            // A viewer may sign out, pick a theme, switch and change the
+            // own password, but change no data.
             if signed_in.role == Role::Viewer
-                && !matches!(path, LOGOUT_PATH | TENANT_PATH | "/theme")
+                && !matches!(path, LOGOUT_PATH | TENANT_PATH | PASSWORD_PATH | "/theme")
             {
                 return read_only(Viewer {
                     theme: Theme::from_cookie(&parts.headers),
@@ -459,14 +463,22 @@ struct LoginPage {
     /// Where to go after signing in.
     next: Option<String>,
     error: bool,
+    /// How long to wait after too many failures, in words.
+    wait: Option<String>,
     expired: bool,
     signed_out: bool,
 }
 
 impl LoginPage {
     fn has_errors(&self) -> bool {
-        self.error
+        self.error || self.wait.is_some()
     }
+}
+
+/// The client's address, as `serve` records it; none in tests that call
+/// the router directly.
+fn client(connect: Option<Extension<ConnectInfo<SocketAddr>>>) -> Option<IpAddr> {
+    connect.map(|Extension(ConnectInfo(address))| address.ip())
 }
 
 fn safe_next(next: Option<String>) -> Option<String> {
@@ -493,6 +505,7 @@ pub(super) async fn login_form(
             username: String::new(),
             next: safe_next(query.next),
             error: false,
+            wait: None,
             expired: query.expired.is_some(),
             signed_out: query.signed_out.is_some(),
         },
@@ -502,9 +515,36 @@ pub(super) async fn login_form(
 pub(super) async fn login(
     State(state): State<AppState>,
     viewer: Viewer,
+    connect: Option<Extension<ConnectInfo<SocketAddr>>>,
     Form(form): Form<LoginForm>,
 ) -> Response {
     let next = safe_next(form.next);
+    let address = client(connect);
+    let refused = |wait: Option<String>| {
+        let status = if wait.is_some() {
+            StatusCode::TOO_MANY_REQUESTS
+        } else {
+            StatusCode::UNPROCESSABLE_ENTITY
+        };
+        render_with_status(
+            status,
+            &LoginPage {
+                shell: Shell::new(Nav::Account, &viewer, &Uri::from_static(LOGIN_PATH)),
+                username: form.username.trim().to_owned(),
+                next: next.clone(),
+                error: wait.is_none(),
+                wait,
+                expired: false,
+                signed_out: false,
+            },
+        )
+    };
+    // Waiting is decided before the password is looked at, so a right
+    // password during the wait tells nothing either.
+    let wait = state.throttle.wait(&form.username, address, Instant::now());
+    if !wait.is_zero() {
+        return refused(Some(throttle::in_words(wait)));
+    }
     let found = match Username::parse(&form.username) {
         Ok(username) => match accounts::password(&state.pool, &username).await {
             Ok(found) => found,
@@ -517,25 +557,23 @@ pub(super) async fn login(
         Some((account, hash)) => (Some(account), hash),
         None => (None, auth::dummy_hash().to_owned()),
     };
-    let password = form.password;
+    let password = form.password.clone();
     let Ok(matches) =
         tokio::task::spawn_blocking(move || auth::verify_password(&password, &hash)).await
     else {
         return internal_error();
     };
     match account {
-        Some(account) if matches => sign_in(&state, account, next.as_deref().unwrap_or("/")).await,
-        _ => render_with_status(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            &LoginPage {
-                shell: Shell::new(Nav::Account, &viewer, &Uri::from_static(LOGIN_PATH)),
-                username: form.username.trim().to_owned(),
-                next,
-                error: true,
-                expired: false,
-                signed_out: false,
-            },
-        ),
+        Some(account) if matches => {
+            state.throttle.succeeded(&form.username);
+            sign_in(&state, account, next.as_deref().unwrap_or("/")).await
+        }
+        _ => {
+            state
+                .throttle
+                .failed(&form.username, address, Instant::now());
+            refused(None)
+        }
     }
 }
 
@@ -560,6 +598,119 @@ pub(super) async fn switch_tenant(
         Ok(false) => not_found().await,
         Err(err) => database_error(&err),
     }
+}
+
+// Changing the password.
+
+#[derive(Default, Deserialize)]
+pub(super) struct PasswordForm {
+    current_password: String,
+    new_password: String,
+}
+
+#[derive(Default)]
+struct PasswordErrors {
+    current: Option<String>,
+    new: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "password.html")]
+struct PasswordPage {
+    shell: Shell,
+    errors: PasswordErrors,
+}
+
+impl PasswordPage {
+    fn has_errors(&self) -> bool {
+        self.errors.current.is_some() || self.errors.new.is_some()
+    }
+}
+
+fn password_page(viewer: &Viewer, errors: PasswordErrors) -> Response {
+    let status = if errors.current.is_some() || errors.new.is_some() {
+        StatusCode::UNPROCESSABLE_ENTITY
+    } else {
+        StatusCode::OK
+    };
+    render_with_status(
+        status,
+        &PasswordPage {
+            shell: Shell::new(Nav::Account, viewer, &Uri::from_static(PASSWORD_PATH)),
+            errors,
+        },
+    )
+}
+
+pub(super) async fn password_form(viewer: Viewer) -> Response {
+    password_page(&viewer, PasswordErrors::default())
+}
+
+/// Sets a new password after checking the current one, ends every other
+/// session of the account and keeps this browser signed in.
+pub(super) async fn change_password(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    connect: Option<Extension<ConnectInfo<SocketAddr>>>,
+    Form(form): Form<PasswordForm>,
+) -> Response {
+    let Some(signed_in) = viewer.signed_in.clone() else {
+        return internal_error();
+    };
+    let address = client(connect);
+    let wait = state
+        .throttle
+        .wait(&signed_in.username, address, Instant::now());
+    if !wait.is_zero() {
+        let errors = PasswordErrors {
+            current: Some(format!(
+                "Zu viele Versuche. In {} noch einmal versuchen.",
+                throttle::in_words(wait)
+            )),
+            new: None,
+        };
+        return password_page(&viewer, errors);
+    }
+    let stored = match accounts::password_of(&state.pool, signed_in.account).await {
+        Ok(stored) => stored.unwrap_or_else(|| auth::dummy_hash().to_owned()),
+        Err(err) => return database_error(&err),
+    };
+    let current = form.current_password.clone();
+    let Ok(matches) =
+        tokio::task::spawn_blocking(move || auth::verify_password(&current, &stored)).await
+    else {
+        return internal_error();
+    };
+    let mut errors = PasswordErrors::default();
+    if !matches {
+        state
+            .throttle
+            .failed(&signed_in.username, address, Instant::now());
+        errors.current = Some("Das bisherige Passwort stimmt nicht.".to_owned());
+    }
+    let username = Username::parse(&signed_in.username);
+    match &username {
+        Ok(username) => {
+            if let Err(err) = auth::check_new_password(&form.new_password, username) {
+                errors.new = Some(password_message(err));
+            } else if form.new_password == form.current_password {
+                errors.new = Some("Ein anderes als das bisherige Passwort wählen.".to_owned());
+            }
+        }
+        Err(_) => return internal_error(),
+    }
+    if errors.current.is_some() || errors.new.is_some() {
+        return password_page(&viewer, errors);
+    }
+    let new = form.new_password;
+    let Ok(Ok(hash)) = tokio::task::spawn_blocking(move || auth::hash_password(&new)).await else {
+        return internal_error();
+    };
+    if let Err(err) = accounts::set_password_of(&state.pool, signed_in.account, &hash).await {
+        return database_error(&err);
+    }
+    state.throttle.succeeded(&signed_in.username);
+    sign_in(&state, signed_in.account, "/?password_changed=1").await
 }
 
 /// Ends the session and clears its cookie.

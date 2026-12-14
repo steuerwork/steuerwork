@@ -21,6 +21,7 @@ mod knowledge;
 mod security;
 mod summary;
 mod theme;
+mod throttle;
 
 pub use security::Origins;
 
@@ -52,11 +53,17 @@ pub struct AppState {
     /// The code the first-run setup asks for; `None` once it can't be
     /// used, or when none was printed.
     setup: Option<Arc<SetupCode>>,
+    /// Failed logins, which slow down further ones.
+    throttle: Arc<throttle::Throttle>,
 }
 
 impl AppState {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool, setup: None }
+        Self {
+            pool,
+            setup: None,
+            throttle: Arc::default(),
+        }
     }
 
     pub fn pool(&self) -> &PgPool {
@@ -117,9 +124,13 @@ pub async fn serve(
     origins: Origins,
     state: AppState,
 ) -> std::io::Result<()> {
-    axum::serve(listener, router(origins, state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
+    // With each client's address, which limits failed logins.
+    axum::serve(
+        listener,
+        router(origins, state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
 }
 
 async fn shutdown_signal() {
@@ -185,6 +196,10 @@ pub fn router(origins: Origins, state: AppState) -> Router {
         .route(auth::LOGIN_PATH, get(auth::login_form).post(auth::login))
         .route(auth::LOGOUT_PATH, post(auth::logout))
         .route(auth::TENANT_PATH, post(auth::switch_tenant))
+        .route(
+            auth::PASSWORD_PATH,
+            get(auth::password_form).post(auth::change_password),
+        )
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/static/{*path}", get(assets::serve));

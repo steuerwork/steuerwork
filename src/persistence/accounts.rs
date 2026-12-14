@@ -44,6 +44,7 @@ impl Role {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignedIn {
     pub account: AccountId,
+    pub username: String,
     pub display_name: String,
     pub tenant: TenantId,
     pub tenant_name: String,
@@ -193,14 +194,35 @@ pub async fn set_password(
     username: &Username,
     password: &str,
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let Some(id): Option<Uuid> = sqlx::query_scalar("SELECT id FROM account WHERE username = $1")
+    let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM account WHERE username = $1")
         .bind(username.as_str())
-        .fetch_optional(&mut *tx)
-        .await?
-    else {
-        return Ok(false);
-    };
+        .fetch_optional(pool)
+        .await?;
+    match id {
+        Some(id) => {
+            set_password_of(pool, AccountId(id), password).await?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// The password hash of `account`, if it has a password.
+pub async fn password_of(pool: &PgPool, account: AccountId) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT secret FROM identity WHERE account_id = $1 AND method = 'password'")
+        .bind(account.0)
+        .fetch_optional(pool)
+        .await
+}
+
+/// Sets the password hash of `account` and ends all its sessions.
+pub async fn set_password_of(
+    pool: &PgPool,
+    account: AccountId,
+    password: &str,
+) -> Result<(), sqlx::Error> {
+    let id = account.0;
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO identity (account_id, method, secret) VALUES ($1, 'password', $2) \
          ON CONFLICT (account_id) WHERE method = 'password' DO UPDATE SET secret = EXCLUDED.secret",
@@ -214,7 +236,7 @@ pub async fn set_password(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(())
 }
 
 /// Stores a session for `account` under `token_hash`, working in the
@@ -244,7 +266,7 @@ pub async fn session(
     pool: &PgPool,
     token_hash: &[u8; 32],
 ) -> Result<Option<SignedIn>, sqlx::Error> {
-    let row: Option<(Uuid, String, Uuid, String, String)> = sqlx::query_as(
+    let row: Option<(Uuid, String, String, Uuid, String, String)> = sqlx::query_as(
         "WITH live AS ( \
              UPDATE session SET last_seen_at = now() \
              WHERE token_hash = $1 \
@@ -253,7 +275,7 @@ pub async fn session(
                  AND last_seen_at < now() - interval '1 minute' \
              RETURNING token_hash \
          ) \
-         SELECT a.id, a.display_name, t.id, t.name, m.role \
+         SELECT a.id, a.username, a.display_name, t.id, t.name, m.role \
          FROM session s \
          JOIN account a ON a.id = s.account_id \
          JOIN membership m ON m.account_id = s.account_id AND m.tenant_id = s.tenant_id \
@@ -267,7 +289,7 @@ pub async fn session(
     .bind(ABSOLUTE_TIMEOUT_SECONDS)
     .fetch_optional(pool)
     .await?;
-    let Some((account, display_name, tenant, tenant_name, role)) = row else {
+    let Some((account, username, display_name, tenant, tenant_name, role)) = row else {
         return Ok(None);
     };
     let others: Vec<(Uuid, String)> = sqlx::query_as(
@@ -280,6 +302,7 @@ pub async fn session(
     .await?;
     Ok(Some(SignedIn {
         account: AccountId(account),
+        username,
         display_name,
         tenant: TenantId(tenant),
         tenant_name,

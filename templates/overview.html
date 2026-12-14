@@ -60,6 +60,11 @@
   <p>Das Konto ist angelegt und angemeldet. {% if cases.is_empty() %}Als Nächstes den ersten Steuerfall anlegen.{% else %}Die vorhandenen Steuerfälle stehen unten.{% endif %}</p>
 {% endcall %}
 {% endif %}
+{% if password_changed %}
+{% call messages::status_panel("success", "Passwort geändert", id = "password-changed", role = "status") %}
+  <p>Ab jetzt gilt das neue Passwort. Andere Anmeldungen dieses Kontos sind beendet.</p>
+{% endcall %}
+{% endif %}
 {% if switched %}{% if let Some(account) = shell.account %}
 {% call messages::status_panel("success", "Jetzt im Bereich „" ~ account.tenant_name ~ "“", id = "switched", role = "status") %}
   <p>Hier stehen die Steuerfälle dieses Bereichs.</p>

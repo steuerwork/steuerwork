@@ -24,6 +24,8 @@ struct Overview {
     welcome: bool,
     /// The session switched to this tenant just now.
     switched: bool,
+    /// The password was changed just now.
+    password_changed: bool,
     /// The account may only read in this tenant: no form to create a case.
     read_only: bool,
     /// The tax years SteuerWork has rules for, as text: „2026“.
@@ -82,6 +84,7 @@ pub(super) async fn overview(state: Scope, viewer: Viewer, uri: Uri) -> Response
             cases,
             welcome: uri.query() == Some("welcome=1"),
             switched: uri.query() == Some("switched=1"),
+            password_changed: uri.query() == Some("password_changed=1"),
             read_only: is_read_only(&viewer),
             supported_years: supported_years(),
             // The latest year with rules, which most new cases are for.
@@ -121,6 +124,7 @@ pub(super) async fn create(state: Scope, viewer: Viewer, Form(form): Form<NewCas
             cases,
             welcome: false,
             switched: false,
+            password_changed: false,
             read_only: is_read_only(&viewer),
             supported_years: supported_years(),
             label_error: label.err().map(label_message),

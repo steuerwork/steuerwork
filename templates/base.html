@@ -52,6 +52,7 @@
             {% endfor %}
           </form>
           {% endif %}
+          <p><a href="/account/password">Passwort ändern</a></p>
           <form method="post" action="/logout">
             {% include "csrf_field.html" %}
             <button class="button button-secondary" type="submit">Abmelden</button>

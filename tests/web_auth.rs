@@ -450,3 +450,135 @@ async fn an_upload_without_its_token_is_refused_before_it_is_read(pool: PgPool) 
         .unwrap();
     assert_eq!(send(&app, request).await.status, StatusCode::FORBIDDEN);
 }
+
+#[sqlx::test]
+async fn repeated_failures_make_the_login_wait(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool, 8080).await;
+    for attempt in 1..=5 {
+        let reply = send(
+            &app,
+            post(
+                "/login",
+                "username=erika&password=falsch+falsch+falsch",
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{attempt}");
+    }
+    // Now even the right password waits, and an unknown name counts alike.
+    let reply = send(
+        &app,
+        post(
+            "/login",
+            "username=Erika&password=pferd+batterie+heftklammer",
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        reply
+            .body
+            .contains("Zu viele Versuche. In einer Minute noch einmal versuchen.")
+    );
+    assert!(reply.session().is_none());
+    for _ in 0..5 {
+        send(&app, post("/login", "username=niemand&password=x", None)).await;
+    }
+    let reply = send(&app, post("/login", "username=niemand&password=x", None)).await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[sqlx::test]
+async fn changing_the_password_ends_other_sessions_and_keeps_this_one(pool: PgPool) {
+    erika(&pool).await;
+    let app = common::app_signed_out(pool, 8080).await;
+    let login = "username=erika&password=pferd+batterie+heftklammer";
+    let here = send(&app, post("/login", login, None))
+        .await
+        .session()
+        .unwrap();
+    let elsewhere = send(&app, post("/login", login, None))
+        .await
+        .session()
+        .unwrap();
+    let form = |current: &str, new: &str| {
+        format!(
+            "csrf={}&current_password={current}&new_password={new}",
+            auth::csrf_token(&here)
+        )
+    };
+
+    let page = send(&app, get("/account/password", Some(&here))).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(r#"autocomplete="new-password""#));
+    let start = send(&app, get("/", Some(&here))).await;
+    assert!(
+        start
+            .body
+            .contains(r#"<a href="/account/password">Passwort ändern</a>"#)
+    );
+
+    let reply = send(
+        &app,
+        post(
+            "/account/password",
+            &form("falsch", "ein+ganz+neues+passwort"),
+            Some(&here),
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(reply.body.contains("Das bisherige Passwort stimmt nicht."));
+    assert!(
+        !reply.body.contains("ganz neues"),
+        "no password is shown again"
+    );
+    let reply = send(
+        &app,
+        post(
+            "/account/password",
+            &form("pferd+batterie+heftklammer", "kurz"),
+            Some(&here),
+        ),
+    )
+    .await;
+    assert!(reply.body.contains("mindestens 12 Zeichen"));
+
+    let reply = send(
+        &app,
+        post(
+            "/account/password",
+            &form("pferd+batterie+heftklammer", "ein+ganz+neues+passwort"),
+            Some(&here),
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.body);
+    assert_eq!(reply.location(), Some("/?password_changed=1"));
+    let renewed = reply.session().unwrap();
+    assert_ne!(renewed, here);
+    let start = send(&app, get("/?password_changed=1", Some(&renewed))).await;
+    assert!(start.body.contains("Passwort geändert"));
+    for old in [&here, &elsewhere] {
+        assert!(
+            send(&app, get("/", Some(old)))
+                .await
+                .location()
+                .unwrap()
+                .starts_with("/login")
+        );
+    }
+    let reply = send(
+        &app,
+        post(
+            "/login",
+            "username=erika&password=ein+ganz+neues+passwort",
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::SEE_OTHER);
+}

@@ -164,6 +164,18 @@ async fn a_viewer_reads_but_changes_nothing(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
     assert_eq!(cases::list(&pool, home).await.unwrap().len(), 1);
 
+    // The own password is no data of the tenant: it may change it (here
+    // it has none, so the current one doesn't match).
+    let reply = send(
+        &app,
+        post(
+            "/account/password",
+            "current_password=x&new_password=y",
+            &anna,
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     // Logging out and the theme are not changes to data.
     let reply = send(&app, post("/theme", "theme=dark&back=%2F", &anna)).await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER);

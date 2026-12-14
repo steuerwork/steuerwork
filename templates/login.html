@@ -5,7 +5,11 @@
 {% block title %}{% if has_errors() %}Fehler: {% endif %}Anmelden{% endblock %}
 
 {% block content %}
-{% if error %}
+{% if let Some(wait) = wait %}
+{% call messages::error_summary("Kurz warten") %}
+  <p>Zu viele Versuche. In {{ wait }} noch einmal versuchen.</p>
+{% endcall %}
+{% else if error %}
 {% call messages::error_summary("Nicht angemeldet") %}
   <ul><li><a href="#username">Benutzername oder Passwort stimmt nicht.</a></li></ul>
 {% endcall %}
