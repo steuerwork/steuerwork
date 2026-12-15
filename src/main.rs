@@ -146,9 +146,20 @@ fn serve(config: Config) -> ExitCode {
         let Some(pool) = connect(&database_url).await else {
             return ExitCode::FAILURE;
         };
-        if let Err(err) = persistence::migrate(&pool).await {
-            eprintln!("Datenbankschema lässt sich nicht aktualisieren: {err}");
+        if !schema_known(&pool).await {
             return ExitCode::FAILURE;
+        }
+        match persistence::migrate(&pool).await {
+            Ok(()) => {}
+            // Another, newer instance migrated in the meantime.
+            Err(sqlx::migrate::MigrateError::VersionMissing(version)) => {
+                refuse_newer_schema(version);
+                return ExitCode::FAILURE;
+            }
+            Err(err) => {
+                eprintln!("Datenbankschema lässt sich nicht aktualisieren: {err}");
+                return ExitCode::FAILURE;
+            }
         }
         let state = AppState::new(pool);
 
@@ -220,6 +231,9 @@ fn reset_password(username: &str) -> ExitCode {
         let Some(pool) = connect(&database_url).await else {
             return ExitCode::FAILURE;
         };
+        if !schema_known(&pool).await {
+            return ExitCode::FAILURE;
+        }
         let Ok(password) = auth::generate_password() else {
             eprintln!("Zufallsquelle nicht verfügbar.");
             return ExitCode::FAILURE;
@@ -246,6 +260,33 @@ fn reset_password(username: &str) -> ExitCode {
             }
         }
     })
+}
+
+/// Whether this binary knows every schema version applied to the
+/// database. A database that a newer SteuerWork has migrated is refused
+/// with an explanation: its data may no longer mean what this version
+/// thinks it means.
+async fn schema_known(pool: &PgPool) -> bool {
+    match persistence::unknown_schema(pool).await {
+        Ok(None) => true,
+        Ok(Some(version)) => {
+            refuse_newer_schema(version);
+            false
+        }
+        Err(err) => {
+            eprintln!("Datenbankfehler: {err}");
+            false
+        }
+    }
+}
+
+fn refuse_newer_schema(version: i64) {
+    eprintln!(
+        "Die Datenbank wurde schon von einer neueren SteuerWork-Version aktualisiert \
+         (Schemaversion {version}, diese Version kennt bis {}). Mit dieser Version \
+         bleibt sie unberührt; dafür die neuere Version starten.",
+        persistence::known_schema()
+    );
 }
 
 /// Connects to the database, waiting for it to come up.

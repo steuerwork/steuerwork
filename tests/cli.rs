@@ -212,3 +212,48 @@ async fn reset_password_prints_a_new_one_that_signs_in(pool: sqlx::PgPool) {
             .contains("Kein Konto")
     );
 }
+
+#[sqlx::test]
+async fn a_database_from_a_newer_version_is_left_alone(pool: sqlx::PgPool) {
+    let newer = steuerwork::persistence::known_schema() + 1;
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+         VALUES ($1, 'from a newer version', true, '\\x00', 0)",
+    )
+    .bind(newer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    for args in [
+        &["serve", "--listen", "127.0.0.1:0"][..],
+        &["reset-password", "erika"][..],
+    ] {
+        let url = url_of(&pool).await;
+        let out = tokio::task::spawn_blocking(move || {
+            run_with_env(args, &[("STEUERWORK_DATABASE_URL", &url)])
+        })
+        .await
+        .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            stderr.contains("neueren SteuerWork-Version")
+                && stderr.contains(&format!("Schemaversion {newer}")),
+            "{args:?}: {stderr}"
+        );
+        assert!(
+            String::from_utf8(out.stdout).unwrap().is_empty(),
+            "{args:?}"
+        );
+    }
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+}

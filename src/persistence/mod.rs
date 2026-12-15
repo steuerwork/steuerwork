@@ -42,6 +42,30 @@ pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
     MIGRATOR.run(pool).await
 }
 
+/// The newest schema version this binary knows.
+pub fn known_schema() -> i64 {
+    MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0)
+}
+
+/// The newest schema version applied to the database that this binary
+/// doesn't know, if any: a newer SteuerWork has migrated it, so this one
+/// must not use it. A database that was never migrated has none.
+pub async fn unknown_schema(pool: &PgPool) -> Result<Option<i64>, sqlx::Error> {
+    let migrated: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
+        .fetch_one(pool)
+        .await?;
+    if !migrated {
+        return Ok(None);
+    }
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
+        .fetch_all(pool)
+        .await?;
+    Ok(applied
+        .into_iter()
+        .filter(|version| !MIGRATOR.iter().any(|m| m.version == *version))
+        .max())
+}
+
 /// A transaction that sees and writes only `tenant`'s rows: it acts as
 /// the role `steuerwork_app`, which row-level security binds to the tenant
 /// named in `app.tenant_id` (migration 0012). Every query for tenant data

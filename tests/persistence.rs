@@ -26,6 +26,45 @@ async fn migrating_again_changes_nothing(pool: PgPool) {
     assert!(persistence::single_tenant(&pool).await.is_ok());
 }
 
+/// Marks `pool`'s database as migrated by a newer SteuerWork, with a
+/// schema version this binary doesn't have.
+async fn migrate_as_newer_version(pool: &PgPool) -> i64 {
+    let newer = persistence::known_schema() + 1;
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+         VALUES ($1, 'from a newer version', true, '\\x00', 0)",
+    )
+    .bind(newer)
+    .execute(pool)
+    .await
+    .unwrap();
+    newer
+}
+
+#[sqlx::test]
+async fn every_applied_schema_is_known_after_migrating(pool: PgPool) {
+    assert_eq!(persistence::unknown_schema(&pool).await.unwrap(), None);
+    assert!(persistence::known_schema() >= 12);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_database_never_migrated_has_no_unknown_schema(pool: PgPool) {
+    assert_eq!(persistence::unknown_schema(&pool).await.unwrap(), None);
+}
+
+#[sqlx::test]
+async fn a_schema_from_a_newer_version_is_refused(pool: PgPool) {
+    let newer = migrate_as_newer_version(&pool).await;
+    assert_eq!(
+        persistence::unknown_schema(&pool).await.unwrap(),
+        Some(newer)
+    );
+    assert!(matches!(
+        persistence::migrate(&pool).await,
+        Err(sqlx::migrate::MigrateError::VersionMissing(version)) if version == newer
+    ));
+}
+
 #[sqlx::test]
 async fn single_tenant_mode_refuses_a_second_tenant(pool: PgPool) {
     persistence::create_tenant(&pool, "Zweiter Haushalt")

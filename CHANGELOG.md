@@ -17,6 +17,7 @@ SteuerWork is in early development. It calculates no tax and transmits nothing t
 - „Passwort ändern“ in the menu under the name. It ends every other login of the account; this browser stays signed in.
 - After five failed logins for a name within 15 minutes, further attempts wait, from one minute up to 15.
 - The database itself keeps each Bereich's data apart (row-level security). Its user needs `CREATEROLE` once, or the role `steuerwork_app` created beforehand.
+- A SteuerWork older than the one that last updated the database refuses to start and names both schema versions, instead of working with data it may misread. `reset-password` checks the same.
 - Passwords need at least 12 characters and can be shown while typing. `steuerwork reset-password USERNAME` sets a new random password on the server.
 
 - A web interface in German, started with `steuerwork serve`. Its overview page lists tax cases and creates new ones with a name and a tax year.
